@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "skills": {
+    "architecture-and-design": {
+      "source": "danielteles/awesome-agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/architecture-and-design/SKILL.md",
+      "computedHash": "bd993ed8c10736aaec4b01b0aa7203d43212a1ade835f4dbfaec8e3705c920a3"
+    },
+    "compiler-development": {
+      "source": "gmh5225/awesome-llvm-security",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/compiler-development/SKILL.md",
+      "computedHash": "12d36f5d5c8c152e31f15a2ce1e5277142e778d3c0a8c0256a73f4b36b6d5c3e"
+    },
+    "core-typescript": {
+      "source": "danielteles/awesome-agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/core-typescript/SKILL.md",
+      "computedHash": "99f86e70d6461d25b7ec22428e8900c9b6b97569360fe09c3cad9243d00845d3"
+    },
+    "frontend-code-review": {
+      "source": "danielteles/awesome-agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/frontend-code-review/SKILL.md",
+      "computedHash": "7e038044a7f8bbc7f41bfc772966aa16a96e79fa538be026d6e9d72bfc6a4647"
+    },
+    "llvm-learning": {
+      "source": "gmh5225/awesome-llvm-security",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/llvm-learning/SKILL.md",
+      "computedHash": "26f2a30376aa1b33418941bbc749d65bac255d23f483e4fe6c3ea1fadf600333"
+    },
+    "llvm-optimization": {
+      "source": "gmh5225/awesome-llvm-security",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/llvm-optimization/SKILL.md",
+      "computedHash": "164e6e533109d85377a5087a6ac33db48491df7aed77bda77d95935e0e1a0833"
+    },
+    "simplify-code": {
+      "source": "vudovn/ag-kit",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/simplify-code/SKILL.md",
+      "computedHash": "6345057c99ebc639eeddbd6bde9bdd1f9c394c92fad699975ca8910da4684712"
+    }
+  }
+}
