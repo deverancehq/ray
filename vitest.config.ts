@@ -1,9 +1,21 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+
+const sourceEntry = (path: string): string =>
+  fileURLToPath(new URL(path, import.meta.url));
 
 export default defineConfig({
   test: {
-    globals: true,
     environment: 'node',
-    include: ['packages/**/*.{test,spec}.ts'],
+    include: ['packages/**/*.{test,spec}.ts', 'apps/**/*.{test,spec}.ts'],
+  },
+  resolve: {
+    alias: {
+      '@ray/syntax': sourceEntry('./packages/syntax/source/index.ts'),
+      '@ray/parser': sourceEntry('./packages/parser/source/index.ts'),
+      '@ray/validator': sourceEntry('./packages/validator/source/index.ts'),
+      '@ray/generator': sourceEntry('./packages/generator/source/index.ts'),
+      '@ray/compiler': sourceEntry('./packages/compiler/source/index.ts'),
+    },
   },
 });

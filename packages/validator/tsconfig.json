@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./source",
+    "outDir": "./dist"
+  },
+  "references": [
+    {
+      "path": "../syntax"
+    },
+    {
+      "path": "../parser"
+    }
+  ],
+  "include": ["source/**/*"]
+}

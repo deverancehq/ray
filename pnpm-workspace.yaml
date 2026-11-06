@@ -1,6 +1,7 @@
 packages:
   - '.'
   - 'packages/*'
+  - 'apps/*'
 ignoredBuiltDependencies:
   - esbuild
 strictDepBuilds: false

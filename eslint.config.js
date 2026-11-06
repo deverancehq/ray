@@ -3,7 +3,12 @@ import prettier from 'eslint-config-prettier';
 
 export default [
   {
-    ignores: ['.agents/**', 'dist/**', 'node_modules/**'],
+    ignores: [
+      '.agents/**',
+      '**/dist/**',
+      '**/node_modules/**',
+      '**/coverage/**',
+    ],
   },
   js.configs.recommended,
   {

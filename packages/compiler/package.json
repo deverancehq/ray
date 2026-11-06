@@ -1,0 +1,25 @@
+{
+  "name": "@ray/compiler",
+  "version": "1.0.0-beta.1",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "typecheck": "tsc --build"
+  },
+  "dependencies": {
+    "@ray/generator": "workspace:*",
+    "@ray/parser": "workspace:*",
+    "@ray/runtime": "workspace:*",
+    "@ray/syntax": "workspace:*",
+    "@ray/validator": "workspace:*"
+  }
+}

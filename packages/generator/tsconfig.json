@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./source",
+    "outDir": "./dist",
+    "types": ["node"]
+  },
+  "references": [
+    {
+      "path": "../syntax"
+    },
+    {
+      "path": "../parser"
+    },
+    {
+      "path": "../validator"
+    }
+  ],
+  "include": ["source/**/*"]
+}

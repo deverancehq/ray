@@ -1,21 +1,11 @@
 {
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    "lib": ["ES2022"],
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "noImplicitOverride": true,
-    "noPropertyAccessFromIndexSignature": true,
-    "exactOptionalPropertyTypes": true,
-    "noImplicitReturns": true,
-    "noFallthroughCasesInSwitch": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "outDir": "./dist",
-    "composite": true
-  },
-  "include": ["packages/**/*"]
+  "files": [],
+  "references": [
+    { "path": "./packages/syntax" },
+    { "path": "./packages/parser" },
+    { "path": "./packages/validator" },
+    { "path": "./packages/generator" },
+    { "path": "./packages/compiler" },
+    { "path": "./apps/repl" }
+  ]
 }
