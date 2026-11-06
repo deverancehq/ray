@@ -1,0 +1,8 @@
+local function fib(value: number): number
+  if value < 2 then
+    return value
+  end
+  return fib(value - 1) + fib(value - 2)
+end
+
+print(fib(30))

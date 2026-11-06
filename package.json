@@ -12,6 +12,7 @@
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm test:runtime",
     "test": "vitest run",
     "test:runtime": "bash scripts/test-runtime.sh",
+    "benchmark": "tsx apps/repl/benchmark.ts",
     "test:watch": "vitest",
     "repl": "tsx apps/repl/source/main.ts",
     "prepare": "husky"

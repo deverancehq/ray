@@ -1,4 +1,5 @@
 import type {
+  FunctionDeclaration,
   ArrayExpression,
   AssignmentStatement,
   BinaryExpression,
@@ -20,7 +21,15 @@ import type {
   UnaryExpression,
   WhileStatement,
 } from '@ray/parser';
-import { RayType, RecordType, ValidatorResult } from '@ray/validator';
+import {
+  BooleanType,
+  NilType,
+  NumberType,
+  RayType,
+  RecordType,
+  UnionType,
+  ValidatorResult,
+} from '@ray/validator';
 
 import {
   collectBoundNames,
@@ -96,11 +105,15 @@ class LoopLabels {
 export class LlvmGenerator {
   private readonly module = new IrModule();
   private expressionTypes: ReadonlyMap<Expression, RayType> = new Map();
+  private declarationTypes: ValidatorResult['declarationTypes'] = new Map();
+  private parameterTypes: ValidatorResult['parameterTypes'] = new Map();
+  private returnTypes: ValidatorResult['returnTypes'] = new Map();
   private readonly scopes: Map<string, VariableSlot>[] = [];
   private readonly loops: LoopLabels[] = [];
   private capturedNames: ReadonlySet<string> = new Set<string>();
   private function = new IrFunction('placeholder', null, []);
   private returnSlot = '';
+  private registeredRoots: string[] = [];
   private returnLabel = '';
   private functionCounter = 0;
 
@@ -120,6 +133,9 @@ export class LlvmGenerator {
 
   private emitUnit(unit: ModuleUnit): void {
     this.expressionTypes = unit.validated.expressionTypes;
+    this.declarationTypes = unit.validated.declarationTypes;
+    this.parameterTypes = unit.validated.parameterTypes;
+    this.returnTypes = unit.validated.returnTypes;
     this.module.addGlobal(
       `@ray.module.${unit.identifier}.state = internal global i8 0, align 1`
     );
@@ -201,7 +217,9 @@ export class LlvmGenerator {
     captures: readonly string[],
     isClosure: boolean,
     imports: readonly ModuleImportBinding[] = [],
-    exportNames: readonly string[] = []
+    exportNames: readonly string[] = [],
+    parameterTypes: readonly RayType[] = [],
+    returnType?: RayType
   ): void {
     const parameters = isClosure
       ? [
@@ -216,6 +234,7 @@ export class LlvmGenerator {
     const previousFunction = this.function;
     const previousReturnSlot = this.returnSlot;
     const previousReturnLabel = this.returnLabel;
+    const previousRoots = this.registeredRoots;
     const previousScopes = this.scopes.splice(0, this.scopes.length);
     const previousLoops = this.loops.splice(0, this.loops.length);
     const previousCaptured = this.capturedNames;
@@ -228,7 +247,12 @@ export class LlvmGenerator {
     fn.emitPrologue(
       `store %RayValue zeroinitializer, ptr ${this.returnSlot}, align 8`
     );
-    fn.emitPrologue(`call void @ray_root_register(ptr ${this.returnSlot})`);
+    this.registeredRoots = [];
+
+    if (returnType === undefined || this.holdsReference(returnType)) {
+      fn.emitPrologue(`call void @ray_root_register(ptr ${this.returnSlot})`);
+      this.registeredRoots.push(this.returnSlot);
+    }
 
     const referencedInNestedFunctions =
       collectNamesReferencedInNestedFunctions(body);
@@ -252,7 +276,10 @@ export class LlvmGenerator {
     }
 
     parameterNames.forEach((parameterName, index) => {
-      const slot = this.declareVariable(parameterName);
+      const slot = this.declareVariable(
+        parameterName,
+        parameterTypes[index] ?? undefined
+      );
       this.storeVariable(slot, `%argument${index}`);
     });
 
@@ -262,6 +289,7 @@ export class LlvmGenerator {
     this.emitFunctionExit(!storedExports);
 
     this.function = previousFunction;
+    this.registeredRoots = previousRoots;
     this.returnSlot = previousReturnSlot;
     this.returnLabel = previousReturnLabel;
     this.capturedNames = previousCaptured;
@@ -329,7 +357,11 @@ export class LlvmGenerator {
     }
 
     fn.beginBlock(this.returnLabel);
-    fn.emit(`call void @ray_root_unregister(ptr ${this.returnSlot})`);
+
+    for (const root of this.registeredRoots) {
+      fn.emit(`call void @ray_root_unregister(ptr ${root})`);
+    }
+
     const result = fn.value();
     fn.emit(`${result} = load %RayValue, ptr ${this.returnSlot}, align 8`);
     fn.returnValue(result);
@@ -396,13 +428,19 @@ export class LlvmGenerator {
       statement.initializer === null
         ? this.emitNil()
         : this.emitExpression(statement.initializer);
-    const slot = this.declareVariable(statement.name);
+    const slot = this.declareVariable(
+      statement.name,
+      this.declarationTypes.get(statement)
+    );
     this.storeVariable(slot, value);
   }
 
   private emitConstStatement(statement: ConstStatement): void {
     const value = this.emitExpression(statement.initializer);
-    const slot = this.declareVariable(statement.name);
+    const slot = this.declareVariable(
+      statement.name,
+      this.declarationTypes.get(statement)
+    );
     this.storeVariable(slot, value);
   }
 
@@ -538,7 +576,10 @@ export class LlvmGenerator {
       statement.step === null
         ? formatDouble(1)
         : this.toDouble(this.emitExpression(statement.step));
-    const indexSlot = this.declareVariable(statement.name);
+    const indexSlot = this.declareVariable(
+      statement.name,
+      this.declarationTypes.get(statement)
+    );
 
     const headLabel = this.function.label('for_condition');
     const bodyLabel = this.function.label('for_body');
@@ -587,12 +628,7 @@ export class LlvmGenerator {
     this.function.beginBlock(endLabel);
   }
 
-  private emitFunctionDeclaration(statement: {
-    name: string;
-    parameters: readonly { name: string }[];
-    body: Block;
-    isLocal: boolean;
-  }): void {
+  private emitFunctionDeclaration(statement: FunctionDeclaration): void {
     const parameterNames = statement.parameters.map(
       (parameter) => parameter.name
     );
@@ -613,7 +649,11 @@ export class LlvmGenerator {
       parameterNames,
       statement.body,
       captures,
-      true
+      true,
+      [],
+      [],
+      this.parameterTypes.get(statement) ?? [],
+      this.returnTypes.get(statement)
     );
   }
 
@@ -990,7 +1030,11 @@ export class LlvmGenerator {
       parameterNames,
       expression.body,
       captures,
-      true
+      true,
+      [],
+      [],
+      this.parameterTypes.get(expression) ?? [],
+      this.returnTypes.get(expression)
     );
 
     return closure;
@@ -1192,7 +1236,7 @@ export class LlvmGenerator {
     this.function.emit(`store %RayValue ${value}, ptr ${pointer}, align 8`);
   }
 
-  private declareVariable(name: string): VariableSlot {
+  private declareVariable(name: string, type?: RayType): VariableSlot {
     if (this.capturedNames.has(name)) {
       const cell = this.function.prologueValue('cell');
       this.function.emitPrologue(`${cell} = call ptr @ray_cell_new()`);
@@ -1204,10 +1248,33 @@ export class LlvmGenerator {
     this.function.emitPrologue(
       `store %RayValue zeroinitializer, ptr ${pointer}, align 8`
     );
-    this.function.emitPrologue(`call void @ray_root_register(ptr ${pointer})`);
+
+    if (type === undefined || this.holdsReference(type)) {
+      this.function.emitPrologue(
+        `call void @ray_root_register(ptr ${pointer})`
+      );
+      this.registeredRoots.push(pointer);
+    }
+
     const slot = new VariableSlot(name, pointer, false);
     this.registerSlot(name, slot);
     return slot;
+  }
+
+  private holdsReference(type: RayType): boolean {
+    if (
+      type instanceof NumberType ||
+      type instanceof BooleanType ||
+      type instanceof NilType
+    ) {
+      return false;
+    }
+
+    if (type instanceof UnionType) {
+      return type.members.some((member) => this.holdsReference(member));
+    }
+
+    return true;
   }
 
   private declareCell(name: string, cellPointer: string): VariableSlot {
@@ -1223,6 +1290,7 @@ export class LlvmGenerator {
       `store %RayValue ${finished}, ptr ${pointer}, align 8`
     );
     this.function.emitPrologue(`call void @ray_root_register(ptr ${pointer})`);
+    this.registeredRoots.push(pointer);
     const slot = new VariableSlot(name, pointer, true);
     this.registerSlot(name, slot);
     return slot;

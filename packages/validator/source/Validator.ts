@@ -79,7 +79,19 @@ export class ValidatorResult {
     public readonly program: Program,
     public readonly diagnostics: readonly Diagnostic[],
     public readonly expressionTypes: ReadonlyMap<Expression, RayType>,
-    public readonly exports: ReadonlyMap<string, RayType> = new Map()
+    public readonly exports: ReadonlyMap<string, RayType> = new Map(),
+    public readonly declarationTypes: ReadonlyMap<
+      Statement,
+      RayType
+    > = new Map(),
+    public readonly parameterTypes: ReadonlyMap<
+      Statement | Expression,
+      readonly RayType[]
+    > = new Map(),
+    public readonly returnTypes: ReadonlyMap<
+      Statement | Expression,
+      RayType
+    > = new Map()
   ) {}
 
   public get hasErrors(): boolean {
@@ -93,6 +105,12 @@ export class Validator {
   private readonly diagnostics = new DiagnosticBag();
   private readonly expressionTypes = new Map<Expression, RayType>();
   private readonly exports = new Map<string, RayType>();
+  private readonly declarationTypes = new Map<Statement, RayType>();
+  private readonly parameterTypes = new Map<
+    Statement | Expression,
+    readonly RayType[]
+  >();
+  private readonly returnTypes = new Map<Statement | Expression, RayType>();
   private readonly scopes: Map<string, VariableSymbol>[] = [];
   private readonly functionStack: FunctionContext[] = [];
   private loopDepth = 0;
@@ -115,7 +133,10 @@ export class Validator {
       program,
       this.diagnostics.diagnostics,
       this.expressionTypes,
-      this.exports
+      this.exports,
+      this.declarationTypes,
+      this.parameterTypes,
+      this.returnTypes
     );
   }
 
@@ -453,14 +474,23 @@ export class Validator {
         ? null
         : this.resolveTypeNode(statement.returnType);
 
+    const resolvedParameters = statement.parameters.map((parameter, index) => ({
+      name: parameter.name,
+      type: parameterTypes[index] ?? unknownType,
+    }));
+    this.parameterTypes.set(
+      statement,
+      resolvedParameters.map((parameter) => parameter.type)
+    );
     symbol.type = this.validateFunctionBody(
       statement.name,
-      statement.parameters.map((parameter, index) => ({
-        name: parameter.name,
-        type: parameterTypes[index] ?? unknownType,
-      })),
+      resolvedParameters,
       declaredReturnType,
       statement.body
+    );
+    this.returnTypes.set(
+      statement,
+      symbol.type instanceof FunctionType ? symbol.type.returnType : unknownType
     );
     this.collectExport(statement.name, symbol.type, statement.isExported);
   }
@@ -946,12 +976,20 @@ export class Validator {
         ? null
         : this.resolveTypeNode(expression.returnType);
 
-    return this.validateFunctionBody(
+    this.parameterTypes.set(
+      expression,
+      parameters.map((parameter) => parameter.type)
+    );
+
+    const functionType = this.validateFunctionBody(
       'function',
       parameters,
       declaredReturnType,
       expression.body
     );
+    this.returnTypes.set(expression, functionType.returnType);
+
+    return functionType;
   }
 
   private inferIfExpression(expression: IfExpression): RayType {

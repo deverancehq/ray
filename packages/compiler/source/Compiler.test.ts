@@ -217,6 +217,13 @@ describe('Compiler functions', () => {
     expectOutput('local function nothing() end\nprint(nothing())', 'nil');
   });
 
+  it('handles deep recursion without leaking roots', () => {
+    expectOutput(
+      'local function countdown(value: number): number\n  if value == 0 then return 0 end\n  return 1 + countdown(value - 1)\nend\nprint(countdown(20000))',
+      '20000'
+    );
+  });
+
   it('supports anonymous functions', () => {
     expectOutput(
       'local double = function(value: number): number return value * 2 end\nprint(double(4))',

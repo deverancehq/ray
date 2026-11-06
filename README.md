@@ -114,12 +114,25 @@ Every value is a 16-byte tagged value (`tag`, `payload`). Numbers are `f64`, str
 
 Memory is managed by a conservative mark and sweep garbage collector that scans registered roots, the closure captures and the native stack. Generated functions register every local slot, so the collector never needs cooperation from the optimiser.
 
+## Performance
+
+`pnpm benchmark` compiles three programs with Ray and the same programs with clang, then reports the median of five runs:
+
+| Program                         | Ray     | C (`-O2`) | Ratio |
+| ------------------------------- | ------- | --------- | ----- |
+| `sum` (10M numeric iterations)  | 10.7 ms | 9.3 ms    | 1.2x  |
+| `fib` (`fib(30)`, 1.6M calls)   | 43.7 ms | 6.1 ms    | 7.2x  |
+| `strings` (200k concatenations) | 71.7 ms | 30.8 ms   | 2.3x  |
+
+Numeric code stays close to C because locals that cannot hold a heap reference skip root registration and stay in registers. Function calls are the main gap: every call goes through the closure pointer and boxes its arguments, which is the next thing to work on.
+
 ## Development
 
 ```bash
 pnpm check     # type check, lint, format check and tests
 pnpm test      # unit and end-to-end tests
 pnpm repl      # interactive prompt
+pnpm benchmark # compare Ray against clang
 ```
 
 Every package is type checked as a project reference, and the end-to-end tests compile real programs with clang and execute them.
