@@ -675,13 +675,6 @@ export class Validator {
         return booleanType;
       case 'Equals':
       case 'NotEquals':
-        if (!typeRelations.canCompare(left, right)) {
-          this.report(
-            `Cannot compare ${left.toString()} with ${right.toString()}.`,
-            expression.span
-          );
-        }
-
         return booleanType;
       case 'And':
       case 'Or':

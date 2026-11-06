@@ -8,14 +8,17 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "default": "./dist/main.js"
     }
   },
   "scripts": {
     "build": "tsc --build",
-    "typecheck": "tsc --build"
+    "typecheck": "tsc --build",
+    "start": "tsx source/main.ts"
   },
   "dependencies": {
-    "@ray/compiler": "workspace:*"
+    "@ray/compiler": "workspace:*",
+    "@ray/parser": "workspace:*",
+    "@ray/syntax": "workspace:*"
   }
 }

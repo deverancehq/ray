@@ -21,6 +21,44 @@ ray> print("hello " .. 6 * 7)
 hello 42
 ```
 
+## The REPL
+
+The prompt keeps every declaration for the rest of the session, prints the value of an expression and accepts blocks over several lines:
+
+```
+ray> local total = 0
+ray> for index = 1, 10 do
+  ...   total += index
+  ... end
+ray> total
+55
+ray> "total: " .. total
+total: 55
+ray> if total > 50 then
+  ...   print("big")
+  ... end
+big
+```
+
+A value of `nil` is not printed, so `print(...)` never shows a stray `nil` after its own output.
+
+Commands:
+
+| Command  | Effect                               |
+| -------- | ------------------------------------ |
+| `:help`  | List the commands                    |
+| `:list`  | Print the accumulated session source |
+| `:reset` | Forget every declaration             |
+| `:quit`  | Leave the prompt                     |
+
+Because the language compiles to native code, each entry rebuilds and reruns the whole session through clang, and only the new output is shown. That keeps the semantics identical to writing the same program in a file, at the cost of a few hundred milliseconds per entry.
+
+Piping a script also works:
+
+```bash
+printf 'local value = 6\nvalue * 7\n' | pnpm repl
+```
+
 ## Using the compiler as a library
 
 ```typescript

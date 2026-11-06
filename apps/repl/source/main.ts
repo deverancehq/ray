@@ -1,63 +1,154 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 
-import { Compiler } from '@ray/compiler';
+import { ReplEvaluation, ReplSession } from './ReplSession.js';
 
-const compiler = new Compiler();
-const workingDirectory = mkdtempSync(join(tmpdir(), 'ray-repl-'));
+const session = new ReplSession();
 const reader = createInterface({
   input: process.stdin,
   output: process.stdout,
 });
 
-const binaryPath = join(workingDirectory, 'repl');
+const commands = new Map<string, string>([
+  [':help', 'Show this help.'],
+  [':quit', 'Leave the prompt.'],
+  [':reset', 'Forget every declaration in this session.'],
+  [':list', 'Print the accumulated session source.'],
+]);
 
-const evaluate = (source: string): void => {
-  const result = compiler.run(source, binaryPath);
+const printBanner = (): void => {
+  process.stdout.write('Ray 1.0.0-beta.1\n');
+  process.stdout.write(
+    "Type Ray code, or ':help' for the available commands.\n\n"
+  );
+};
 
-  if (result.build.compilation.hasErrors) {
-    process.stdout.write(
-      `${result.build.compilation.formatDiagnostics('<repl>')}\n`
-    );
-    return;
+const printHelp = (): void => {
+  for (const [name, description] of commands) {
+    process.stdout.write(`  ${name.padEnd(9)} ${description}\n`);
   }
 
-  if (!result.build.succeeded) {
-    process.stdout.write(`${result.build.output}\n`);
-    return;
+  process.stdout.write('\n');
+};
+
+const printEvaluation = (evaluation: ReplEvaluation): void => {
+  for (const message of evaluation.diagnostics) {
+    process.stdout.write(`${message}\n`);
   }
 
-  process.stdout.write(result.standardOutput);
+  if (evaluation.output !== '') {
+    process.stdout.write(evaluation.output);
+  }
+};
 
-  if (result.standardError !== '') {
-    process.stderr.write(result.standardError);
+const handleCommand = (command: string): boolean => {
+  switch (command) {
+    case ':help':
+      printHelp();
+      return true;
+    case ':quit':
+    case ':q':
+      return false;
+    case ':reset':
+      session.reset();
+      process.stdout.write('Session cleared.\n');
+      return true;
+    case ':list':
+      process.stdout.write(
+        `${session.source === '' ? '(empty)' : session.source}\n`
+      );
+      return true;
+    default:
+      process.stdout.write(`Unknown command '${command}'. Type ':help'.\n`);
+      return true;
+  }
+};
+
+const runScript = (script: string): void => {
+  const lines = script.split('\n');
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index] ?? '';
+    index += 1;
+    const trimmed = line.trim();
+
+    if (trimmed === '') {
+      continue;
+    }
+
+    if (trimmed.startsWith(':')) {
+      if (!handleCommand(trimmed)) {
+        return;
+      }
+
+      continue;
+    }
+
+    let entry = line;
+    let evaluation = session.evaluate(entry);
+
+    while (evaluation.needsMoreInput && index < lines.length) {
+      entry += `\n${lines[index] ?? ''}`;
+      index += 1;
+      evaluation = session.evaluate(entry);
+    }
+
+    printEvaluation(evaluation);
   }
 };
 
 const main = async (): Promise<void> => {
-  process.stdout.write('Ray 1.0.0-beta.1\n');
-  process.stdout.write(
-    "Each line is compiled and executed on its own. Type ':quit' to exit.\n"
-  );
+  if (!process.stdin.isTTY) {
+    runScript(readFileSync(0, 'utf8'));
+    session.dispose();
+    return;
+  }
 
-  while (true) {
-    const line = await reader.question('ray> ').catch(() => null);
+  printBanner();
+  let running = true;
 
-    if (line === null || line.trim() === ':quit') {
+  while (running) {
+    const firstLine = await reader.question('ray> ').catch(() => null);
+
+    if (firstLine === null) {
       break;
     }
 
-    if (line.trim() === '') {
+    const trimmed = firstLine.trim();
+
+    if (trimmed === '') {
       continue;
     }
 
-    evaluate(line);
+    if (trimmed.startsWith(':')) {
+      running = handleCommand(trimmed);
+      continue;
+    }
+
+    let entry = firstLine;
+    let evaluation = session.evaluate(entry);
+
+    while (evaluation.needsMoreInput) {
+      const continuation = await reader.question('  ... ').catch(() => null);
+
+      if (continuation === null) {
+        running = false;
+        break;
+      }
+
+      entry += `\n${continuation}`;
+      evaluation = session.evaluate(entry);
+    }
+
+    if (running) {
+      printEvaluation(evaluation);
+    }
   }
 
   reader.close();
-  rmSync(workingDirectory, { recursive: true, force: true });
+  session.dispose();
+  process.stdout.write('\n');
 };
 
 void main();
