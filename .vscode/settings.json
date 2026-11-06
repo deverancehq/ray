@@ -10,9 +10,6 @@
   "editor.guides.bracketPairs": true,
   "files.trimTrailingWhitespace": true,
   "files.insertFinalNewline": true,
-  "eslint.validate": [
-    "javascript",
-    "typescript"
-  ],
+  "eslint.validate": ["javascript", "typescript"],
   "typescript.updateImportsOnFileMove.enabled": "always"
 }
