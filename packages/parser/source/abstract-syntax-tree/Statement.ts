@@ -4,6 +4,23 @@ import type { Block } from './Block.js';
 import type { Expression } from './Expression.js';
 import type { TypeNode } from './TypeNode.js';
 
+export class ImportBinding {
+  constructor(
+    public readonly exportName: string,
+    public readonly localName: string
+  ) {}
+}
+
+export class ImportStatement {
+  public readonly kind = 'ImportStatement';
+
+  constructor(
+    public readonly bindings: readonly ImportBinding[],
+    public readonly modulePath: string,
+    public readonly span: SourceSpan
+  ) {}
+}
+
 export class LocalStatement {
   public readonly kind = 'LocalStatement';
 
@@ -11,7 +28,8 @@ export class LocalStatement {
     public readonly name: string,
     public readonly typeAnnotation: TypeNode | null,
     public readonly initializer: Expression | null,
-    public readonly span: SourceSpan
+    public readonly span: SourceSpan,
+    public readonly isExported: boolean = false
   ) {}
 }
 
@@ -22,7 +40,8 @@ export class ConstStatement {
     public readonly name: string,
     public readonly typeAnnotation: TypeNode | null,
     public readonly initializer: Expression,
-    public readonly span: SourceSpan
+    public readonly span: SourceSpan,
+    public readonly isExported: boolean = false
   ) {}
 }
 
@@ -114,7 +133,8 @@ export class FunctionDeclaration {
     public readonly returnType: TypeNode | null,
     public readonly body: Block,
     public readonly isLocal: boolean,
-    public readonly span: SourceSpan
+    public readonly span: SourceSpan,
+    public readonly isExported: boolean = false
   ) {}
 }
 
@@ -147,6 +167,7 @@ export class ContinueStatement {
 }
 
 export type Statement =
+  | ImportStatement
   | LocalStatement
   | ConstStatement
   | AssignmentStatement

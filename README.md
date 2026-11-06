@@ -72,17 +72,41 @@ Supported:
 - Records (`{ x = 1 }`), arrays (`{ 1, 2, 3 }`), field and index access
 - Methods through the receiver (`value:method()`)
 - `if` expressions, type annotations, unions and optionals
+- Modules with `export` / `import`, import aliases and cycle detection
 - `print` and `tostring`
 
 Not supported yet:
 
-- Modules and imports
 - Generic types and `type` declarations
 - String interpolation
 - Dynamic table keys (`value[key]` on records)
 - Metatables, variadic parameters and attributes
 
 Interpolation and generics produce an explicit "not supported yet" diagnostic instead of being silently ignored.
+
+## Modules
+
+A module exports `const` and `function` declarations:
+
+```ray
+export const answer = 42
+
+export function double(value: number): number
+  return value * 2
+end
+```
+
+Another module imports them, optionally renaming them:
+
+```ray
+import { answer, double as twice } from "./math"
+
+print(answer .. " " .. twice(2))
+```
+
+Imports are resolved statically and relatively, evaluated once per process, and typed: the exported function keeps its signature, so the validator rejects `double("text")` at compile time. A missing module, a missing export and a circular import are all compile errors.
+
+`Compiler.compileProject(entryPath)` and `Compiler.runProject(entryPath, outputPath)` compile a file together with everything it imports in a single LLVM module.
 
 ## Runtime model
 

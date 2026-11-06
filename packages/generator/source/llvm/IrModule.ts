@@ -140,6 +140,10 @@ export class IrModule {
     }
   }
 
+  public addGlobal(declaration: string): void {
+    this.globals.push(declaration);
+  }
+
   public stringConstant(value: string): string {
     const pointer = `@.string.${this.stringIndex}`;
     this.stringIndex += 1;

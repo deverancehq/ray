@@ -41,6 +41,8 @@ import {
   FunctionParameterDeclaration,
   IfClause,
   IfStatement,
+  ImportBinding,
+  ImportStatement,
   LocalStatement,
   NumericForStatement,
   RepeatStatement,
@@ -191,6 +193,10 @@ export class Parser {
 
   private parseStatement(): Statement | null {
     switch (this.current().kind) {
+      case TokenKind.ImportKeyword:
+        return this.parseImportStatement();
+      case TokenKind.ExportKeyword:
+        return this.parseExportedDeclaration();
       case TokenKind.LocalKeyword:
         return this.parseLocalStatement();
       case TokenKind.ConstKeyword:
@@ -219,6 +225,69 @@ export class Parser {
       default:
         return this.parseAssignmentOrExpressionStatement();
     }
+  }
+
+  private parseImportStatement(): Statement {
+    const start = this.advance().span.start;
+    const bindings: ImportBinding[] = [];
+    this.expect(TokenKind.LeftBrace, "Expected '{' after 'import'.");
+
+    while (
+      !this.check(TokenKind.RightBrace) &&
+      !this.check(TokenKind.EndOfFile)
+    ) {
+      const exportName = this.expect(
+        TokenKind.Identifier,
+        'Expected an imported name.'
+      ).lexeme;
+      let localName = exportName;
+
+      if (this.checkContextualKeyword('as')) {
+        this.advance();
+        localName = this.expect(
+          TokenKind.Identifier,
+          'Expected a local name after ' as ''
+        ).lexeme;
+      }
+
+      bindings.push(new ImportBinding(exportName, localName));
+
+      if (!this.match(TokenKind.Comma)) {
+        break;
+      }
+    }
+
+    this.expect(TokenKind.RightBrace, "Expected '}' after the imported names.");
+    this.expectContextualKeyword(
+      'from',
+      "Expected 'from' after the imported names."
+    );
+    const pathToken = this.expect(TokenKind.String, 'Expected a module path.');
+
+    return new ImportStatement(
+      bindings,
+      stringValueOf(pathToken.lexeme),
+      this.spanFrom(start)
+    );
+  }
+
+  private parseExportedDeclaration(): Statement | null {
+    this.advance();
+
+    if (this.check(TokenKind.ConstKeyword)) {
+      return this.parseConstStatement(true);
+    }
+
+    if (this.check(TokenKind.FunctionKeyword)) {
+      return this.parseFunctionDeclaration(false, undefined, true);
+    }
+
+    this.diagnostics.error(
+      "Only 'const' and 'function' declarations can be exported.",
+      this.current().span
+    );
+
+    return null;
   }
 
   private parseLocalStatement(): Statement | null {
@@ -255,7 +324,7 @@ export class Parser {
     );
   }
 
-  private parseConstStatement(): Statement {
+  private parseConstStatement(isExported = false): Statement {
     const start = this.advance().span.start;
     const name = this.expect(
       TokenKind.Identifier,
@@ -269,7 +338,8 @@ export class Parser {
       name,
       typeAnnotation,
       initializer,
-      this.spanFrom(start)
+      this.spanFrom(start),
+      isExported
     );
   }
 
@@ -380,7 +450,8 @@ export class Parser {
 
   private parseFunctionDeclaration(
     isLocal: boolean,
-    startOverride?: SourcePosition
+    startOverride?: SourcePosition,
+    isExported = false
   ): Statement {
     const start = startOverride ?? this.advance().span.start;
 
@@ -412,7 +483,8 @@ export class Parser {
       returnType,
       body,
       isLocal,
-      this.spanFrom(start)
+      this.spanFrom(start),
+      isExported
     );
   }
 
@@ -979,6 +1051,19 @@ export class Parser {
     const returnType = this.parseTypeNode();
 
     return new FunctionType(parameters, returnType, this.spanFrom(start));
+  }
+
+  private checkContextualKeyword(name: string): boolean {
+    return this.check(TokenKind.Identifier) && this.current().lexeme === name;
+  }
+
+  private expectContextualKeyword(name: string, message: string): Token {
+    if (this.checkContextualKeyword(name)) {
+      return this.advance();
+    }
+
+    this.diagnostics.error(message, this.current().span);
+    return this.current();
   }
 
   private canStartExpression(): boolean {

@@ -78,7 +78,8 @@ export class ValidatorResult {
   constructor(
     public readonly program: Program,
     public readonly diagnostics: readonly Diagnostic[],
-    public readonly expressionTypes: ReadonlyMap<Expression, RayType>
+    public readonly expressionTypes: ReadonlyMap<Expression, RayType>,
+    public readonly exports: ReadonlyMap<string, RayType> = new Map()
   ) {}
 
   public get hasErrors(): boolean {
@@ -91,20 +92,30 @@ export class ValidatorResult {
 export class Validator {
   private readonly diagnostics = new DiagnosticBag();
   private readonly expressionTypes = new Map<Expression, RayType>();
+  private readonly exports = new Map<string, RayType>();
   private readonly scopes: Map<string, VariableSymbol>[] = [];
   private readonly functionStack: FunctionContext[] = [];
   private loopDepth = 0;
 
-  public validate(program: Program): ValidatorResult {
+  public validate(
+    program: Program,
+    importedSymbols: ReadonlyMap<string, RayType> = new Map()
+  ): ValidatorResult {
     this.pushScope();
     this.declareBuiltins();
+
+    for (const [name, type] of importedSymbols) {
+      this.declare(new VariableSymbol(name, type, false, true), builtinSpan);
+    }
+
     this.validateBlock(program.body);
     this.popScope();
 
     return new ValidatorResult(
       program,
       this.diagnostics.diagnostics,
-      this.expressionTypes
+      this.expressionTypes,
+      this.exports
     );
   }
 
@@ -172,6 +183,8 @@ export class Validator {
         return;
       case 'FunctionDeclaration':
         this.validateFunctionDeclaration(statement);
+        return;
+      case 'ImportStatement':
         return;
       case 'ReturnStatement':
         this.validateReturnStatement(statement);
@@ -255,6 +268,11 @@ export class Validator {
         true
       ),
       statement.span
+    );
+    this.collectExport(
+      statement.name,
+      declaredType ?? initializerType,
+      statement.isExported
     );
   }
 
@@ -444,6 +462,7 @@ export class Validator {
       declaredReturnType,
       statement.body
     );
+    this.collectExport(statement.name, symbol.type, statement.isExported);
   }
 
   private validateFunctionBody(
@@ -1059,6 +1078,26 @@ export class Validator {
     }
 
     this.report(`Cannot concatenate a value of type ${type.toString()}.`, span);
+  }
+
+  private collectExport(
+    name: string,
+    type: RayType,
+    isExported: boolean
+  ): void {
+    if (!isExported) {
+      return;
+    }
+
+    if (this.scopes.length !== 1) {
+      this.report(
+        'Exported declarations must be at the top level of a module.',
+        builtinSpan
+      );
+      return;
+    }
+
+    this.exports.set(name, type);
   }
 
   private report(message: string, span: SourceSpan): void {

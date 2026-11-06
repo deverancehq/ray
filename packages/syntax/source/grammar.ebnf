@@ -1,6 +1,9 @@
 chunk ::= block
 block ::= {stat [';']} [laststat [';']]
-stat ::= varlist '=' explist |
+stat ::= 'import' '{' ImportBindingList '}' 'from' STRING |
+    ['export'] 'const' bindinglist '=' explist |
+    ['export'] attributes 'function' funcname funcbody |
+    varlist '=' explist |
     var compoundop exp |
     functioncall |
     'do' block 'end' |
@@ -13,7 +16,6 @@ stat ::= varlist '=' explist |
     attributes 'local' 'function' NAME funcbody |
     'local' bindinglist ['=' explist] |
     'const' 'function' NAME funcbody |
-    'const' bindinglist '=' explist |
     ['export'] 'type' NAME ['<' GenericTypeListWithDefaults '>'] '=' Type |
     ['export'] 'type' 'function' NAME funcbody
 
@@ -32,6 +34,9 @@ var ::= NAME | prefixexp '[' exp ']' | prefixexp '.' NAME
 varlist ::= var {',' var}
 prefixexp ::= var | functioncall | '(' exp ')'
 functioncall ::= prefixexp funcargs | prefixexp ':' NAME funcargs
+
+ImportBindingList ::= ImportBinding {',' ImportBinding}
+ImportBinding ::= NAME ['as' NAME]
 
 exp ::= asexp { binop exp } | unop exp { binop exp }
 ifelseexp ::= 'if' exp 'then' exp {'elseif' exp 'then' exp} 'else' exp

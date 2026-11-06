@@ -69,6 +69,23 @@ class VariableSlot {
   ) {}
 }
 
+export class ModuleImportBinding {
+  constructor(
+    public readonly localName: string,
+    public readonly moduleIdentifier: string,
+    public readonly exportName: string
+  ) {}
+}
+
+export class ModuleUnit {
+  constructor(
+    public readonly identifier: string,
+    public readonly validated: ValidatorResult,
+    public readonly imports: readonly ModuleImportBinding[] = [],
+    public readonly isEntryPoint: boolean = false
+  ) {}
+}
+
 class LoopLabels {
   constructor(
     public readonly breakLabel: string,
@@ -78,7 +95,7 @@ class LoopLabels {
 
 export class LlvmGenerator {
   private readonly module = new IrModule();
-  private readonly expressionTypes: ReadonlyMap<Expression, RayType>;
+  private expressionTypes: ReadonlyMap<Expression, RayType> = new Map();
   private readonly scopes: Map<string, VariableSlot>[] = [];
   private readonly loops: LoopLabels[] = [];
   private capturedNames: ReadonlySet<string> = new Set<string>();
@@ -87,36 +104,91 @@ export class LlvmGenerator {
   private returnLabel = '';
   private functionCounter = 0;
 
-  constructor(private readonly validated: ValidatorResult) {
-    this.expressionTypes = validated.expressionTypes;
+  constructor(private readonly units: readonly ModuleUnit[]) {
     this.declareRuntimeFunctions();
   }
 
   public generate(): string {
-    this.emitProgramFunction();
+    for (const unit of this.units) {
+      this.emitUnit(unit);
+    }
+
     this.emitEntryPoint();
 
     return this.module.render();
+  }
+
+  private emitUnit(unit: ModuleUnit): void {
+    this.expressionTypes = unit.validated.expressionTypes;
+    this.module.addGlobal(
+      `@ray.module.${unit.identifier}.state = internal global i8 0, align 1`
+    );
+    this.module.addGlobal(
+      `@ray.module.${unit.identifier}.value = internal global %RayValue zeroinitializer, align 8`
+    );
+
+    this.emitFunction(
+      `ray_module_${unit.identifier}_body`,
+      [],
+      unit.validated.program.body,
+      [],
+      false,
+      unit.imports,
+      [...unit.validated.exports.keys()]
+    );
+
+    const wrapper = new IrFunction(
+      `ray_module_${unit.identifier}`,
+      '%RayValue',
+      []
+    );
+    wrapper.emit(
+      `%loaded = load i8, ptr @ray.module.${unit.identifier}.state, align 1`
+    );
+    wrapper.emit('%ready = icmp ne i8 %loaded, 0');
+    wrapper.conditionalBranch('%ready', 'cached', 'load');
+    wrapper.beginBlock('cached');
+    wrapper.emit(
+      `%cachedValue = load %RayValue, ptr @ray.module.${unit.identifier}.value, align 8`
+    );
+    wrapper.returnValue('%cachedValue');
+    wrapper.beginBlock('load');
+    wrapper.emit(
+      `%loadedValue = call %RayValue @ray_module_${unit.identifier}_body()`
+    );
+    wrapper.emit(
+      `store %RayValue %loadedValue, ptr @ray.module.${unit.identifier}.value, align 8`
+    );
+    wrapper.emit(
+      `store i8 1, ptr @ray.module.${unit.identifier}.state, align 1`
+    );
+    wrapper.returnValue('%loadedValue');
+    this.module.addFunction(wrapper);
   }
 
   private declareRuntimeFunctions(): void {
     runtimeSignatures.forEach((signature) => this.module.declare(signature));
   }
 
-  private emitProgramFunction(): void {
-    this.emitFunction(
-      'ray_program',
-      [],
-      this.validated.program.body,
-      [],
-      false
-    );
-  }
-
   private emitEntryPoint(): void {
     const entryPoint = new IrFunction('main', 'i32', []);
     entryPoint.emit('call void @ray_runtime_initialize()');
-    entryPoint.emit('%programResult = call %RayValue @ray_program()');
+
+    for (const unit of this.units) {
+      entryPoint.emit(
+        `call void @ray_root_register(ptr @ray.module.${unit.identifier}.value)`
+      );
+    }
+
+    const entryUnit =
+      this.units.find((unit) => unit.isEntryPoint) ?? this.units[0];
+
+    if (entryUnit !== undefined) {
+      entryPoint.emit(
+        `%programResult = call %RayValue @ray_module_${entryUnit.identifier}()`
+      );
+    }
+
     entryPoint.emit('call void @ray_runtime_shutdown()');
     entryPoint.emit('ret i32 0');
     this.module.addFunction(entryPoint);
@@ -127,7 +199,9 @@ export class LlvmGenerator {
     parameterNames: readonly string[],
     body: Block,
     captures: readonly string[],
-    isClosure: boolean
+    isClosure: boolean,
+    imports: readonly ModuleImportBinding[] = [],
+    exportNames: readonly string[] = []
   ): void {
     const parameters = isClosure
       ? [
@@ -182,8 +256,10 @@ export class LlvmGenerator {
       this.storeVariable(slot, `%argument${index}`);
     });
 
+    this.bindImports(imports);
     this.emitBlockInto(body);
-    this.emitFunctionExit();
+    const storedExports = this.emitExports(exportNames);
+    this.emitFunctionExit(!storedExports);
 
     this.function = previousFunction;
     this.returnSlot = previousReturnSlot;
@@ -196,12 +272,59 @@ export class LlvmGenerator {
     this.module.addFunction(fn);
   }
 
-  private emitFunctionExit(): void {
+  private bindImports(imports: readonly ModuleImportBinding[]): void {
+    for (const binding of imports) {
+      const moduleValue = this.function.value();
+      this.function.emit(
+        `${moduleValue} = call %RayValue @ray_module_${binding.moduleIdentifier}()`
+      );
+      const key = this.emitString(binding.exportName);
+      const imported = this.function.value();
+      this.function.emit(
+        `${imported} = call %RayValue @ray_table_get(%RayValue ${moduleValue}, %RayValue ${key})`
+      );
+      this.storeVariable(this.declareVariable(binding.localName), imported);
+    }
+  }
+
+  private emitExports(exportNames: readonly string[]): boolean {
+    if (exportNames.length === 0 || this.function.terminated) {
+      return false;
+    }
+
+    const table = this.function.value();
+    this.function.emit(`${table} = call %RayValue @ray_table_new()`);
+
+    for (const name of exportNames) {
+      const slot = this.resolveVariable(name);
+
+      if (slot === null) {
+        continue;
+      }
+
+      const value = this.loadVariable(slot);
+      const key = this.emitString(name);
+      this.function.emit(
+        `call void @ray_table_set(%RayValue ${table}, %RayValue ${key}, %RayValue ${value})`
+      );
+    }
+
+    this.function.emit(
+      `store %RayValue ${table}, ptr ${this.returnSlot}, align 8`
+    );
+
+    return true;
+  }
+
+  private emitFunctionExit(storeDefaultValue = true): void {
     const fn = this.function;
 
     if (!fn.terminated) {
-      const value = this.emitNil();
-      fn.emit(`store %RayValue ${value}, ptr ${this.returnSlot}, align 8`);
+      if (storeDefaultValue) {
+        const value = this.emitNil();
+        fn.emit(`store %RayValue ${value}, ptr ${this.returnSlot}, align 8`);
+      }
+
       fn.branch(this.returnLabel);
     }
 

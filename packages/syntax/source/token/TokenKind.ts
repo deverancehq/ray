@@ -57,6 +57,7 @@ export const TokenKind = {
   ForKeyword: 'ForKeyword',
   FunctionKeyword: 'FunctionKeyword',
   IfKeyword: 'IfKeyword',
+  ImportKeyword: 'ImportKeyword',
   InKeyword: 'InKeyword',
   LocalKeyword: 'LocalKeyword',
   NilKeyword: 'NilKeyword',
