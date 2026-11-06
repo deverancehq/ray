@@ -465,6 +465,10 @@ static void ray_runtime_require_table_key(RayValue key)
 
 static void ray_runtime_array_reserve(RayArray *array, int64_t capacity)
 {
+  if (capacity < 0) {
+    ray_runtime_error("array capacity is out of range");
+    return;
+  }
   if (capacity <= array->capacity) {
     return;
   }
@@ -803,11 +807,13 @@ void ray_table_set(RayValue table_value, RayValue key, RayValue value)
     return;
   }
   ray_runtime_require_table_key(key);
-  if ((table->count + 1) * 4 > table->capacity * 3) {
-    ray_runtime_table_grow(table);
-  }
-  RayTableEntry *entry = ray_runtime_table_find_entry(table, key, ray_runtime_hash_value(key));
+  uint64_t hash = ray_runtime_hash_value(key);
+  RayTableEntry *entry = ray_runtime_table_find_entry(table, key, hash);
   if (entry->key.tag == RAY_RUNTIME_EMPTY_KEY_TAG) {
+    if ((table->count + 1) * 4 > table->capacity * 3) {
+      ray_runtime_table_grow(table);
+      entry = ray_runtime_table_find_entry(table, key, hash);
+    }
     entry->key = key;
     table->count += 1;
   }
