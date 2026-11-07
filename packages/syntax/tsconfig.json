@@ -1,8 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": "./source",
+    "rootDir": ".",
     "outDir": "./dist"
   },
-  "include": ["source/**/*"]
+  "include": ["source/**/*", "tests/**/*"]
 }

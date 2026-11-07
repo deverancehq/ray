@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Lexer } from './Lexer.js';
-import { TokenKind } from '../token/TokenKind.js';
+import { Lexer } from '../../source/lexer/Lexer.js';
+import { TokenKind } from '../../source/token/TokenKind.js';
 
 const tokenize = (source: string) => new Lexer(source).tokenize();
 
@@ -273,10 +273,51 @@ describe('Lexer punctuation', () => {
 });
 
 describe('Lexer interpolation', () => {
-  it('reports interpolation as unsupported', () => {
-    const result = tokenize('`value: {x}`');
+  it('lexes an interpolated string into parts', () => {
+    expect(tokenKinds('`value: {x}`')).toEqual([
+      TokenKind.InterpolationStart,
+      TokenKind.Identifier,
+      TokenKind.InterpolationEnd,
+      TokenKind.EndOfFile,
+    ]);
+  });
+
+  it('keeps the text chunks as lexemes', () => {
+    const tokens = tokenize('`a{b}c{d}e`').tokens;
+    expect(tokens[0]?.lexeme).toBe('a');
+    expect(tokens[2]?.lexeme).toBe('c');
+    expect(tokens[4]?.lexeme).toBe('e');
+  });
+
+  it('lexes a quoted string without interpolation as a plain string', () => {
+    expect(tokenKinds('`plain`')).toEqual([
+      TokenKind.InterpolationStart,
+      TokenKind.InterpolationEnd,
+      TokenKind.EndOfFile,
+    ]);
+  });
+
+  it('lexes nested braces inside an interpolation', () => {
+    expect(tokenKinds('`{ { x = 1 }.x }`')).toEqual([
+      TokenKind.InterpolationStart,
+      TokenKind.LeftBrace,
+      TokenKind.Identifier,
+      TokenKind.Equals,
+      TokenKind.Number,
+      TokenKind.RightBrace,
+      TokenKind.Dot,
+      TokenKind.Identifier,
+      TokenKind.InterpolationEnd,
+      TokenKind.EndOfFile,
+    ]);
+  });
+
+  it('reports an unterminated interpolated string', () => {
+    const result = tokenize('`value: {x}');
     expect(result.hasErrors).toBe(true);
-    expect(result.diagnostics[0]?.message).toContain('not supported yet');
+    expect(result.diagnostics[0]?.message).toContain(
+      'Unterminated interpolated string'
+    );
   });
 });
 

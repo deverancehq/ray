@@ -1,7 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": "./source",
+    "rootDir": ".",
     "outDir": "./dist",
     "types": ["node"]
   },
@@ -16,5 +16,5 @@
       "path": "../validator"
     }
   ],
-  "include": ["source/**/*"]
+  "include": ["source/**/*", "tests/**/*"]
 }

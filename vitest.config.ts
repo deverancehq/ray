@@ -7,7 +7,7 @@ const sourceEntry = (path: string): string =>
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['packages/**/*.{test,spec}.ts', 'apps/**/*.{test,spec}.ts'],
+    include: ['packages/*/tests/**/*.test.ts', 'apps/*/tests/**/*.test.ts'],
   },
   resolve: {
     alias: {

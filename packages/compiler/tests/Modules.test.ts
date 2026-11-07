@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { Compiler } from './Compiler.js';
+import { Compiler } from '../source/Compiler.js';
 
 const projectsRoot = mkdtempSync(join(tmpdir(), 'ray-modules-'));
 

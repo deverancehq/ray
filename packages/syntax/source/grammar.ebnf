@@ -16,8 +16,8 @@ stat ::= 'import' '{' ImportBindingList '}' 'from' STRING |
     attributes 'local' 'function' NAME funcbody |
     'local' bindinglist ['=' explist] |
     'const' 'function' NAME funcbody |
-    ['export'] 'type' NAME ['<' GenericTypeListWithDefaults '>'] '=' Type |
-    ['export'] 'type' 'function' NAME funcbody
+    'type' NAME ['<' GenericTypeListWithDefaults '>'] '=' Type |
+    'type' 'function' NAME funcbody
 
 laststat ::= 'return' [explist] | 'break' | 'continue'
 
@@ -41,8 +41,8 @@ ImportBinding ::= NAME ['as' NAME]
 exp ::= asexp { binop exp } | unop exp { binop exp }
 ifelseexp ::= 'if' exp 'then' exp {'elseif' exp 'then' exp} 'else' exp
 asexp ::= simpleexp ['::' Type]
-stringinterp ::= INTERP_BEGIN exp { INTERP_MID exp } INTERP_END
-simpleexp ::= NUMBER | STRING | 'nil' | 'true' | 'false' | '...' | tableconstructor | attributes 'function' funcbody | prefixexp | ifelseexp | stringinterp
+InterpolatedString ::= InterpolationStart exp {InterpolationMiddle exp} InterpolationEnd
+simpleexp ::= NUMBER | STRING | 'null' | 'true' | 'false' | '...' | tableconstructor | attributes 'function' funcbody | prefixexp | ifelseexp | InterpolatedString
 funcargs ::=  '(' [explist] ')' | tableconstructor | STRING
 
 tableconstructor ::= '{' [fieldlist] '}'
@@ -58,7 +58,7 @@ littable ::= '{' [litfieldlist] '}'
 litfieldlist ::= litfield {fieldsep litfield} [fieldsep]
 litfield ::= [NAME '='] literal
 
-literal ::= 'nil' | 'false' | 'true' | NUMBER | STRING | littable
+literal ::= 'null' | 'false' | 'true' | NUMBER | STRING | littable
 litlist ::= literal {',' literal}
 
 pars ::= '(' [litlist] ')' | littable | STRING
@@ -67,7 +67,7 @@ attribute ::= '@' NAME | '@[' parattr {',' parattr} ']'
 attributes ::= {attribute}
 
 SimpleType ::=
-    'nil' |
+    'null' |
     SingletonType |
     NAME ['.' NAME] [ '<' [TypeParams] '>' ] |
     'typeof' '(' exp ')' |

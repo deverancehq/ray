@@ -20,9 +20,10 @@ import {
   IfExpression,
   IfStatement,
   IndexExpression,
+  InterpolatedStringExpression,
   LocalStatement,
   MemberExpression,
-  NilLiteral,
+  NullLiteral,
   NumberLiteral,
   NumericForStatement,
   ParenthesizedExpression,
@@ -31,6 +32,7 @@ import {
   ReturnStatement,
   Statement,
   TableExpression,
+  TypeAliasStatement,
   TypeNode,
   WhileStatement,
 } from '@ray/parser';
@@ -44,22 +46,27 @@ import {
   UnionType,
   UnknownType,
   booleanType,
-  nilType,
+  nullType,
   numberType,
   stringType,
   unknownType,
 } from './type/RayType.js';
 import { typeRelations } from './type/TypeRelations.js';
 
+const builtinTypeNames = new Set(['number', 'string', 'boolean', 'null']);
+
 const builtinSpan = new SourceSpan(
   new SourcePosition(0, 0, 0),
   new SourcePosition(0, 0, 0)
 );
 
+type SymbolKind = 'let' | 'const' | 'parameter' | 'loop' | 'builtin';
+
 class VariableSymbol {
   constructor(
     public readonly name: string,
     public type: RayType,
+    public readonly kind: SymbolKind,
     public readonly isMutable: boolean,
     public readonly isConstant: boolean
   ) {}
@@ -111,6 +118,8 @@ export class Validator {
     readonly RayType[]
   >();
   private readonly returnTypes = new Map<Statement | Expression, RayType>();
+  private readonly typeAliases = new Map<string, TypeNode>();
+  private readonly resolvingAliases = new Set<string>();
   private readonly scopes: Map<string, VariableSymbol>[] = [];
   private readonly functionStack: FunctionContext[] = [];
   private loopDepth = 0;
@@ -123,7 +132,10 @@ export class Validator {
     this.declareBuiltins();
 
     for (const [name, type] of importedSymbols) {
-      this.declare(new VariableSymbol(name, type, false, true), builtinSpan);
+      this.declare(
+        new VariableSymbol(name, type, 'builtin', false, true),
+        builtinSpan
+      );
     }
 
     this.validateBlock(program.body);
@@ -140,15 +152,12 @@ export class Validator {
     );
   }
 
-  public typeOf(expression: Expression): RayType {
-    return this.expressionTypes.get(expression) ?? unknownType;
-  }
-
   private declareBuiltins(): void {
     this.declare(
       new VariableSymbol(
         'print',
-        new FunctionType([unknownType], nilType),
+        new FunctionType([unknownType], nullType),
+        'builtin',
         false,
         true
       ),
@@ -158,11 +167,43 @@ export class Validator {
       new VariableSymbol(
         'tostring',
         new FunctionType([unknownType], stringType),
+        'builtin',
         false,
         true
       ),
       builtinSpan
     );
+  }
+
+  private validateTypeAlias(statement: TypeAliasStatement): void {
+    if (this.scopes.length !== 1) {
+      this.report(
+        'Type aliases must be declared at the top level of a module.',
+        statement.span
+      );
+      return;
+    }
+
+    if (builtinTypeNames.has(statement.name)) {
+      this.report(
+        `Cannot redefine the builtin type '${statement.name}'.`,
+        statement.span
+      );
+      return;
+    }
+
+    if (this.typeAliases.has(statement.name)) {
+      this.report(
+        `Duplicate declaration of type '${statement.name}'.`,
+        statement.span
+      );
+      return;
+    }
+
+    this.typeAliases.set(statement.name, statement.type);
+    this.resolvingAliases.add(statement.name);
+    this.resolveTypeNode(statement.type);
+    this.resolvingAliases.delete(statement.name);
   }
 
   private validateBlock(block: Block): void {
@@ -207,6 +248,9 @@ export class Validator {
         return;
       case 'ImportStatement':
         return;
+      case 'TypeAliasStatement':
+        this.validateTypeAlias(statement);
+        return;
       case 'ReturnStatement':
         this.validateReturnStatement(statement);
         return;
@@ -230,14 +274,14 @@ export class Validator {
           statement.span
         );
         this.declare(
-          new VariableSymbol(statement.name, unknownType, true, false),
+          new VariableSymbol(statement.name, unknownType, 'let', true, false),
           statement.span
         );
         return;
       }
 
       this.declare(
-        new VariableSymbol(statement.name, declaredType, true, false),
+        new VariableSymbol(statement.name, declaredType, 'let', true, false),
         statement.span
       );
       return;
@@ -258,6 +302,7 @@ export class Validator {
       new VariableSymbol(
         statement.name,
         declaredType ?? initializerType,
+        'let',
         true,
         false
       ),
@@ -285,6 +330,7 @@ export class Validator {
       new VariableSymbol(
         statement.name,
         declaredType ?? initializerType,
+        'const',
         false,
         true
       ),
@@ -310,8 +356,10 @@ export class Validator {
       }
 
       if (!symbol.isMutable) {
-        const kind = symbol.isConstant ? 'constant' : 'parameter';
-        this.report(`Cannot assign to ${kind} '${target.name}'.`, target.span);
+        this.report(
+          `Cannot assign to ${this.describeSymbol(symbol)} '${target.name}'.`,
+          target.span
+        );
         return;
       }
 
@@ -444,10 +492,11 @@ export class Validator {
         ? numberType
         : this.resolveTypeNode(statement.typeAnnotation);
 
+    this.declarationTypes.set(statement, declaredType);
     this.loopDepth += 1;
     this.pushScope();
     this.declare(
-      new VariableSymbol(statement.name, declaredType, true, false),
+      new VariableSymbol(statement.name, declaredType, 'loop', false, false),
       statement.span
     );
     this.validateBlock(statement.body);
@@ -459,6 +508,7 @@ export class Validator {
     const symbol = new VariableSymbol(
       statement.name,
       unknownType,
+      'let',
       false,
       statement.isLocal
     );
@@ -514,6 +564,7 @@ export class Validator {
         new VariableSymbol(
           parameter.name,
           parameterTypes[index] ?? unknownType,
+          'parameter',
           false,
           false
         ),
@@ -529,7 +580,7 @@ export class Validator {
     const returnType =
       declaredReturnType ??
       (context.returns.length === 0
-        ? nilType
+        ? nullType
         : typeRelations.unionOf(context.returns));
 
     return new FunctionType(parameterTypes, returnType);
@@ -545,7 +596,7 @@ export class Validator {
 
     const valueType =
       statement.value === null
-        ? nilType
+        ? nullType
         : this.validateExpression(statement.value);
 
     if (context.declaredReturnType !== null) {
@@ -596,8 +647,8 @@ export class Validator {
         return stringType;
       case 'BooleanLiteral':
         return booleanType;
-      case 'NilLiteral':
-        return this.inferNilLiteral(expression);
+      case 'NullLiteral':
+        return this.inferNullLiteral(expression);
       case 'IdentifierExpression':
         return this.inferIdentifier(expression);
       case 'BinaryExpression':
@@ -610,6 +661,8 @@ export class Validator {
         return this.inferMemberExpression(expression);
       case 'IndexExpression':
         return this.inferIndexExpression(expression);
+      case 'InterpolatedStringExpression':
+        return this.inferInterpolatedString(expression);
       case 'TableExpression':
         return this.inferTableExpression(expression);
       case 'ArrayExpression':
@@ -627,8 +680,8 @@ export class Validator {
     return numberType;
   }
 
-  private inferNilLiteral(_expression: NilLiteral): RayType {
-    return nilType;
+  private inferNullLiteral(_expression: NullLiteral): RayType {
+    return nullType;
   }
 
   private inferIdentifier(expression: IdentifierExpression): RayType {
@@ -915,6 +968,21 @@ export class Validator {
     return unknownType;
   }
 
+  private inferInterpolatedString(
+    expression: InterpolatedStringExpression
+  ): RayType {
+    for (const part of expression.parts) {
+      if (typeof part === 'string') {
+        continue;
+      }
+
+      const partType = this.validateExpression(part);
+      this.expectConcatenable(partType, part.span);
+    }
+
+    return stringType;
+  }
+
   private inferTableExpression(expression: TableExpression): RayType {
     const fields = new Map<string, RayType>();
 
@@ -1032,7 +1100,7 @@ export class Validator {
       case 'OptionalType':
         return typeRelations.unionOf([
           this.resolveTypeNode(node.inner),
-          nilType,
+          nullType,
         ]);
       case 'LiteralType':
         if (typeof node.value === 'boolean') {
@@ -1044,6 +1112,21 @@ export class Validator {
   }
 
   private resolveNamedType(name: string, span: SourceSpan): RayType {
+    const alias = this.typeAliases.get(name);
+
+    if (alias !== undefined) {
+      if (this.resolvingAliases.has(name)) {
+        this.report(`Type alias '${name}' refers to itself.`, span);
+        return unknownType;
+      }
+
+      this.resolvingAliases.add(name);
+      const resolved = this.resolveTypeNode(alias);
+      this.resolvingAliases.delete(name);
+
+      return resolved;
+    }
+
     switch (name) {
       case 'number':
         return numberType;
@@ -1051,8 +1134,8 @@ export class Validator {
         return stringType;
       case 'boolean':
         return booleanType;
-      case 'nil':
-        return nilType;
+      case 'null':
+        return nullType;
       default:
         this.report(`Unknown type '${name}'.`, span);
         return unknownType;
@@ -1109,6 +1192,21 @@ export class Validator {
     }
 
     this.report(`Cannot concatenate a value of type ${type.toString()}.`, span);
+  }
+
+  private describeSymbol(symbol: VariableSymbol): string {
+    switch (symbol.kind) {
+      case 'const':
+        return 'constant';
+      case 'parameter':
+        return 'parameter';
+      case 'loop':
+        return 'loop variable';
+      case 'builtin':
+        return 'builtin';
+      case 'let':
+        return 'local';
+    }
   }
 
   private collectExport(

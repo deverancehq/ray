@@ -15,7 +15,7 @@ import {
   StringLiteral,
   TableExpression,
   UnaryExpression,
-} from '../abstract-syntax-tree/Expression.js';
+} from '../../source/abstract-syntax-tree/Expression.js';
 import {
   AssignmentStatement,
   ConstStatement,
@@ -28,13 +28,13 @@ import {
   ReturnStatement,
   Statement,
   WhileStatement,
-} from '../abstract-syntax-tree/Statement.js';
+} from '../../source/abstract-syntax-tree/Statement.js';
 import {
   NamedType,
   OptionalType,
   UnionType,
-} from '../abstract-syntax-tree/TypeNode.js';
-import { Parser, ParserResult } from './Parser.js';
+} from '../../source/abstract-syntax-tree/TypeNode.js';
+import { Parser, ParserResult } from '../../source/parser/Parser.js';
 
 const tokensOf = (source: string): readonly Token[] =>
   new Lexer(source).tokenize().tokens;
@@ -67,8 +67,8 @@ const sourceOf = (expression: Expression): string => {
       return expression.name;
     case 'BooleanLiteral':
       return String(expression.value);
-    case 'NilLiteral':
-      return 'nil';
+    case 'NullLiteral':
+      return 'null';
     case 'BinaryExpression':
       return `${sourceOf(expression.left)} ${expression.operator} ${sourceOf(expression.right)}`;
     case 'UnaryExpression':
@@ -81,6 +81,10 @@ const sourceOf = (expression: Expression): string => {
       return `${sourceOf(expression.target)}.${expression.name}`;
     case 'IndexExpression':
       return `${sourceOf(expression.target)}[${sourceOf(expression.index)}]`;
+    case 'InterpolatedStringExpression':
+      return expression.parts
+        .map((part) => (typeof part === 'string' ? part : sourceOf(part)))
+        .join('');
     case 'TableExpression':
       return expression.fields
         .map((field) => `${field.name} = ${sourceOf(field.value)}`)
@@ -219,6 +223,18 @@ describe('Parser expressions', () => {
     expect((expression as ArrayExpression).elements).toHaveLength(3);
   });
 
+  it('parses interpolated strings', () => {
+    const expression = expressionOf('`a{b}c`');
+
+    expect(expression.kind).toBe('InterpolatedStringExpression');
+  });
+
+  it('parses an interpolated string without placeholders', () => {
+    const expression = expressionOf('`plain`');
+
+    expect(expression.kind).toBe('InterpolatedStringExpression');
+  });
+
   it('parses if expressions', () => {
     expect(expressionOf('if a then 1 else 2')).toBeInstanceOf(IfExpression);
   });
@@ -349,7 +365,7 @@ describe('Parser types', () => {
   });
 
   it('parses an optional type', () => {
-    const statement = firstStatement('local value: number? = nil');
+    const statement = firstStatement('local value: number? = null');
 
     expect((statement as LocalStatement).typeAnnotation).toBeInstanceOf(
       OptionalType

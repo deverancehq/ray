@@ -11,6 +11,7 @@ import type {
   IfExpression,
   IfStatement,
   IndexExpression,
+  InterpolatedStringExpression,
   LocalStatement,
   MemberExpression,
   NumericForStatement,
@@ -23,7 +24,7 @@ import type {
 } from '@ray/parser';
 import {
   BooleanType,
-  NilType,
+  NullType,
   NumberType,
   RayType,
   RecordType,
@@ -38,14 +39,13 @@ import {
 } from './analysis/AstTraversal.js';
 import { IrFunction, IrModule } from './llvm/IrModule.js';
 
-const nilTag = 0;
+const nullTag = 0;
 const booleanTag = 1;
 const numberTag = 2;
 
 const runtimeSignatures = [
   'void @ray_runtime_initialize()',
   'void @ray_runtime_shutdown()',
-  'void @ray_runtime_error(ptr)',
   '%RayValue @ray_number(double)',
   '%RayValue @ray_string(ptr, i64)',
   '%RayValue @ray_concatenate(%RayValue, %RayValue)',
@@ -59,7 +59,6 @@ const runtimeSignatures = [
   'void @ray_array_push(%RayValue, %RayValue)',
   '%RayValue @ray_array_get(%RayValue, i64)',
   'void @ray_array_set(%RayValue, i64, %RayValue)',
-  'i64 @ray_array_length(%RayValue)',
   'i64 @ray_value_length(%RayValue)',
   'ptr @ray_cell_new()',
   '%RayValue @ray_closure_new(ptr, i64)',
@@ -349,7 +348,7 @@ export class LlvmGenerator {
 
     if (!fn.terminated) {
       if (storeDefaultValue) {
-        const value = this.emitNil();
+        const value = this.emitNull();
         fn.emit(`store %RayValue ${value}, ptr ${this.returnSlot}, align 8`);
       }
 
@@ -408,6 +407,8 @@ export class LlvmGenerator {
         this.emitBlockInto(statement.body);
         this.popScope();
         return;
+      case 'TypeAliasStatement':
+        return;
       case 'FunctionDeclaration':
         this.emitFunctionDeclaration(statement);
         return;
@@ -426,7 +427,7 @@ export class LlvmGenerator {
   private emitLocalStatement(statement: LocalStatement): void {
     const value =
       statement.initializer === null
-        ? this.emitNil()
+        ? this.emitNull()
         : this.emitExpression(statement.initializer);
     const slot = this.declareVariable(
       statement.name,
@@ -586,11 +587,15 @@ export class LlvmGenerator {
     const incrementLabel = this.function.label('for_increment');
     const endLabel = this.function.label('for_end');
 
-    this.storeNumber(indexSlot.pointer, startValue);
+    const counterPointer = indexSlot.isCell
+      ? this.declareNumberSlot()
+      : indexSlot.pointer;
+
+    this.storeNumber(counterPointer, startValue);
     this.function.branch(headLabel);
 
     this.function.beginBlock(headLabel);
-    const current = this.loadNumber(indexSlot.pointer);
+    const current = this.loadNumber(counterPointer);
     const positive = this.function.value();
     this.function.emit(
       `${positive} = fcmp oge double ${stepValue}, 0.000000e+00`
@@ -608,6 +613,11 @@ export class LlvmGenerator {
     this.function.conditionalBranch(condition, bodyLabel, endLabel);
 
     this.function.beginBlock(bodyLabel);
+
+    if (indexSlot.isCell) {
+      this.rebindCell(indexSlot, counterPointer);
+    }
+
     this.loops.push(new LoopLabels(endLabel, incrementLabel));
     this.pushScope();
     this.emitBlockInto(statement.body);
@@ -619,11 +629,10 @@ export class LlvmGenerator {
     }
 
     this.function.beginBlock(incrementLabel);
-    const pointer = indexSlot.pointer;
-    const updated = this.loadNumber(pointer);
+    const updated = this.loadNumber(counterPointer);
     const incremented = this.function.value();
     this.function.emit(`${incremented} = fadd double ${updated}, ${stepValue}`);
-    this.storeNumber(pointer, incremented);
+    this.storeNumber(counterPointer, incremented);
     this.function.branch(headLabel);
     this.function.beginBlock(endLabel);
   }
@@ -660,7 +669,7 @@ export class LlvmGenerator {
   private emitReturnStatement(statement: ReturnStatement): void {
     const value =
       statement.value === null
-        ? this.emitNil()
+        ? this.emitNull()
         : this.emitExpression(statement.value);
     this.function.emit(
       `store %RayValue ${value}, ptr ${this.returnSlot}, align 8`
@@ -692,13 +701,13 @@ export class LlvmGenerator {
         return this.emitString(expression.value);
       case 'BooleanLiteral':
         return this.emitBoolean(expression.value);
-      case 'NilLiteral':
-        return this.emitNil();
+      case 'NullLiteral':
+        return this.emitNull();
       case 'IdentifierExpression': {
         const slot = this.resolveVariable(expression.name);
 
         if (slot === null) {
-          return this.emitNil();
+          return this.emitNull();
         }
 
         return this.loadVariable(slot);
@@ -715,6 +724,8 @@ export class LlvmGenerator {
         return this.emitMemberExpression(expression);
       case 'IndexExpression':
         return this.emitIndexExpression(expression);
+      case 'InterpolatedStringExpression':
+        return this.emitInterpolatedString(expression);
       case 'TableExpression':
         return this.emitTableExpression(expression);
       case 'ArrayExpression':
@@ -820,7 +831,7 @@ export class LlvmGenerator {
       case 'Power':
         return this.emitPower(left, right);
       default:
-        return this.emitNil();
+        return this.emitNull();
     }
   }
 
@@ -930,7 +941,7 @@ export class LlvmGenerator {
     const firstArgument = expression.argumentsList[0];
     const argument =
       firstArgument === undefined
-        ? this.emitNil()
+        ? this.emitNull()
         : this.emitExpression(firstArgument);
 
     for (let index = 1; index < expression.argumentsList.length; index += 1) {
@@ -950,7 +961,7 @@ export class LlvmGenerator {
     }
 
     this.function.emit(`call void @ray_print(%RayValue ${argument})`);
-    return this.emitNil();
+    return this.emitNull();
   }
 
   private emitMemberExpression(expression: MemberExpression): string {
@@ -984,6 +995,57 @@ export class LlvmGenerator {
       `${result} = call %RayValue @ray_table_get(%RayValue ${table}, %RayValue ${key})`
     );
     return result;
+  }
+
+  private emitInterpolatedString(
+    expression: InterpolatedStringExpression
+  ): string {
+    let result: string | null = null;
+
+    for (const part of expression.parts) {
+      if (typeof part === 'string') {
+        if (part === '' && result !== null) {
+          continue;
+        }
+
+        result = this.appendString(result, this.emitString(part));
+        continue;
+      }
+
+      result = this.appendString(
+        result,
+        this.convertToString(this.emitExpression(part), part)
+      );
+    }
+
+    return result ?? this.emitString('');
+  }
+
+  private appendString(current: string | null, value: string): string {
+    if (current === null) {
+      return value;
+    }
+
+    const result = this.function.value();
+    this.function.emit(
+      `${result} = call %RayValue @ray_concatenate(%RayValue ${current}, %RayValue ${value})`
+    );
+
+    return result;
+  }
+
+  private convertToString(value: string, expression: Expression): string {
+    const type = this.expressionTypes.get(expression);
+
+    if (type instanceof NumberType) {
+      const converted = this.function.value();
+      this.function.emit(
+        `${converted} = call %RayValue @ray_to_string(%RayValue ${value})`
+      );
+      return converted;
+    }
+
+    return value;
   }
 
   private emitTableExpression(expression: TableExpression): string {
@@ -1125,8 +1187,8 @@ export class LlvmGenerator {
     return this.emitRayValue(numberTag, floatBits(value));
   }
 
-  private emitNil(): string {
-    return this.emitRayValue(nilTag, '0');
+  private emitNull(): string {
+    return this.emitRayValue(nullTag, '0');
   }
 
   private emitBoolean(value: boolean): string {
@@ -1238,9 +1300,7 @@ export class LlvmGenerator {
 
   private declareVariable(name: string, type?: RayType): VariableSlot {
     if (this.capturedNames.has(name)) {
-      const cell = this.function.prologueValue('cell');
-      this.function.emitPrologue(`${cell} = call ptr @ray_cell_new()`);
-      return this.declareCell(name, cell);
+      return this.declareCell(name, null);
     }
 
     const pointer = this.function.prologueValue('slot');
@@ -1265,7 +1325,7 @@ export class LlvmGenerator {
     if (
       type instanceof NumberType ||
       type instanceof BooleanType ||
-      type instanceof NilType
+      type instanceof NullType
     ) {
       return false;
     }
@@ -1277,22 +1337,60 @@ export class LlvmGenerator {
     return true;
   }
 
-  private declareCell(name: string, cellPointer: string): VariableSlot {
-    const pointer = this.function.prologueValue('cellSlot');
-    const bits = this.function.prologueValue('cellBits');
-    const finished = this.function.prologueValue('cellValue');
+  private declareNumberSlot(): string {
+    const pointer = this.function.prologueValue('counter');
     this.function.emitPrologue(`${pointer} = alloca %RayValue, align 8`);
-    this.function.emitPrologue(`${bits} = ptrtoint ptr ${cellPointer} to i64`);
     this.function.emitPrologue(
-      `${finished} = insertvalue %RayValue zeroinitializer, i64 ${bits}, 1`
+      `store %RayValue zeroinitializer, ptr ${pointer}, align 8`
     );
+
+    return pointer;
+  }
+
+  private rebindCell(slot: VariableSlot, valuePointer: string): void {
+    const cell = this.function.value();
+    this.function.emit(`${cell} = call ptr @ray_cell_new()`);
+    const value = this.function.value();
+    this.function.emit(
+      `${value} = load %RayValue, ptr ${valuePointer}, align 8`
+    );
+    this.function.emit(`store %RayValue ${value}, ptr ${cell}, align 8`);
+    const bits = this.function.value();
+    this.function.emit(`${bits} = ptrtoint ptr ${cell} to i64`);
+    const packed = this.function.value();
+    this.function.emit(
+      `${packed} = insertvalue %RayValue zeroinitializer, i64 ${bits}, 1`
+    );
+    this.function.emit(
+      `store %RayValue ${packed}, ptr ${slot.pointer}, align 8`
+    );
+  }
+
+  private declareCell(name: string, existingCell: string | null): VariableSlot {
+    const pointer = this.function.prologueValue('cellSlot');
+    this.function.emitPrologue(`${pointer} = alloca %RayValue, align 8`);
     this.function.emitPrologue(
-      `store %RayValue ${finished}, ptr ${pointer}, align 8`
+      `store %RayValue zeroinitializer, ptr ${pointer}, align 8`
     );
     this.function.emitPrologue(`call void @ray_root_register(ptr ${pointer})`);
     this.registeredRoots.push(pointer);
     const slot = new VariableSlot(name, pointer, true);
     this.registerSlot(name, slot);
+
+    const cell = existingCell ?? this.function.value();
+
+    if (existingCell === null) {
+      this.function.emit(`${cell} = call ptr @ray_cell_new()`);
+    }
+
+    const bits = this.function.value();
+    this.function.emit(`${bits} = ptrtoint ptr ${cell} to i64`);
+    const finished = this.function.value();
+    this.function.emit(
+      `${finished} = insertvalue %RayValue zeroinitializer, i64 ${bits}, 1`
+    );
+    this.function.emit(`store %RayValue ${finished}, ptr ${pointer}, align 8`);
+
     return slot;
   }
 

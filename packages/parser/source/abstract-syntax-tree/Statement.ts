@@ -11,6 +11,16 @@ export class ImportBinding {
   ) {}
 }
 
+export class TypeAliasStatement {
+  public readonly kind = 'TypeAliasStatement';
+
+  constructor(
+    public readonly name: string,
+    public readonly type: TypeNode,
+    public readonly span: SourceSpan
+  ) {}
+}
+
 export class ImportStatement {
   public readonly kind = 'ImportStatement';
 
@@ -28,8 +38,7 @@ export class LocalStatement {
     public readonly name: string,
     public readonly typeAnnotation: TypeNode | null,
     public readonly initializer: Expression | null,
-    public readonly span: SourceSpan,
-    public readonly isExported: boolean = false
+    public readonly span: SourceSpan
   ) {}
 }
 
@@ -167,6 +176,7 @@ export class ContinueStatement {
 }
 
 export type Statement =
+  | TypeAliasStatement
   | ImportStatement
   | LocalStatement
   | ConstStatement

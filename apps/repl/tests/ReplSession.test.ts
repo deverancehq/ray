@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { ReplSession } from './ReplSession.js';
+import { ReplSession } from '../source/ReplSession.js';
 
 const sessions: ReplSession[] = [];
 

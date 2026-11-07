@@ -1,7 +1,7 @@
 import {
   ArrayType,
   FunctionType,
-  NilType,
+  NullType,
   RayType,
   RecordType,
   UnionType,
@@ -77,25 +77,25 @@ export class TypeRelations {
     return new UnionType(present);
   }
 
-  public withoutNil(type: RayType): RayType {
+  public withoutNull(type: RayType): RayType {
     if (!(type instanceof UnionType)) {
-      return type instanceof NilType ? unknownType : type;
+      return type instanceof NullType ? unknownType : type;
     }
 
     const remaining = type.members.filter(
-      (member) => !(member instanceof NilType)
+      (member) => !(member instanceof NullType)
     );
 
     return this.unionOf(remaining);
   }
 
-  public includesNil(type: RayType): boolean {
-    if (type instanceof NilType) {
+  public includesNull(type: RayType): boolean {
+    if (type instanceof NullType) {
       return true;
     }
 
     return type instanceof UnionType
-      ? type.members.some((member) => member instanceof NilType)
+      ? type.members.some((member) => member instanceof NullType)
       : false;
   }
 
@@ -151,5 +151,3 @@ export class TypeRelations {
 }
 
 export const typeRelations = new TypeRelations();
-
-export const isNilType = (type: RayType): boolean => type instanceof NilType;

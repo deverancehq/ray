@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 typedef enum RayTag {
-  RAY_TAG_NIL = 0,
+  RAY_TAG_NULL = 0,
   RAY_TAG_BOOLEAN = 1,
   RAY_TAG_NUMBER = 2,
   RAY_TAG_STRING = 3,
@@ -21,7 +21,7 @@ typedef struct RayValue {
 void ray_runtime_initialize(void);
 void ray_runtime_shutdown(void);
 
-RayValue ray_nil(void);
+RayValue ray_null(void);
 RayValue ray_boolean(int64_t value);
 RayValue ray_number(double value);
 RayValue ray_string(const char *bytes, int64_t length);

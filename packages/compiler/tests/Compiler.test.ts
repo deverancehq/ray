@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { Compiler } from './Compiler.js';
+import { Compiler } from '../source/Compiler.js';
 
 const workingDirectory = mkdtempSync(join(tmpdir(), 'ray-tests-'));
 let counter = 0;
@@ -120,8 +120,8 @@ describe('Compiler strings and booleans', () => {
     expectOutput('print(not true)', 'false');
   });
 
-  it('prints nil', () => {
-    expectOutput('local value: number? = nil\nprint(value)', 'nil');
+  it('prints null', () => {
+    expectOutput('local value: number? = null\nprint(value)', 'null');
   });
 });
 
@@ -143,6 +143,51 @@ describe('Compiler variables', () => {
 
   it('supports type annotations', () => {
     expectOutput('local value: number = 3\nprint(value)', '3');
+  });
+});
+
+describe('Compiler interpolated strings', () => {
+  it('interpolates a name', () => {
+    expectOutput('local name = "world"\nprint(`hello {name}`)', 'hello world');
+  });
+
+  it('interpolates a number', () => {
+    expectOutput('local value = 6 * 7\nprint(`value: {value}`)', 'value: 42');
+  });
+
+  it('interpolates an expression', () => {
+    expectOutput('print(`sum: {1 + 2}`)', 'sum: 3');
+  });
+
+  it('interpolates several values', () => {
+    expectOutput(
+      'local a = 1\nlocal b = 2\nprint(`{a} + {b} = {a + b}`)',
+      '1 + 2 = 3'
+    );
+  });
+
+  it('interpolates a table field', () => {
+    expectOutput('local point = { x = 4 }\nprint(`x is {point.x}`)', 'x is 4');
+  });
+
+  it('rejects interpolating a table', () => {
+    expectDiagnostic('print(`{ { x = 1 } }`)', 'Cannot concatenate');
+  });
+});
+
+describe('Compiler type aliases', () => {
+  it('uses a type alias', () => {
+    expectOutput(
+      'type Point = { x: number, y: number }\nlocal point: Point = { x = 1, y = 2 }\nprint(point.x + point.y)',
+      '3'
+    );
+  });
+
+  it('rejects a value that does not match the alias', () => {
+    expectDiagnostic(
+      'type Name = string\nlocal name: Name = 1',
+      'Cannot assign number'
+    );
   });
 });
 
@@ -213,8 +258,8 @@ describe('Compiler functions', () => {
     );
   });
 
-  it('returns nil from functions without a return statement', () => {
-    expectOutput('local function nothing() end\nprint(nothing())', 'nil');
+  it('returns null from functions without a return statement', () => {
+    expectOutput('local function nothing() end\nprint(nothing())', 'null');
   });
 
   it('handles deep recursion without leaking roots', () => {

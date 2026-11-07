@@ -34,6 +34,9 @@ export const stringValueOf = (lexeme: string): string => {
   return decodeQuotedBody(lexeme.slice(1, -1));
 };
 
+export const decodeInterpolatedText = (text: string): string =>
+  decodeQuotedBody(text);
+
 const decodeQuotedBody = (body: string): string => {
   let result = '';
   let index = 0;

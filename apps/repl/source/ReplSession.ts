@@ -111,7 +111,7 @@ export class ReplSession {
     return [
       `local ${name} =`,
       entry,
-      `if ${name} ~= nil then`,
+      `if ${name} ~= null then`,
       `  print(${name})`,
       'end',
     ].join('\n');

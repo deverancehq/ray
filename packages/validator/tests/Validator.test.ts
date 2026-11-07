@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Parser } from '@ray/parser';
 import { Lexer } from '@ray/syntax';
 
-import { Validator, ValidatorResult } from './Validator.js';
+import { Validator, ValidatorResult } from '../source/Validator.js';
 
 const validate = (source: string): ValidatorResult => {
   const lexerResult = new Lexer(source).tokenize();
@@ -279,9 +279,56 @@ describe('Validator control flow', () => {
   });
 });
 
+describe('Validator type aliases', () => {
+  it('accepts a type alias', () => {
+    expectValid(
+      'type Point = { x: number, y: number }\nlocal point: Point = { x = 1, y = 2 }'
+    );
+  });
+
+  it('accepts an alias of an alias', () => {
+    expectValid(
+      'type Identifier = number\ntype Key = Identifier\nlocal key: Key = 1'
+    );
+  });
+
+  it('rejects a value that does not match the alias', () => {
+    expectError(
+      'type Name = string\nlocal name: Name = 1',
+      'Cannot assign number'
+    );
+  });
+
+  it('rejects a duplicate alias', () => {
+    expectError(
+      'type Name = string\ntype Name = number',
+      'Duplicate declaration of type'
+    );
+  });
+
+  it('rejects a recursive alias', () => {
+    expectError('type Loop = Loop', 'refers to itself');
+  });
+
+  it('rejects an alias of a builtin type name', () => {
+    expectError('type number = string', 'Cannot redefine the builtin type');
+  });
+
+  it('rejects an alias inside a block', () => {
+    expectError(
+      'do type Name = string end',
+      'must be declared at the top level'
+    );
+  });
+
+  it('rejects an unknown type through an alias', () => {
+    expectError('type Missing = Nope', "Unknown type 'Nope'");
+  });
+});
+
 describe('Validator types', () => {
-  it('accepts an optional initialized with nil', () => {
-    expectValid('local value: number? = nil');
+  it('accepts an optional initialized with null', () => {
+    expectValid('local value: number? = null');
   });
 
   it('rejects assigning a non optional type to an optional', () => {

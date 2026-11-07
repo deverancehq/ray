@@ -19,8 +19,9 @@ import {
   IdentifierExpression,
   IfExpression,
   IndexExpression,
+  InterpolatedStringExpression,
   MemberExpression,
-  NilLiteral,
+  NullLiteral,
   NumberLiteral,
   ParenthesizedExpression,
   StringLiteral,
@@ -48,6 +49,7 @@ import {
   RepeatStatement,
   ReturnStatement,
   Statement,
+  TypeAliasStatement,
   WhileStatement,
 } from '../abstract-syntax-tree/Statement.js';
 import {
@@ -62,7 +64,7 @@ import {
   TypeNode,
   UnionType,
 } from '../abstract-syntax-tree/TypeNode.js';
-import { stringValueOf } from './stringValue.js';
+import { decodeInterpolatedText, stringValueOf } from './stringValue.js';
 
 interface BinaryOperatorInfo {
   readonly operator: BinaryOperator;
@@ -193,6 +195,8 @@ export class Parser {
 
   private parseStatement(): Statement | null {
     switch (this.current().kind) {
+      case TokenKind.TypeKeyword:
+        return this.parseTypeAliasStatement();
       case TokenKind.ImportKeyword:
         return this.parseImportStatement();
       case TokenKind.ExportKeyword:
@@ -225,6 +229,26 @@ export class Parser {
       default:
         return this.parseAssignmentOrExpressionStatement();
     }
+  }
+
+  private parseTypeAliasStatement(): Statement {
+    const start = this.advance().span.start;
+    const name = this.expect(
+      TokenKind.Identifier,
+      "Expected a type name after 'type'."
+    ).lexeme;
+
+    if (this.check(TokenKind.LessThan)) {
+      this.diagnostics.error(
+        'Generic type aliases are not supported yet.',
+        this.current().span
+      );
+    }
+
+    this.expect(TokenKind.Equals, "Expected '=' in a type alias.");
+    const type = this.parseTypeNode();
+
+    return new TypeAliasStatement(name, type, this.spanFrom(start));
   }
 
   private parseImportStatement(): Statement {
@@ -772,15 +796,17 @@ export class Parser {
       case TokenKind.String:
         this.advance();
         return new StringLiteral(this.stringValue(token), token.span);
+      case TokenKind.InterpolationStart:
+        return this.parseInterpolatedString();
       case TokenKind.TrueKeyword:
         this.advance();
         return new BooleanLiteral(true, token.span);
       case TokenKind.FalseKeyword:
         this.advance();
         return new BooleanLiteral(false, token.span);
-      case TokenKind.NilKeyword:
+      case TokenKind.NullKeyword:
         this.advance();
-        return new NilLiteral(token.span);
+        return new NullLiteral(token.span);
       case TokenKind.Identifier:
         this.advance();
         return new IdentifierExpression(token.lexeme, token.span);
@@ -802,8 +828,36 @@ export class Parser {
       default:
         this.diagnostics.error('Expected an expression.', token.span);
         this.advance();
-        return new NilLiteral(token.span);
+        return new NullLiteral(token.span);
     }
+  }
+
+  private parseInterpolatedString(): Expression {
+    const start = this.advance().span.start;
+    const parts: (string | Expression)[] = [
+      decodeInterpolatedText(this.previousLexeme()),
+    ];
+
+    while (
+      !this.check(TokenKind.InterpolationEnd) &&
+      !this.check(TokenKind.EndOfFile)
+    ) {
+      parts.push(this.parseExpression());
+
+      if (this.check(TokenKind.InterpolationMiddle)) {
+        parts.push(decodeInterpolatedText(this.advance().lexeme));
+        continue;
+      }
+
+      break;
+    }
+
+    this.expect(
+      TokenKind.InterpolationEnd,
+      "Expected '`' to close the interpolated string."
+    );
+
+    return new InterpolatedStringExpression(parts, this.spanFrom(start));
   }
 
   private parseFunctionExpression(): Expression {
@@ -967,9 +1021,9 @@ export class Parser {
       return type;
     }
 
-    if (this.check(TokenKind.NilKeyword)) {
+    if (this.check(TokenKind.NullKeyword)) {
       this.advance();
-      return new NamedType('nil', this.spanFrom(start));
+      return new NamedType('null', this.spanFrom(start));
     }
 
     this.diagnostics.error('Expected a type.', this.current().span);
@@ -1053,6 +1107,11 @@ export class Parser {
     return new FunctionType(parameters, returnType, this.spanFrom(start));
   }
 
+  private previousLexeme(): string {
+    const index = Math.max(this.tokenIndex - 1, 0);
+    return this.tokens[index]?.lexeme ?? '';
+  }
+
   private checkContextualKeyword(name: string): boolean {
     return this.check(TokenKind.Identifier) && this.current().lexeme === name;
   }
@@ -1073,7 +1132,7 @@ export class Parser {
       case TokenKind.Identifier:
       case TokenKind.TrueKeyword:
       case TokenKind.FalseKeyword:
-      case TokenKind.NilKeyword:
+      case TokenKind.NullKeyword:
       case TokenKind.LeftParenthesis:
       case TokenKind.LeftBrace:
       case TokenKind.FunctionKeyword:

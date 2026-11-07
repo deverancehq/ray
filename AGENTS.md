@@ -196,12 +196,16 @@ Follow the actual repository structure and workspace configuration.
 
 Current structure:
 
-- `packages/syntax/` contains the syntax package.
-- `packages/syntax/source/grammar.ebnf` contains the grammar.
-- `packages/syntax/source/index.ts` is the syntax package's current TypeScript entry point.
-- `packages/syntax/package.json` defines the syntax package.
-- `packages/syntax/tsconfig.json` defines its TypeScript configuration.
-- The root contains workspace configuration, shared TypeScript configuration, ESLint configuration, Vitest configuration, and commitlint configuration.
+- `packages/syntax/` — source positions, diagnostics, tokens and the lexer.
+- `packages/syntax/source/grammar.ebnf` — the canonical written grammar.
+- `packages/parser/` — the abstract syntax tree and the parser.
+- `packages/validator/` — the type system and static analysis.
+- `packages/generator/` — LLVM IR generation.
+- `packages/compiler/` — the pipeline entry point that compiles, builds and runs programs.
+- `packages/runtime/` — the C runtime: values, strings, tables, arrays, closures and the garbage collector.
+- `apps/repl/` — the interactive prompt.
+- Each TypeScript package keeps its code in `source/` and its tests in `tests/`, mirroring the same directory structure.
+- The root contains workspace configuration, `tsconfig.base.json`, ESLint configuration, Vitest configuration, and commitlint configuration.
 
 Do not assume that a root-level `source/` directory exists.
 

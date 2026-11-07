@@ -32,11 +32,11 @@ export class BooleanType extends RayType {
   }
 }
 
-export class NilType extends RayType {
-  public readonly name = 'nil';
+export class NullType extends RayType {
+  public readonly name = 'null';
 
   public equals(other: RayType): boolean {
-    return other instanceof NilType;
+    return other instanceof NullType;
   }
 }
 
@@ -161,5 +161,5 @@ export class UnionType extends RayType {
 export const numberType = new NumberType();
 export const stringType = new StringType();
 export const booleanType = new BooleanType();
-export const nilType = new NilType();
+export const nullType = new NullType();
 export const unknownType = new UnknownType();

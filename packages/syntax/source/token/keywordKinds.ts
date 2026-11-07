@@ -17,7 +17,7 @@ export const keywordKinds = new Map<string, TokenKind>([
   ['import', TokenKind.ImportKeyword],
   ['in', TokenKind.InKeyword],
   ['local', TokenKind.LocalKeyword],
-  ['nil', TokenKind.NilKeyword],
+  ['null', TokenKind.NullKeyword],
   ['not', TokenKind.NotKeyword],
   ['or', TokenKind.OrKeyword],
   ['read', TokenKind.ReadKeyword],

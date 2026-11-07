@@ -355,7 +355,7 @@ static uint64_t ray_runtime_hash_number(double number)
 static uint64_t ray_runtime_hash_value(RayValue value)
 {
   switch (value.tag) {
-    case RAY_TAG_NIL:
+    case RAY_TAG_NULL:
       return 0;
     case RAY_TAG_BOOLEAN:
       return value.payload != 0 ? UINT64_C(0x9e3779b97f4a7c15) : UINT64_C(0x517cc1b727220a95);
@@ -381,7 +381,7 @@ static RayTableEntry *ray_runtime_table_create_entries(int64_t capacity)
   for (int64_t index = 0; index < capacity; index++) {
     entries[index].key.tag = RAY_RUNTIME_EMPTY_KEY_TAG;
     entries[index].key.payload = 0;
-    entries[index].value = ray_nil();
+    entries[index].value = ray_null();
   }
   return entries;
 }
@@ -482,7 +482,7 @@ static void ray_runtime_array_reserve(RayArray *array, int64_t capacity)
     return;
   }
   for (int64_t index = array->capacity; index < grown_capacity; index++) {
-    elements[index] = ray_nil();
+    elements[index] = ray_null();
   }
   ray_runtime_allocated_since_collection += (grown_capacity - array->capacity) * (int64_t)sizeof(RayValue);
   array->elements = elements;
@@ -554,8 +554,8 @@ static void ray_runtime_format_number(double number, char *buffer, int64_t capac
 static void ray_runtime_append_value(RayTextBuffer *buffer, RayValue value)
 {
   switch (value.tag) {
-    case RAY_TAG_NIL:
-      ray_runtime_text_buffer_append_text(buffer, "nil");
+    case RAY_TAG_NULL:
+      ray_runtime_text_buffer_append_text(buffer, "null");
       break;
     case RAY_TAG_BOOLEAN:
       ray_runtime_text_buffer_append_text(buffer, value.payload != 0 ? "true" : "false");
@@ -596,7 +596,7 @@ static void ray_runtime_append_value(RayTextBuffer *buffer, RayValue value)
       break;
     }
     default:
-      ray_runtime_text_buffer_append_text(buffer, "nil");
+      ray_runtime_text_buffer_append_text(buffer, "null");
       break;
   }
 }
@@ -632,9 +632,9 @@ void ray_runtime_shutdown(void)
   ray_runtime_stack_base = 0;
 }
 
-RayValue ray_nil(void)
+RayValue ray_null(void)
 {
-  return ray_runtime_make_value(RAY_TAG_NIL, 0);
+  return ray_runtime_make_value(RAY_TAG_NULL, 0);
 }
 
 RayValue ray_boolean(int64_t value)
@@ -655,16 +655,16 @@ RayValue ray_string(const char *bytes, int64_t length)
 {
   if (length < 0) {
     ray_runtime_error("string length must not be negative");
-    return ray_nil();
+    return ray_null();
   }
   if (bytes == NULL && length > 0) {
     ray_runtime_error("string bytes must not be null");
-    return ray_nil();
+    return ray_null();
   }
   int64_t size = (int64_t)sizeof(RayString) + length + 1;
   RayString *string = (RayString *)ray_runtime_allocate_object(RAY_OBJECT_KIND_STRING, size);
   if (string == NULL) {
-    return ray_nil();
+    return ray_null();
   }
   string->length = length;
   if (length > 0) {
@@ -689,7 +689,7 @@ int64_t ray_boolean_value(RayValue value)
 
 int64_t ray_is_truthy(RayValue value)
 {
-  if (value.tag == RAY_TAG_NIL) {
+  if (value.tag == RAY_TAG_NULL) {
     return 0;
   }
   if (value.tag == RAY_TAG_BOOLEAN) {
@@ -702,7 +702,7 @@ RayValue ray_concatenate(RayValue left, RayValue right)
 {
   if ((left.tag != RAY_TAG_NUMBER && left.tag != RAY_TAG_STRING) || (right.tag != RAY_TAG_NUMBER && right.tag != RAY_TAG_STRING)) {
     ray_runtime_error("attempt to concatenate a value that is not a number or string");
-    return ray_nil();
+    return ray_null();
   }
   RayTextBuffer buffer;
   ray_runtime_text_buffer_initialize(&buffer);
@@ -732,7 +732,7 @@ int64_t ray_values_equal(RayValue left, RayValue right)
     return 0;
   }
   switch (left.tag) {
-    case RAY_TAG_NIL:
+    case RAY_TAG_NULL:
       return 1;
     case RAY_TAG_BOOLEAN:
       return (left.payload != 0) == (right.payload != 0) ? 1 : 0;
@@ -776,11 +776,11 @@ RayValue ray_table_new(void)
   int64_t size = (int64_t)sizeof(RayTable) + capacity * (int64_t)sizeof(RayTableEntry);
   RayTable *table = (RayTable *)ray_runtime_allocate_object(RAY_OBJECT_KIND_TABLE, size);
   if (table == NULL) {
-    return ray_nil();
+    return ray_null();
   }
   table->entries = ray_runtime_table_create_entries(capacity);
   if (table->entries == NULL) {
-    return ray_nil();
+    return ray_null();
   }
   table->capacity = capacity;
   table->count = 0;
@@ -791,11 +791,11 @@ RayValue ray_table_get(RayValue table_value, RayValue key)
 {
   RayTable *table = ray_runtime_require_table(table_value);
   if (table == NULL) {
-    return ray_nil();
+    return ray_null();
   }
   RayTableEntry *entry = ray_runtime_table_find_entry(table, key, ray_runtime_hash_value(key));
   if (entry->key.tag == RAY_RUNTIME_EMPTY_KEY_TAG) {
-    return ray_nil();
+    return ray_null();
   }
   return entry->value;
 }
@@ -824,14 +824,14 @@ RayValue ray_array_new(void)
 {
   RayArray *array = (RayArray *)ray_runtime_allocate_object(RAY_OBJECT_KIND_ARRAY, (int64_t)sizeof(RayArray));
   if (array == NULL) {
-    return ray_nil();
+    return ray_null();
   }
   array->elements = NULL;
   array->length = 0;
   array->capacity = 0;
   ray_runtime_array_reserve(array, RAY_RUNTIME_ARRAY_CAPACITY_INITIAL);
   if (array->elements == NULL) {
-    return ray_nil();
+    return ray_null();
   }
   return ray_runtime_make_value(RAY_TAG_ARRAY, ray_runtime_payload_of(array));
 }
@@ -849,10 +849,10 @@ RayValue ray_array_get(RayValue array_value, int64_t index)
 {
   RayArray *array = ray_runtime_require_array(array_value);
   if (array == NULL) {
-    return ray_nil();
+    return ray_null();
   }
   if (index < 0 || index >= array->length) {
-    return ray_nil();
+    return ray_null();
   }
   return array->elements[index];
 }
@@ -869,7 +869,7 @@ void ray_array_set(RayValue array_value, int64_t index, RayValue value)
   }
   ray_runtime_array_reserve(array, index + 1);
   for (int64_t position = array->length; position < index; position++) {
-    array->elements[position] = ray_nil();
+    array->elements[position] = ray_null();
   }
   array->elements[index] = value;
   if (index >= array->length) {
@@ -892,17 +892,17 @@ RayValue ray_closure_new(void *function, int64_t capture_count)
 {
   if (capture_count < 0) {
     ray_runtime_error("closure capture count must not be negative");
-    return ray_nil();
+    return ray_null();
   }
   int64_t size = (int64_t)sizeof(RayClosure) + capture_count * (int64_t)sizeof(RayValue);
   RayClosure *closure = (RayClosure *)ray_runtime_allocate_object(RAY_OBJECT_KIND_CLOSURE, size);
   if (closure == NULL) {
-    return ray_nil();
+    return ray_null();
   }
   closure->function = function;
   closure->capture_count = capture_count;
   for (int64_t index = 0; index < capture_count; index++) {
-    closure->captures[index] = ray_nil();
+    closure->captures[index] = ray_null();
   }
   return ray_runtime_make_value(RAY_TAG_FUNCTION, ray_runtime_payload_of(closure));
 }
@@ -933,11 +933,11 @@ RayValue ray_closure_get_capture(RayValue closure_value, int64_t index)
 {
   RayClosure *closure = ray_runtime_require_closure(closure_value);
   if (closure == NULL) {
-    return ray_nil();
+    return ray_null();
   }
   if (index < 0 || index >= closure->capture_count) {
     ray_runtime_error("closure capture index is out of range");
-    return ray_nil();
+    return ray_null();
   }
   return closure->captures[index];
 }
@@ -952,7 +952,7 @@ void ray_closure_set_capture_pointer(RayValue closure_value, int64_t index, RayV
     ray_runtime_error("closure capture index is out of range");
     return;
   }
-  closure->captures[index].tag = RAY_TAG_NIL;
+  closure->captures[index].tag = RAY_TAG_NULL;
   closure->captures[index].payload = ray_runtime_payload_of(cell);
 }
 
@@ -975,7 +975,7 @@ RayValue *ray_cell_new(void)
   if (cell == NULL) {
     return NULL;
   }
-  cell->slot = ray_nil();
+  cell->slot = ray_null();
   return &cell->slot;
 }
 

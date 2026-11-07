@@ -40,7 +40,7 @@ ray> if total > 50 then
 big
 ```
 
-A value of `nil` is not printed, so `print(...)` never shows a stray `nil` after its own output.
+A value of `null` is not printed, so `print(...)` never shows a stray `null` after its own output.
 
 Commands:
 
@@ -102,7 +102,7 @@ The compiler is a pipeline of classes, one per stage, and every stage is usable 
 Supported:
 
 - `local` and `const` declarations, assignment, compound assignment
-- Numbers (`f64`), strings, booleans and `nil`
+- Numbers (`f64`), strings, booleans and `null`
 - Arithmetic, comparison, logic and concatenation operators
 - `if` / `elseif` / `else`, `while`, `repeat`, numeric `for`, `do`
 - `break`, `continue` and `return`
@@ -110,17 +110,41 @@ Supported:
 - Records (`{ x = 1 }`), arrays (`{ 1, 2, 3 }`), field and index access
 - Methods through the receiver (`value:method()`)
 - `if` expressions, type annotations, unions and optionals
+- Type aliases with `type`
+- String interpolation with backticks
 - Modules with `export` / `import`, import aliases and cycle detection
 - `print` and `tostring`
 
 Not supported yet:
 
-- Generic types and `type` declarations
-- String interpolation
+- Generic type parameters on functions and aliases
+- Type aliases exported across modules
 - Dynamic table keys (`value[key]` on records)
 - Metatables, variadic parameters and attributes
 
-Interpolation and generics produce an explicit "not supported yet" diagnostic instead of being silently ignored.
+Every unsupported construct produces an explicit "not supported yet" diagnostic instead of being silently ignored.
+
+## Types
+
+```ray
+type Point = { x: number, y: number }
+
+local origin: Point = { x = 0, y = 0 }
+```
+
+Aliases are resolved at compile time and erased from the generated code. They are module local, must be declared before they are used, and a cycle is a compile error.
+
+## Interpolation
+
+```ray
+local name = "world"
+print(`hello {name}`)
+
+local point = { x = 4 }
+print(`x is {point.x}, doubled {point.x * 2}`)
+```
+
+Backtick strings accept any number or string expression inside `{}`; anything else is a type error.
 
 ## Modules
 
@@ -174,3 +198,5 @@ pnpm benchmark # compare Ray against clang
 ```
 
 Every package is type checked as a project reference, and the end-to-end tests compile real programs with clang and execute them.
+
+Tests live in `tests/` and mirror the `source/` tree: `source/lexer/Lexer.ts` is covered by `tests/lexer/Lexer.test.ts`.

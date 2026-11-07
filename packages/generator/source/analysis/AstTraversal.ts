@@ -131,6 +131,9 @@ export const traverseStatement = (
       }
 
       return;
+    case 'TypeAliasStatement':
+      visitType(statement.type, visitor);
+      return;
     case 'BreakStatement':
     case 'ContinueStatement':
       return;
@@ -164,6 +167,13 @@ export const traverseExpression = (
     case 'IndexExpression':
       traverseExpression(expression.target, visitor, descendIntoFunctions);
       traverseExpression(expression.index, visitor, descendIntoFunctions);
+      return;
+    case 'InterpolatedStringExpression':
+      expression.parts.forEach((part) => {
+        if (typeof part !== 'string') {
+          traverseExpression(part, visitor, descendIntoFunctions);
+        }
+      });
       return;
     case 'TableExpression':
       expression.fields.forEach((field) =>
@@ -211,7 +221,7 @@ export const traverseExpression = (
     case 'NumberLiteral':
     case 'StringLiteral':
     case 'BooleanLiteral':
-    case 'NilLiteral':
+    case 'NullLiteral':
     case 'IdentifierExpression':
       return;
   }

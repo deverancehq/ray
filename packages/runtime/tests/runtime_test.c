@@ -28,8 +28,8 @@ static RayValue ray_test_string_from_text(const char *text)
 
 static void test_value_tagging(void)
 {
-  RayValue nothing = ray_nil();
-  ASSERT_TRUE(nothing.tag == RAY_TAG_NIL);
+  RayValue nothing = ray_null();
+  ASSERT_TRUE(nothing.tag == RAY_TAG_NULL);
   ASSERT_TRUE(nothing.payload == 0);
   ASSERT_TRUE(ray_is_truthy(nothing) == 0);
 
@@ -86,7 +86,7 @@ static void test_tables(void)
 {
   RayValue table = ray_table_new();
   ASSERT_TRUE(table.tag == RAY_TAG_TABLE);
-  ASSERT_TRUE(ray_table_get(table, ray_test_string_from_text("missing")).tag == RAY_TAG_NIL);
+  ASSERT_TRUE(ray_table_get(table, ray_test_string_from_text("missing")).tag == RAY_TAG_NULL);
 
   char key_text[32];
   for (int64_t key_index = 0; key_index < 500; key_index++) {
@@ -109,13 +109,13 @@ static void test_tables(void)
     double expected = key_index % 2 == 0 ? -(double)key_index : (double)key_index;
     ASSERT_TRUE(ray_number_value(found) == expected);
   }
-  ASSERT_TRUE(ray_table_get(table, ray_test_string_from_text("key500")).tag == RAY_TAG_NIL);
+  ASSERT_TRUE(ray_table_get(table, ray_test_string_from_text("key500")).tag == RAY_TAG_NULL);
 
   ray_table_set(table, ray_number(1.0), ray_test_string_from_text("one"));
   ASSERT_TRUE(ray_values_equal(ray_table_get(table, ray_number(1.0)), ray_test_string_from_text("one")));
   ray_table_set(table, ray_number(1.0), ray_test_string_from_text("uno"));
   ASSERT_TRUE(ray_values_equal(ray_table_get(table, ray_number(1.0)), ray_test_string_from_text("uno")));
-  ASSERT_TRUE(ray_table_get(table, ray_number(2.0)).tag == RAY_TAG_NIL);
+  ASSERT_TRUE(ray_table_get(table, ray_number(2.0)).tag == RAY_TAG_NULL);
   ray_table_set(table, ray_number(0.5), ray_test_string_from_text("half"));
   ASSERT_TRUE(ray_values_equal(ray_table_get(table, ray_number(0.5)), ray_test_string_from_text("half")));
 
@@ -132,7 +132,7 @@ static void test_arrays(void)
   ASSERT_TRUE(array.tag == RAY_TAG_ARRAY);
   ASSERT_TRUE(ray_array_length(array) == 0);
   ASSERT_TRUE(ray_value_length(array) == 0);
-  ASSERT_TRUE(ray_array_get(array, 0).tag == RAY_TAG_NIL);
+  ASSERT_TRUE(ray_array_get(array, 0).tag == RAY_TAG_NULL);
 
   for (int64_t index = 0; index < 100; index++) {
     ray_array_push(array, ray_number((double)index));
@@ -140,8 +140,8 @@ static void test_arrays(void)
   ASSERT_TRUE(ray_array_length(array) == 100);
   ASSERT_TRUE(ray_value_length(array) == 100);
   ASSERT_TRUE(ray_number_value(ray_array_get(array, 42)) == 42.0);
-  ASSERT_TRUE(ray_array_get(array, 100).tag == RAY_TAG_NIL);
-  ASSERT_TRUE(ray_array_get(array, -1).tag == RAY_TAG_NIL);
+  ASSERT_TRUE(ray_array_get(array, 100).tag == RAY_TAG_NULL);
+  ASSERT_TRUE(ray_array_get(array, -1).tag == RAY_TAG_NULL);
 
   ray_array_set(array, 10, ray_test_string_from_text("ten"));
   ASSERT_TRUE(ray_values_equal(ray_array_get(array, 10), ray_test_string_from_text("ten")));
@@ -149,9 +149,9 @@ static void test_arrays(void)
 
   ray_array_set(array, 150, ray_number(9.0));
   ASSERT_TRUE(ray_array_length(array) == 151);
-  ASSERT_TRUE(ray_array_get(array, 120).tag == RAY_TAG_NIL);
+  ASSERT_TRUE(ray_array_get(array, 120).tag == RAY_TAG_NULL);
   ASSERT_TRUE(ray_number_value(ray_array_get(array, 150)) == 9.0);
-  ASSERT_TRUE(ray_array_get(array, 151).tag == RAY_TAG_NIL);
+  ASSERT_TRUE(ray_array_get(array, 151).tag == RAY_TAG_NULL);
 }
 
 static void test_concatenation(void)
@@ -169,7 +169,7 @@ static void test_concatenation(void)
 
 static void test_equality(void)
 {
-  ASSERT_TRUE(ray_values_equal(ray_nil(), ray_nil()) == 1);
+  ASSERT_TRUE(ray_values_equal(ray_null(), ray_null()) == 1);
   ASSERT_TRUE(ray_values_equal(ray_boolean(1), ray_boolean(1)) == 1);
   ASSERT_TRUE(ray_values_equal(ray_boolean(1), ray_boolean(0)) == 0);
   ASSERT_TRUE(ray_values_equal(ray_number(5.0), ray_number(5.0)) == 1);
@@ -198,8 +198,8 @@ static void test_equality(void)
   ASSERT_TRUE(ray_values_equal(closure, closure) == 1);
   ASSERT_TRUE(ray_values_equal(closure, other_closure) == 0);
 
-  ASSERT_TRUE(ray_values_equal(ray_nil(), ray_boolean(0)) == 0);
-  ASSERT_TRUE(ray_values_equal(ray_boolean(0), ray_nil()) == 0);
+  ASSERT_TRUE(ray_values_equal(ray_null(), ray_boolean(0)) == 0);
+  ASSERT_TRUE(ray_values_equal(ray_boolean(0), ray_null()) == 0);
   ASSERT_TRUE(ray_values_equal(ray_number(1.0), ray_test_string_from_text("1")) == 0);
   ASSERT_TRUE(ray_values_equal(table, array) == 0);
   ASSERT_TRUE(ray_values_equal(array, closure) == 0);
@@ -208,7 +208,7 @@ static void test_equality(void)
 
 static void test_rendering(void)
 {
-  ASSERT_TRUE(ray_values_equal(ray_to_string(ray_nil()), ray_test_string_from_text("nil")));
+  ASSERT_TRUE(ray_values_equal(ray_to_string(ray_null()), ray_test_string_from_text("null")));
   ASSERT_TRUE(ray_values_equal(ray_to_string(ray_boolean(1)), ray_test_string_from_text("true")));
   ASSERT_TRUE(ray_values_equal(ray_to_string(ray_boolean(0)), ray_test_string_from_text("false")));
   ASSERT_TRUE(ray_values_equal(ray_to_string(ray_number(42.0)), ray_test_string_from_text("42")));
@@ -220,8 +220,8 @@ static void test_rendering(void)
   RayValue array = ray_array_new();
   ray_array_push(array, ray_number(1.0));
   ray_array_push(array, ray_test_string_from_text("two"));
-  ray_array_push(array, ray_nil());
-  ASSERT_TRUE(ray_values_equal(ray_to_string(array), ray_test_string_from_text("[1, two, nil]")));
+  ray_array_push(array, ray_null());
+  ASSERT_TRUE(ray_values_equal(ray_to_string(array), ray_test_string_from_text("[1, two, null]")));
 
   RayValue nested = ray_array_new();
   ray_array_push(nested, ray_number(2.0));
@@ -284,7 +284,7 @@ static RayValue test_build_closure_with_cell(void)
   RayValue closure = ray_closure_new(NULL, 1);
   RayValue *cell = ray_cell_new();
   ASSERT_TRUE(cell != NULL);
-  ASSERT_TRUE(cell->tag == RAY_TAG_NIL);
+  ASSERT_TRUE(cell->tag == RAY_TAG_NULL);
   ASSERT_TRUE(cell->payload == 0);
   *cell = ray_test_string_from_text("cellvalue");
   ray_closure_set_capture_pointer(closure, 0, cell);
@@ -324,7 +324,7 @@ static void test_capture_pointers(void)
   ASSERT_TRUE(cell != NULL);
   ray_closure_set_capture_pointer(closure, 0, cell);
   ASSERT_TRUE(ray_closure_get_capture_pointer(closure, 0) == cell);
-  ASSERT_TRUE(ray_closure_get_capture(closure, 0).tag == RAY_TAG_NIL);
+  ASSERT_TRUE(ray_closure_get_capture(closure, 0).tag == RAY_TAG_NULL);
 
   *cell = ray_number(7.0);
   ASSERT_TRUE(ray_number_value(*ray_closure_get_capture_pointer(closure, 0)) == 7.0);
@@ -332,7 +332,7 @@ static void test_capture_pointers(void)
   RayValue text = ray_test_string_from_text("inline");
   ray_closure_set_capture(closure, 1, text);
   ASSERT_TRUE(ray_values_equal(ray_closure_get_capture(closure, 1), text));
-  ASSERT_TRUE(ray_closure_get_capture(closure, 2).tag == RAY_TAG_NIL);
+  ASSERT_TRUE(ray_closure_get_capture(closure, 2).tag == RAY_TAG_NULL);
 
   ray_closure_set_capture(closure, 2, text);
   ray_gc_collect();

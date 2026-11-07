@@ -370,25 +370,111 @@ export class Lexer {
     return seen === level && this.characterAt(lookahead) === ']';
   }
 
-  private scanInterpolatedString(start: SourcePosition): void {
+  private scanInterpolatedString(openStart: SourcePosition): void {
+    let text = '';
+    let textStart = this.currentPosition();
+    let isFirst = true;
+
     while (!this.isAtEnd()) {
       const character = this.currentCharacter();
 
-      if (character === '`') {
-        this.advance();
-        break;
-      }
-
       if (character === '\\') {
-        this.advance();
-        this.advance();
+        text += this.advance();
+
+        if (!this.isAtEnd()) {
+          text += this.advance();
+        }
+
         continue;
       }
 
+      if (character === '{') {
+        this.advance();
+        this.pushToken(
+          isFirst
+            ? TokenKind.InterpolationStart
+            : TokenKind.InterpolationMiddle,
+          text,
+          textStart
+        );
+        isFirst = false;
+        this.scanInterpolationOperand(openStart);
+        text = '';
+        textStart = this.currentPosition();
+        continue;
+      }
+
+      if (character === '`') {
+        this.advance();
+
+        if (isFirst) {
+          this.pushToken(TokenKind.InterpolationStart, text, textStart);
+          this.pushToken(
+            TokenKind.InterpolationEnd,
+            '',
+            this.currentPosition()
+          );
+        } else {
+          this.pushToken(TokenKind.InterpolationEnd, text, textStart);
+        }
+
+        return;
+      }
+
+      text += character;
       this.advance();
     }
 
-    this.report('String interpolation is not supported yet.', start);
+    this.report('Unterminated interpolated string.', openStart);
+    this.pushToken(
+      isFirst ? TokenKind.InterpolationStart : TokenKind.InterpolationEnd,
+      text,
+      textStart
+    );
+  }
+
+  private scanInterpolationOperand(openStart: SourcePosition): void {
+    let depth = 1;
+
+    while (!this.isAtEnd() && depth > 0) {
+      this.skipTrivia();
+
+      if (this.isAtEnd()) {
+        break;
+      }
+
+      if (this.currentCharacter() === '}') {
+        if (depth === 1) {
+          depth = 0;
+          this.advance();
+          break;
+        }
+
+        depth -= 1;
+        this.scanToken(this.currentPosition());
+        continue;
+      }
+
+      if (this.currentCharacter() === '{') {
+        depth += 1;
+      }
+
+      this.scanToken(this.currentPosition());
+    }
+
+    if (depth > 0) {
+      this.report('Unterminated interpolation.', openStart);
+    }
+  }
+
+  private pushToken(
+    kind: TokenKind,
+    lexeme: string,
+    start: SourcePosition
+  ): void {
+    this.tokens.push(
+      new Token(kind, lexeme, new SourceSpan(start, this.currentPosition()))
+    );
   }
 
   private scanPunctuation(start: SourcePosition, character: string): void {

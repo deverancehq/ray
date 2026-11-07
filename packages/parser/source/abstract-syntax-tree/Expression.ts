@@ -30,8 +30,8 @@ export class BooleanLiteral {
   ) {}
 }
 
-export class NilLiteral {
-  public readonly kind = 'NilLiteral';
+export class NullLiteral {
+  public readonly kind = 'NullLiteral';
 
   constructor(public readonly span: SourceSpan) {}
 }
@@ -121,6 +121,15 @@ export class IndexExpression {
   ) {}
 }
 
+export class InterpolatedStringExpression {
+  public readonly kind = 'InterpolatedStringExpression';
+
+  constructor(
+    public readonly parts: readonly (string | Expression)[],
+    public readonly span: SourceSpan
+  ) {}
+}
+
 export class TableField {
   constructor(
     public readonly name: string,
@@ -188,7 +197,7 @@ export type Expression =
   | NumberLiteral
   | StringLiteral
   | BooleanLiteral
-  | NilLiteral
+  | NullLiteral
   | IdentifierExpression
   | BinaryExpression
   | UnaryExpression
@@ -196,6 +205,7 @@ export type Expression =
   | MemberExpression
   | IndexExpression
   | TableExpression
+  | InterpolatedStringExpression
   | ArrayExpression
   | FunctionExpression
   | IfExpression
