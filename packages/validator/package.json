@@ -18,5 +18,8 @@
   "dependencies": {
     "@ray/parser": "workspace:*",
     "@ray/syntax": "workspace:*"
+  },
+  "devDependencies": {
+    "@ray/lexer": "workspace:*"
   }
 }

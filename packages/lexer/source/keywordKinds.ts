@@ -1,4 +1,4 @@
-import { TokenKind } from './TokenKind.js';
+import { TokenKind } from '@ray/syntax';
 
 export const keywordKinds = new Map<string, TokenKind>([
   ['and', TokenKind.AndKeyword],

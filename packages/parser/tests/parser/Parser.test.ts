@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Lexer, Token } from '@ray/syntax';
+import { Token } from '@ray/syntax';
+import { Lexer } from '@ray/lexer';
 
 import {
   ArrayExpression,

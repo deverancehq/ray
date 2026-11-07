@@ -1,11 +1,26 @@
 {
   "files": [],
   "references": [
-    { "path": "./packages/syntax" },
-    { "path": "./packages/parser" },
-    { "path": "./packages/validator" },
-    { "path": "./packages/generator" },
-    { "path": "./packages/compiler" },
-    { "path": "./apps/repl" }
+    {
+      "path": "./packages/syntax"
+    },
+    {
+      "path": "./packages/lexer"
+    },
+    {
+      "path": "./packages/parser"
+    },
+    {
+      "path": "./packages/validator"
+    },
+    {
+      "path": "./packages/generator"
+    },
+    {
+      "path": "./packages/compiler"
+    },
+    {
+      "path": "./apps/repl"
+    }
   ]
 }

@@ -4,7 +4,8 @@ import { join } from 'node:path';
 
 import { Compiler } from '@ray/compiler';
 import { Parser as RayParser } from '@ray/parser';
-import { Diagnostic, Lexer } from '@ray/syntax';
+import { Lexer } from '@ray/lexer';
+import { Diagnostic } from '@ray/syntax';
 
 export class ReplEvaluation {
   constructor(

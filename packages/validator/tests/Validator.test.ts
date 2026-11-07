@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Parser } from '@ray/parser';
-import { Lexer } from '@ray/syntax';
+import { Lexer } from '@ray/lexer';
 
 import { Validator, ValidatorResult } from '../source/Validator.js';
 

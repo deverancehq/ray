@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Lexer } from '../../source/lexer/Lexer.js';
-import { TokenKind } from '../../source/token/TokenKind.js';
+import { TokenKind } from '@ray/syntax';
+
+import { Lexer } from '../../source/Lexer.js';
 
 const tokenize = (source: string) => new Lexer(source).tokenize();
 

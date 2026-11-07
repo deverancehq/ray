@@ -87,7 +87,8 @@ compilation.formatDiagnostics('main.ray');
 
 | Package          | Responsibility                                                                    |
 | ---------------- | --------------------------------------------------------------------------------- |
-| `@ray/syntax`    | Source positions, diagnostics, tokens and the lexer                               |
+| `@ray/syntax`    | Primitives: source positions, spans, diagnostics, tokens and token kinds          |
+| `@ray/lexer`     | Turns source text into tokens                                                     |
 | `@ray/parser`    | Abstract syntax tree and recursive descent parser                                 |
 | `@ray/validator` | Type system and static analysis                                                   |
 | `@ray/generator` | LLVM IR generation                                                                |
@@ -95,7 +96,7 @@ compilation.formatDiagnostics('main.ray');
 | `@ray/runtime`   | C runtime: tagged values, strings, tables, arrays, closures and garbage collector |
 | `@ray/repl`      | Interactive prompt                                                                |
 
-The compiler is a pipeline of classes, one per stage, and every stage is usable on its own. The grammar in [packages/syntax/source/grammar.ebnf](packages/syntax/source/grammar.ebnf) is the canonical written specification of the syntax.
+The compiler is a pipeline of classes, one per stage, and every stage is usable on its own. The grammar in [docs/grammar.ebnf](docs/grammar.ebnf) is the canonical written specification of the syntax.
 
 ## Language support in 1.0.0-beta.1
 

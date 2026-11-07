@@ -1,5 +1,4 @@
-import { Diagnostic } from '../diagnostic/Diagnostic.js';
-import { Token } from '../token/Token.js';
+import { Diagnostic, Token } from '@ray/syntax';
 
 export class LexerResult {
   constructor(

@@ -1,9 +1,12 @@
-import { DiagnosticBag } from '../diagnostic/DiagnosticBag.js';
-import { SourcePosition } from '../text/SourcePosition.js';
-import { SourceSpan } from '../text/SourceSpan.js';
-import { Token } from '../token/Token.js';
-import { TokenKind } from '../token/TokenKind.js';
-import { keywordKinds } from '../token/keywordKinds.js';
+import {
+  DiagnosticBag,
+  SourcePosition,
+  SourceSpan,
+  Token,
+  TokenKind,
+} from '@ray/syntax';
+
+import { keywordKinds } from './keywordKinds.js';
 import { LexerResult } from './LexerResult.js';
 
 export class Lexer {

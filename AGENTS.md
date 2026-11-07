@@ -147,7 +147,7 @@ Compiler errors are part of the language's user experience.
 
 The canonical written grammar is:
 
-`packages/syntax/source/grammar.ebnf`
+`docs/grammar.ebnf`
 
 - Inspect the existing grammar before proposing or implementing syntax changes.
 - Treat the grammar as the primary written specification of syntactic structure.
@@ -196,8 +196,9 @@ Follow the actual repository structure and workspace configuration.
 
 Current structure:
 
-- `packages/syntax/` — source positions, diagnostics, tokens and the lexer.
-- `packages/syntax/source/grammar.ebnf` — the canonical written grammar.
+- `packages/syntax/` — primitives only: source positions, spans, diagnostics, tokens and token kinds.
+- `packages/lexer/` — the lexer that turns source text into tokens.
+- `docs/grammar.ebnf` — the canonical written grammar.
 - `packages/parser/` — the abstract syntax tree and the parser.
 - `packages/validator/` — the type system and static analysis.
 - `packages/generator/` — LLVM IR generation.

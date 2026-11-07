@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@ray/compiler": "workspace:*",
+    "@ray/lexer": "workspace:*",
     "@ray/parser": "workspace:*",
     "@ray/syntax": "workspace:*"
   }

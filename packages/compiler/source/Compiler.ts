@@ -5,10 +5,10 @@ import { dirname, resolve } from 'node:path';
 
 import { LlvmGenerator, ModuleImportBinding, ModuleUnit } from '@ray/generator';
 import { ImportStatement, Parser as RayParser, Program } from '@ray/parser';
+import { Lexer } from '@ray/lexer';
 import {
   Diagnostic,
   DiagnosticBag,
-  Lexer,
   SourcePosition,
   SourceSpan,
 } from '@ray/syntax';
