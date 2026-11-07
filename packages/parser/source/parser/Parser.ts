@@ -239,7 +239,7 @@ export class Parser {
     ).lexeme;
 
     if (this.check(TokenKind.LessThan)) {
-      this.diagnostics.error(
+      this.report(
         'Generic type aliases are not supported yet.',
         this.current().span
       );
@@ -306,7 +306,7 @@ export class Parser {
       return this.parseFunctionDeclaration(false, undefined, true);
     }
 
-    this.diagnostics.error(
+    this.report(
       "Only 'const' and 'function' declarations can be exported.",
       this.current().span
     );
@@ -333,7 +333,7 @@ export class Parser {
     }
 
     if (this.check(TokenKind.Comma)) {
-      this.diagnostics.error(
+      this.report(
         'Multiple local bindings are not supported yet.',
         this.current().span
       );
@@ -489,7 +489,7 @@ export class Parser {
     ).lexeme;
 
     if (this.check(TokenKind.Dot) || this.check(TokenKind.Colon)) {
-      this.diagnostics.error(
+      this.report(
         'Dotted and method function names are not supported yet.',
         this.current().span
       );
@@ -572,7 +572,7 @@ export class Parser {
     const start = this.current().span.start;
 
     if (!this.canStartExpression()) {
-      this.diagnostics.error('Expected a statement.', this.current().span);
+      this.report('Expected a statement.', this.current().span);
       return null;
     }
 
@@ -590,7 +590,7 @@ export class Parser {
       this.advance();
 
       if (!this.isStableAssignmentTarget(expression)) {
-        this.diagnostics.error(
+        this.report(
           'Compound assignment is not supported on a target that calls a function.',
           expression.span
         );
@@ -612,7 +612,7 @@ export class Parser {
     }
 
     if (expression.kind !== 'CallExpression') {
-      this.diagnostics.error(
+      this.report(
         'Expected an assignment or a function call.',
         expression.span
       );
@@ -867,7 +867,7 @@ export class Parser {
       case TokenKind.IfKeyword:
         return this.parseIfExpression();
       default:
-        this.diagnostics.error('Expected an expression.', token.span);
+        this.report('Expected an expression.', token.span);
         this.advance();
         return new NullLiteral(token.span);
     }
@@ -987,7 +987,7 @@ export class Parser {
     this.expect(TokenKind.RightBrace, "Expected '}' to close the table.");
 
     if (fields.length > 0 && elements.length > 0) {
-      this.diagnostics.error(
+      this.report(
         'Mixed table constructors are not supported yet.',
         this.spanFrom(start)
       );
@@ -1067,7 +1067,7 @@ export class Parser {
       return new NamedType('null', this.spanFrom(start));
     }
 
-    this.diagnostics.error('Expected a type.', this.current().span);
+    this.report('Expected a type.', this.current().span);
     this.advance();
     return new NamedType('unknown', this.spanFrom(start));
   }
@@ -1162,7 +1162,7 @@ export class Parser {
       return this.advance();
     }
 
-    this.diagnostics.error(message, this.current().span);
+    this.report(message, this.current().span);
     return this.current();
   }
 
@@ -1248,8 +1248,16 @@ export class Parser {
       return this.advance();
     }
 
-    this.diagnostics.error(message, this.current().span);
+    this.report(message, this.current().span);
     return this.current();
+  }
+
+  private report(message: string, span: SourceSpan): void {
+    this.diagnostics.error(
+      message,
+      span,
+      this.current().kind === TokenKind.EndOfFile
+    );
   }
 
   private spanFrom(start: SourcePosition): SourceSpan {

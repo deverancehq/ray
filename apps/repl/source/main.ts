@@ -94,6 +94,11 @@ const runScript = (script: string): void => {
       evaluation = session.evaluate(entry);
     }
 
+    if (evaluation.needsMoreInput) {
+      process.stdout.write('<repl>:1:1: error: Unexpected end of input.\n');
+      continue;
+    }
+
     printEvaluation(evaluation);
   }
 };
@@ -141,7 +146,9 @@ const main = async (): Promise<void> => {
       evaluation = session.evaluate(entry);
     }
 
-    if (running) {
+    if (evaluation.needsMoreInput && running) {
+      process.stdout.write('Unexpected end of input.\n');
+    } else if (running) {
       printEvaluation(evaluation);
     }
   }

@@ -108,6 +108,22 @@ describe('ReplSession multi line input', () => {
     expect(session.evaluate('local point = {').needsMoreInput).toBe(true);
   });
 
+  it('reports an unterminated interpolation instead of asking for input', () => {
+    const session = createSession();
+    const evaluation = session.evaluate('print(`run {index`)');
+
+    expect(evaluation.needsMoreInput).toBe(false);
+    expect(evaluation.diagnostics.join('\n')).toContain('Unterminated');
+  });
+
+  it('reports an unterminated string instead of asking for input', () => {
+    const session = createSession();
+    const evaluation = session.evaluate('print("hello)');
+
+    expect(evaluation.needsMoreInput).toBe(false);
+    expect(evaluation.hasErrors).toBe(true);
+  });
+
   it('evaluates a multi line block', () => {
     const session = createSession();
     const entry = 'if true then\n  print("inside")\nend';

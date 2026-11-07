@@ -6,7 +6,8 @@ export class Diagnostic {
   constructor(
     public readonly severity: DiagnosticSeverity,
     public readonly message: string,
-    public readonly span: SourceSpan
+    public readonly span: SourceSpan,
+    public readonly incomplete: boolean = false
   ) {}
 
   public format(fileName: string): string {

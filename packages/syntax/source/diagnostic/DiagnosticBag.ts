@@ -12,8 +12,8 @@ export class DiagnosticBag {
     return this.collected.some((diagnostic) => diagnostic.severity === 'error');
   }
 
-  public error(message: string, span: SourceSpan): void {
-    this.collected.push(new Diagnostic('error', message, span));
+  public error(message: string, span: SourceSpan, incomplete = false): void {
+    this.collected.push(new Diagnostic('error', message, span, incomplete));
   }
 
   public warning(message: string, span: SourceSpan): void {

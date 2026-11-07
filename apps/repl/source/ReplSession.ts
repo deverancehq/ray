@@ -33,8 +33,8 @@ const syntaxDiagnosticsOf = (source: string): readonly Diagnostic[] => {
   return [...lexerResult.diagnostics, ...parserResult.diagnostics];
 };
 
-const endsAtSourceEnd = (diagnostic: Diagnostic, source: string): boolean =>
-  diagnostic.span.start.offset >= source.length;
+const canBeCompleted = (diagnostic: Diagnostic): boolean =>
+  diagnostic.incomplete;
 
 export class ReplSession {
   private readonly entries: ReplEntry[] = [];
@@ -86,19 +86,20 @@ export class ReplSession {
     }
 
     if (
-      statementDiagnostics.some((diagnostic) =>
-        endsAtSourceEnd(diagnostic, trimmed)
-      )
+      statementDiagnostics.length > 0 &&
+      statementDiagnostics.every((diagnostic) => canBeCompleted(diagnostic))
     ) {
       return new ReplEvaluation([], '', true);
     }
 
     const entryLine = this.executableLineCount() + 1;
 
+    const firstDiagnostic = statementDiagnostics[0];
+
     return new ReplEvaluation(
-      statementDiagnostics.map((diagnostic) =>
-        this.formatDiagnostic(diagnostic, trimmed, entryLine, 0)
-      ),
+      firstDiagnostic === undefined
+        ? []
+        : [this.formatDiagnostic(firstDiagnostic, trimmed, entryLine, 0)],
       '',
       false
     );
