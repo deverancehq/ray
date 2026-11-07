@@ -589,9 +589,9 @@ export class Parser {
     if (compoundOperator !== undefined) {
       this.advance();
 
-      if (expression.kind !== 'IdentifierExpression') {
+      if (!this.isStableAssignmentTarget(expression)) {
         this.diagnostics.error(
-          'Compound assignment is only supported on simple names yet.',
+          'Compound assignment is not supported on a target that calls a function.',
           expression.span
         );
       }
@@ -619,6 +619,47 @@ export class Parser {
     }
 
     return new ExpressionStatement(expression, this.spanFrom(start));
+  }
+
+  private isStableAssignmentTarget(expression: Expression): boolean {
+    switch (expression.kind) {
+      case 'IdentifierExpression':
+        return true;
+      case 'MemberExpression':
+        return this.isStableAssignmentTarget(expression.target);
+      case 'IndexExpression':
+        return (
+          this.isStableAssignmentTarget(expression.target) &&
+          !this.containsCall(expression.index)
+        );
+      default:
+        return false;
+    }
+  }
+
+  private containsCall(expression: Expression): boolean {
+    switch (expression.kind) {
+      case 'CallExpression':
+        return true;
+      case 'BinaryExpression':
+        return (
+          this.containsCall(expression.left) ||
+          this.containsCall(expression.right)
+        );
+      case 'UnaryExpression':
+        return this.containsCall(expression.operand);
+      case 'ParenthesizedExpression':
+        return this.containsCall(expression.inner);
+      case 'MemberExpression':
+        return this.containsCall(expression.target);
+      case 'IndexExpression':
+        return (
+          this.containsCall(expression.target) ||
+          this.containsCall(expression.index)
+        );
+      default:
+        return false;
+    }
   }
 
   private parseExpression(minimumPrecedence = 1): Expression {

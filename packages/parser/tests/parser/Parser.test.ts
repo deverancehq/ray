@@ -279,6 +279,12 @@ describe('Parser statements', () => {
     expect((statement.value as BinaryExpression).operator).toBe('Add');
   });
 
+  it('rejects compound assignment on a call result', () => {
+    const result = parse('make().value += 1');
+
+    expect(result.hasErrors).toBe(true);
+  });
+
   it('parses a call statement', () => {
     expect(firstStatement('print(1)')).toBeInstanceOf(ExpressionStatement);
   });

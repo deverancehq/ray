@@ -299,6 +299,24 @@ describe('Compiler tables', () => {
     );
   });
 
+  it('applies compound assignment to a field', () => {
+    expectOutput(
+      'const counter = { value = 0 }\ncounter.value += 5\nprint(counter.value)',
+      '5'
+    );
+  });
+
+  it('applies compound assignment to an array element', () => {
+    expectOutput('local items = { 10 }\nitems[0] += 5\nprint(items[0])', '15');
+  });
+
+  it('mutates the receiver inside a method', () => {
+    expectOutput(
+      'const counter = { value = 0, increment = function(self: { value: number }): number self.value += 1 return self.value end }\nprint(counter:increment())\nprint(counter.value)',
+      '1\n1'
+    );
+  });
+
   it('writes fields', () => {
     expectOutput('local point = { x = 1 }\npoint.x = 5\nprint(point.x)', '5');
   });
