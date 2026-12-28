@@ -153,4 +153,6 @@ pub struct Program {
     pub functions: Vec<Function>,
     pub tests: Vec<Test>,
     pub main: Option<usize>,
+    /// (type, variant, field) to the function that makes its default.
+    pub defaults: std::collections::HashMap<(usize, usize, usize), usize>,
 }

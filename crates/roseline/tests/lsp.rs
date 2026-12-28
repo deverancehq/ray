@@ -829,3 +829,86 @@ fn accepting_a_suggestion_imports_it() {
         assert_eq!(item["additionalTextEdits"][0]["newText"], import, "{typed}: {item}");
     }
 }
+
+const VIEWS: &str = r#"type Style { padding: Integer = 0, color: Text = "black" }
+
+type Node = Label(content: Text, style: Style = Style()) | Column(children: List<Node>, gap: Integer = 0)
+
+function view(items: List<Text>, active: Boolean): Node {
+  return Column(gap: 8) {
+    for item in items {
+      Label(content: item)
+    }
+    if active and not items.contains("x") {
+      Label(content: if active { "on" } else { "off" })
+    }
+  }
+}
+
+function main() uses console {
+  print(view(["a"], active: true))
+}
+"#;
+
+#[test]
+fn understands_blocks_defaults_and_if_as_a_value() {
+    let sandbox = Sandbox::new("lsp-views");
+    sandbox.write("roseline.toml", "[package]\nname = \"demo\"\n");
+    sandbox.write("source/main.rose", VIEWS);
+    let mut server = Server::start(&sandbox);
+    let file = "source/main.rose";
+    server.open(file, VIEWS);
+    assert!(server.problems(file, |_| true).is_empty());
+
+    let hover =
+        |server: &mut Server, before: &str| server.at("textDocument/hover", file, VIEWS, before, json!({})).to_string();
+    assert!(hover(&mut server, "content: ite").contains("item: Text"));
+    assert!(hover(&mut server, "if act").contains("active: Boolean"));
+    assert!(hover(&mut server, "return Colu").contains("Column"));
+    assert!(hover(&mut server, "return Column(ga").contains("gap"));
+
+    let defined = server.at("textDocument/definition", file, VIEWS, "for item in ite", json!({}));
+    assert!(defined.to_string().contains("main.rose"), "{defined}");
+    let renamed = server.at("textDocument/rename", file, VIEWS, "for ite", json!({ "newName": "name" }));
+    assert_eq!(renamed.to_string().matches("\"name\"").count(), 2, "{renamed}");
+
+    // Names inside a block, a condition and an `if` used as a value.
+    for (before, typed, wanted) in [
+        ("      Label(content: item)\n", "      Label(content: it)\n", "item"),
+        ("    if active and not ite", "    if active and not ite", "items"),
+        ("Label(content: if act", "Label(content: if act", "active"),
+    ] {
+        let text = VIEWS.replacen(before, typed, 1);
+        server.change(file, &text);
+        let cursor = if typed.ends_with('\n') { "content: it" } else { typed };
+        let found = labels(&server.at("textDocument/completion", file, &text, cursor, json!({})));
+        assert!(found.iter().any(|l| l == wanted), "{wanted} after {cursor}: {found:?}");
+    }
+    let text = VIEWS.replacen("  print(view", "  print(Style().padding)\n  print(view", 1);
+    server.change(file, &text);
+    let found = labels(&server.at("textDocument/completion", file, &text, "Style().", json!({})));
+    assert!(found.iter().any(|l| l == "with") && found.iter().any(|l| l == "color"), "{found:?}");
+    let text = VIEWS.replacen("  print(view", "  print(Style().with(padding: 1))\n  print(view", 1);
+    server.change(file, &text);
+    let shown = server.at("textDocument/hover", file, &text, "Style().wi", json!({})).to_string();
+    assert!(shown.contains("Style.with"), "{shown}");
+    server.change(file, VIEWS);
+
+    let document = json!({ "textDocument": { "uri": server.uri(file) } });
+    let folds = server.request("textDocument/foldingRange", document.clone());
+    assert!(folds.as_array().is_some_and(|f| f.iter().any(|r| r["startLine"] == 5)), "{folds}");
+    let tokens = server.request("textDocument/semanticTokens/full", document.clone());
+    assert!(tokens["data"].as_array().is_some_and(|d| !d.is_empty()), "{tokens}");
+    let symbols = server.request("textDocument/documentSymbol", document.clone());
+    assert!(symbols.to_string().contains("view"), "{symbols}");
+    let at = json!({ "textDocument": { "uri": server.uri(file) }, "positions": [position(VIEWS, "content: ite")] });
+    let selection = server.request("textDocument/selectionRange", at);
+    assert!(selection[0]["parent"]["parent"].is_object(), "{selection}");
+    let formatted = server.request(
+        "textDocument/formatting",
+        json!({
+            "textDocument": { "uri": server.uri(file) }, "options": { "tabSize": 2, "insertSpaces": true }
+        }),
+    );
+    assert!(formatted.as_array().is_none_or(Vec::is_empty), "{formatted}");
+}

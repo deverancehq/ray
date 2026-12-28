@@ -215,6 +215,9 @@ impl FnContext<'_, '_> {
                     offered.documentation = self.env.documentation(symbol);
                     self.env.offer(offered);
                 }
+                let mut with = item("with".to_string(), SymbolKind::Method, "a copy where the named fields change");
+                with.insert = Some("with($1)$0".to_string());
+                self.env.offer(with);
             }
             if let Some(&module) = self.env.type_module.get(&declared) {
                 self.offer_methods(module, declared, module == self.module);

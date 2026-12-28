@@ -200,6 +200,9 @@ impl FnContext<'_, '_> {
         if name == "with" {
             if let Type::Named(id) = base {
                 if let TypeKind::Record(fields) = self.env.program.types[id].kind.clone() {
+                    let detail = format!("method {}.with(..)", self.env.type_name(&receiver.ty));
+                    let explained = "A copy where the named fields change.";
+                    self.env.record_builtin_at(name_span, crate::index::SymbolKind::Method, &detail, Some(explained));
                     return self.with(receiver, id, &fields, args, span);
                 }
             }

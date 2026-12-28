@@ -159,6 +159,8 @@ type Style { padding: Integer = 0, color: Text = "black" }
 style = Style(color: "red")
 ```
 
+Reading JSON, a field that is missing takes its default. A `null` that is written stays `none`.
+
 Patterns take variant fields by position, with any name; `_` ignores one.
 
 ```rose

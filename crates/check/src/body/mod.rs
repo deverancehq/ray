@@ -34,26 +34,6 @@ pub fn check_all(env: &mut Env) {
             FnContext::bare(env, constant.module).constant(id, constant.name_span);
         }
     }
-    // Defaults of fields are checked even when every construction writes them.
-    let mut defaulted: Vec<_> = env.field_defaults.iter().map(|(&key, &value)| (key, value)).collect();
-    defaulted.sort_unstable_by_key(|d| d.0);
-    for ((ty, variant), (module, fields)) in defaulted {
-        let types: Vec<Type> = match &env.program.types[ty].kind {
-            rose_hir::TypeKind::Record(list) => list.iter().map(|f| f.ty.clone()).collect(),
-            rose_hir::TypeKind::Union(all) => {
-                variant.map(|v| all[v].fields.iter().map(|f| f.ty.clone()).collect()).unwrap_or_default()
-            }
-            _ => Vec::new(),
-        };
-        if input.unchanged.contains(&module) {
-            continue;
-        }
-        for (field, ty) in fields.iter().zip(types) {
-            if let Some(default) = &field.default {
-                FnContext::bare(env, module).default_value(module, default, &ty, default.span);
-            }
-        }
-    }
     let mut id = 0;
     // Same order as `collect` declared them.
     for (index, module) in input.modules.iter().enumerate() {
@@ -100,10 +80,63 @@ pub fn check_all(env: &mut Env) {
     // implementers.
     loop {
         instances(env);
-        if !crate::interfaces::complete(env) && env.queue.is_empty() {
+        let made = field_defaults(env);
+        if !crate::interfaces::complete(env) && !made && env.queue.is_empty() {
             break;
         }
     }
+}
+
+/// A function per field default, for whoever reads a value without the field.
+/// Checked even when every construction writes it. Whether any type was new.
+fn field_defaults(env: &mut Env) -> bool {
+    let mut new = false;
+    for id in 0..env.program.types.len() {
+        let template = env.instance_of.get(&id).map_or(id, |i| i.0);
+        if !env.field_defaults.keys().any(|k| k.0 == template) || !env.defaulted.insert(id) {
+            continue;
+        }
+        new = true;
+        let variants: Vec<(Option<usize>, Vec<Type>)> = match &env.program.types[id].kind {
+            rose_hir::TypeKind::Record(list) => vec![(None, list.iter().map(|f| f.ty.clone()).collect())],
+            rose_hir::TypeKind::Union(all) => {
+                let types = |v: &rose_hir::Variant| v.fields.iter().map(|f| f.ty.clone()).collect();
+                all.iter().enumerate().map(|(i, v)| (Some(i), types(v))).collect()
+            }
+            _ => Vec::new(),
+        };
+        let open = crate::generics::mentions(env, &Type::Named(id), &env.opaques);
+        for (variant, types) in variants {
+            let Some(&(module, fields)) = env.field_defaults.get(&(template, variant)) else { continue };
+            if env.input.unchanged.contains(&module) {
+                continue;
+            }
+            for (position, (field, ty)) in fields.iter().zip(types).enumerate() {
+                let Some(default) = &field.default else { continue };
+                let mut ctx = FnContext::bare(env, module);
+                let value = ctx.default_value(module, default, &ty, default.span);
+                let locals = ctx.finish();
+                // A template is only checked: its instances are what is built.
+                if open {
+                    continue;
+                }
+                let mut function = rose_hir::Function {
+                    name: "default".into(),
+                    params: Vec::new(),
+                    locals,
+                    ret: ty,
+                    fails: None,
+                    body: rose_hir::Block { stmts: vec![rose_hir::Stmt::Return(Some(value))], locals: Vec::new() },
+                    span: default.span,
+                };
+                rose_hir::mark_moves(&mut function);
+                let made = env.program.functions.len();
+                env.program.functions.push(function);
+                env.program.defaults.insert((id, variant.unwrap_or(0), position), made);
+            }
+        }
+    }
+    new
 }
 
 /// Checks each requested instance; instances may request more.

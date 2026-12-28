@@ -80,7 +80,7 @@ impl Emitter<'_> {
                     TypeKind::Handle => ("handle", Vec::new()),
                 };
                 count = list.len();
-                variants = self.variants(&list);
+                variants = self.variants(&list, Some(*id));
                 (kind_name, def.name)
             }
         };
@@ -96,7 +96,7 @@ impl Emitter<'_> {
     /// The record of values a closure holds.
     pub fn captures(&mut self, types: &[Type]) -> String {
         let fields: Vec<Field> = types.iter().map(|ty| Field { name: "capture".into(), ty: ty.clone() }).collect();
-        let variants = self.variants(&[("captures".into(), fields)]);
+        let variants = self.variants(&[("captures".into(), fields)], None);
         let name = self.module.global("captures");
         let shown = self.module.cstring("captures");
         let body =
@@ -105,14 +105,16 @@ impl Emitter<'_> {
         name
     }
 
-    fn variants(&mut self, list: &[(String, Vec<Field>)]) -> String {
+    fn variants(&mut self, list: &[(String, Vec<Field>)], owner: Option<usize>) -> String {
         let mut entries = Vec::new();
-        for (name, fields) in list {
+        for (variant, (name, fields)) in list.iter().enumerate() {
             let mut items = Vec::new();
-            for field in fields {
+            for (position, field) in fields.iter().enumerate() {
                 let field_name = self.module.cstring(&field.name);
                 let ty = self.descriptor(&field.ty);
-                items.push(format!("%RoseField {{ ptr {field_name}, ptr {ty} }}"));
+                let default = owner.and_then(|id| self.program.defaults.get(&(id, variant, position)));
+                let fill = default.map_or_else(|| "null".to_string(), |f| format!("@rose.{f}"));
+                items.push(format!("%RoseField {{ ptr {field_name}, ptr {ty}, ptr {fill} }}"));
             }
             let array = if items.is_empty() {
                 "null".to_string()

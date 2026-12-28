@@ -103,6 +103,8 @@ pub struct Env<'a> {
     pub interfaces_ready: bool,
     /// Fields with default values, by type and variant.
     pub field_defaults: HashMap<(usize, Option<usize>), Declared<'a>>,
+    /// Types whose field defaults are already made.
+    pub defaulted: std::collections::HashSet<usize>,
     /// How many defaults are being read inside one another.
     pub defaulting: usize,
     /// Functions with default values, and the module that reads them.
@@ -172,6 +174,7 @@ impl<'a> Env<'a> {
             interfaces_ready: false,
             field_defaults: HashMap::new(),
             defaulting: 0,
+            defaulted: Default::default(),
             defaults: HashMap::new(),
             opaques: Vec::new(),
             dispatchers_ready: false,

@@ -76,7 +76,7 @@ impl Module {
 
     pub fn finish(self) -> String {
         let mut out = String::new();
-        out.push_str("%RoseType = type { i64, ptr, ptr, ptr, i64, ptr }\n%RoseVariant = type { ptr, i64, ptr }\n%RoseField = type { ptr, ptr }\n\n");
+        out.push_str("%RoseType = type { i64, ptr, ptr, ptr, i64, ptr }\n%RoseVariant = type { ptr, i64, ptr }\n%RoseField = type { ptr, ptr, ptr }\n\n");
         out.push_str(&self.globals);
         out.push('\n');
         for d in &self.declarations {

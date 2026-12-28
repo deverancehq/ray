@@ -168,8 +168,11 @@ static bool fields(Json *j, const RoseVariant *variant, Val *out, bool *seen) {
         } while (eat(j, ","));
         if (!eat(j, "}")) return fail(j, "missing `}`", "");
     }
-    for (int64_t i = 0; i < variant->count; i++)
-        if (!seen[i] && variant->fields[i].type->kind != K_OPTIONAL) return fail(j, "missing field ", variant->fields[i].name);
+    for (int64_t i = 0; i < variant->count; i++) {
+        if (seen[i]) continue;
+        if (variant->fields[i].fill) out[i] = variant->fields[i].fill();
+        else if (variant->fields[i].type->kind != K_OPTIONAL) return fail(j, "missing field ", variant->fields[i].name);
+    }
     return true;
 }
 

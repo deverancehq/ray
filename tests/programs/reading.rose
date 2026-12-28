@@ -1,0 +1,30 @@
+import json
+
+type Style { padding: Integer = 3, color: Text = "black" }
+
+type Item { name: Text, tags: List<Text> = ["new"], style: Style = Style(), note: Text? = "none yet", price: Decimal? }
+
+type Box<T> { items: List<T> = [], label: Text = "box" }
+
+type Shape = Circle(radius: Integer = 1) | Square(side: Integer)
+
+function main() uses console {
+  show("\{\"name\": \"a\"}")
+  show("\{\"name\": \"b\", \"tags\": [], \"style\": \{\"padding\": 9}, \"note\": null}")
+  show("\{\"tags\": []}")
+  match "\{}".json<Box<Integer>>() {
+    box: Box<Integer> => print(box)
+    error: json.Error => print(error.message)
+  }
+  match "\{\"kind\": \"Circle\"}".json<Shape>() {
+    shape: Shape => print(shape)
+    error: json.Error => print(error.message)
+  }
+}
+
+function show(body: Text) uses console {
+  match body.json<Item>() {
+    item: Item => print(item)
+    error: json.Error => print(error.message)
+  }
+}

@@ -1,0 +1,5 @@
+Item(name: "a", tags: ["new"], style: Style(padding: 3, color: "black"), note: "none yet", price: none)
+Item(name: "b", tags: [], style: Style(padding: 9, color: "black"), note: none, price: none)
+missing field name
+Box(items: [], label: "box")
+Circle(radius: 1)

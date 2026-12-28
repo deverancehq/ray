@@ -14,7 +14,9 @@ enum { K_UNIT, K_INTEGER, K_DECIMAL, K_FLOAT, K_BOOLEAN, K_TEXT, K_LIST, K_MAP, 
 /* A function value is a record: [code, capture descriptor, captures...]. */
 
 typedef struct RoseType RoseType;
-typedef struct { const char *name; const RoseType *type; } RoseField;
+/* `fill` makes the value of a field with a default, for a reader that does not
+ * find it; null without one. */
+typedef struct { const char *name; const RoseType *type; int64_t (*fill)(void); } RoseField;
 typedef struct { const char *name; int64_t count; const RoseField *fields; } RoseVariant;
 /* a: item, key or inner type; b: map value. Records have one variant. */
 struct RoseType {
