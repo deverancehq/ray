@@ -1,0 +1,338 @@
+//! Expressions and implicit conversions.
+use super::context::FnContext;
+use crate::env::ModuleRef;
+use crate::types::repr;
+use rose_hir::{Builtin, Expr, ExprKind, OnError, Type, TypeKind};
+use rose_source::{Diagnostic, Span};
+use rose_syntax::ast;
+
+pub fn node(kind: ExprKind, ty: Type, span: Span) -> Expr {
+    Expr { kind, ty, fails: None, span }
+}
+
+pub fn unknown(span: Span) -> Expr {
+    node(ExprKind::None, Type::Unknown, span)
+}
+
+impl FnContext<'_, '_> {
+    pub fn error(&mut self, code: &'static str, span: Span, message: impl Into<String>) {
+        self.env.report(Diagnostic::error(code, span, message));
+    }
+
+    /// An expression that cannot fail, converted to `expected` when given.
+    pub fn expr(&mut self, e: &ast::Expr, expected: Option<&Type>) -> Expr {
+        let value = self.expr_raw(e, expected);
+        if value.fails.is_some() {
+            self.env.report(
+                Diagnostic::error("error", e.span, "esta llamada puede fallar")
+                    .help("propaga el error con `try`, o usa `match try ...`")
+                    .fix(Span { end: e.span.start, ..e.span }, "try "),
+            );
+        }
+        match expected {
+            Some(expected) => self.coerce(value, expected),
+            None => value,
+        }
+    }
+
+    pub fn coerce(&mut self, value: Expr, expected: &Type) -> Expr {
+        if value.ty == *expected || value.ty == Type::Unknown || *expected == Type::Unknown {
+            return value;
+        }
+        if let Type::Optional(inner) = expected {
+            if value.ty == **inner {
+                let span = value.span;
+                return node(ExprKind::Some(Box::new(value)), expected.clone(), span);
+            }
+        }
+        let want = self.env.type_name(expected);
+        let got = self.env.type_name(&value.ty);
+        let mut d = Diagnostic::error("type", value.span, format!("se esperaba `{want}` y esto es `{got}`"));
+        if let Type::Optional(inner) = &value.ty {
+            if **inner == *expected {
+                d = d.help("comprueba con `match valor { x: Tipo => ... none => ... }`");
+            }
+        } else if repr(self.env, expected) == repr(self.env, &value.ty) {
+            d = d.help(format!("convierte con `{want}(...)`"));
+        }
+        self.env.report(d);
+        unknown(value.span)
+    }
+
+    /// An expression that may be a fallible call; only `try` and `match` use it directly.
+    pub fn expr_raw(&mut self, e: &ast::Expr, expected: Option<&Type>) -> Expr {
+        use ast::ExprKind as A;
+        let span = e.span;
+        match &e.kind {
+            A::Integer(digits) => self.integer(digits, expected, span),
+            A::Number(digits) => self.number(digits, expected, span),
+            A::Boolean(v) => self.literal(ExprKind::Boolean(*v), Type::Boolean, expected, span),
+            A::Text(segments) => self.text(segments, expected, span),
+            A::None => match expected {
+                Some(t @ Type::Optional(_)) => node(ExprKind::None, t.clone(), span),
+                Some(Type::Unknown) => unknown(span),
+                _ => {
+                    self.error("type", span, "`none` solo vale donde se espera un `T?`");
+                    unknown(span)
+                }
+            },
+            A::Group(inner) => self.expr_raw(inner, expected),
+            A::Name(name) => self.name(name, span),
+            A::Field { base, name, name_span } => self.field(base, name, *name_span, span),
+            A::Call { callee, type_args, args } => self.call(callee, type_args, args, expected, span),
+            A::Index { base, index } => self.index(base, index, span),
+            A::List(items) => self.list(items, expected, span),
+            A::Unary { op, value } => self.unary(*op, value, expected, span),
+            A::Binary { op, left, right } => self.binary(*op, left, right, expected, span),
+            A::Try { value, or_fail } => self.try_expr(value, or_fail.as_ref(), expected, span),
+        }
+    }
+
+    /// Literals also adapt to nominal wrappers of their type.
+    fn literal(&mut self, kind: ExprKind, base: Type, expected: Option<&Type>, span: Span) -> Expr {
+        let target = match expected {
+            Some(Type::Optional(inner)) => Some(&**inner),
+            other => other,
+        };
+        match target {
+            Some(t @ Type::Named(_)) if repr(self.env, t) == base => node(kind, t.clone(), span),
+            _ => node(kind, base, span),
+        }
+    }
+
+    fn numeric_target(&self, expected: Option<&Type>) -> Option<Type> {
+        let target = match expected? {
+            Type::Optional(inner) => &**inner,
+            other => other,
+        };
+        Some(repr(self.env, target))
+    }
+
+    fn integer(&mut self, digits: &str, expected: Option<&Type>, span: Span) -> Expr {
+        if let Some(Type::Decimal | Type::Float) = self.numeric_target(expected) { return self.number(digits, expected, span) }
+        let value = digits.parse().unwrap_or_else(|_| {
+            self.error("type", span, "el número no cabe en `Integer`");
+            0
+        });
+        self.literal(ExprKind::Integer(value), Type::Integer, expected, span)
+    }
+
+    fn number(&mut self, digits: &str, expected: Option<&Type>, span: Span) -> Expr {
+        if self.numeric_target(expected) == Some(Type::Float) {
+            let value = digits.parse().unwrap_or(0.0);
+            return self.literal(ExprKind::Float(value), Type::Float, expected, span);
+        }
+        let value = parse_decimal(digits).unwrap_or_else(|| {
+            self.error("type", span, "`Decimal` admite 6 decimales y valores hasta 9 billones");
+            0
+        });
+        self.literal(ExprKind::Decimal(value), Type::Decimal, expected, span)
+    }
+
+    fn text(&mut self, segments: &[ast::TextSegment], expected: Option<&Type>, span: Span) -> Expr {
+        let mut parts = Vec::new();
+        for segment in segments {
+            parts.push(match segment {
+                ast::TextSegment::Literal(s) => node(ExprKind::Text(s.clone()), Type::Text, span),
+                ast::TextSegment::Expr(e) => {
+                    let value = self.expr(e, None);
+                    self.to_text(value)
+                }
+            });
+        }
+        let kind = match parts.as_slice() {
+            [Expr { kind: ExprKind::Text(s), .. }] => ExprKind::Text(s.clone()),
+            _ => ExprKind::Concat(parts),
+        };
+        self.literal(kind, Type::Text, expected, span)
+    }
+
+    pub fn to_text(&mut self, value: Expr) -> Expr {
+        if value.ty == Type::Text {
+            return value;
+        }
+        if value.ty == Type::Unit {
+            self.error("type", value.span, "esto no devuelve ningún valor");
+        }
+        let span = value.span;
+        node(ExprKind::Builtin { builtin: Builtin::ToText, args: vec![value], hosts: Vec::new() }, Type::Text, span)
+    }
+
+    fn name(&mut self, name: &str, span: Span) -> Expr {
+        if let Some(id) = self.find(name) {
+            self.mark_read(id);
+            let ty = self.local(id).ty.clone();
+            return node(ExprKind::Local { id, moved: false }, ty, span);
+        }
+        if let Some((ty, variant)) = self.env.lookup(self.module, &[name.to_string()], |s| &s.variants) {
+            return self.construct_variant(ty, variant, &[], span);
+        }
+        let mut d = Diagnostic::error("name", span, format!("`{name}` no existe"));
+        d = d.help(match name {
+            "null" | "undefined" | "nil" => "usa `none` y un tipo `T?`",
+            "this" | "self" => "no hay objetos: pasa el valor como parámetro",
+            "console" => "escribe `print(...)`",
+            _ => "declárala antes con `nombre = valor`",
+        });
+        self.env.report(d);
+        unknown(span)
+    }
+
+    /// The import prefix `base` refers to, unless a local hides it.
+    pub fn module_prefix(&mut self, base: &ast::Expr) -> Option<(String, ModuleRef)> {
+        let ast::ExprKind::Name(prefix) = &base.kind else { return None };
+        if self.find(prefix).is_some() {
+            return None;
+        }
+        let (target, _) = *self.env.imports[self.module].get(prefix)?;
+        self.env.used_imports.insert((self.module, prefix.clone()));
+        Some((prefix.clone(), target))
+    }
+
+    fn field(&mut self, base: &ast::Expr, name: &str, name_span: Span, span: Span) -> Expr {
+        if let Some((prefix, _)) = self.module_prefix(base) {
+            let path = [prefix.clone(), name.to_string()];
+            if let Some((ty, variant)) = self.env.lookup(self.module, &path, |s| &s.variants) {
+                return self.construct_variant(ty, variant, &[], span);
+            }
+            self.error("name", name_span, format!("`{prefix}.{name}` no es un valor público"));
+            return unknown(span);
+        }
+        let base = self.expr(base, None);
+        if name == "length" {
+            let builtin = match repr(self.env, &base.ty) {
+                Type::Text => Some(Builtin::TextLength),
+                Type::List(_) => Some(Builtin::ListLength),
+                Type::Map(..) => Some(Builtin::MapLength),
+                _ => None,
+            };
+            if let Some(builtin) = builtin {
+                return node(ExprKind::Builtin { builtin, args: vec![base], hosts: Vec::new() }, Type::Integer, span);
+            }
+        }
+        match self.record_field(&base.ty, name) {
+            Some((index, ty)) => node(ExprKind::Field { base: Box::new(base), index }, ty, span),
+            None => {
+                if base.ty != Type::Unknown {
+                    let ty = self.env.type_name(&base.ty);
+                    let mut d = Diagnostic::error("type", name_span, format!("`{ty}` no tiene el campo `{name}`"));
+                    if matches!(base.ty, Type::Optional(_)) {
+                        d = d.help("primero comprueba con `match` que no es `none`");
+                    } else if matches!(&base.ty, Type::Named(id) if matches!(self.env.program.types[*id].kind, TypeKind::Union(_))) {
+                        d = d.help("es una unión: usa `match` para ver qué variante es");
+                    }
+                    self.env.report(d);
+                }
+                unknown(span)
+            }
+        }
+    }
+
+    pub fn record_field(&self, ty: &Type, name: &str) -> Option<(usize, Type)> {
+        let Type::Named(id) = repr(self.env, ty) else { return None };
+        let TypeKind::Record(fields) = &self.env.program.types[id].kind else { return None };
+        fields.iter().position(|f| f.name == name).map(|i| (i, fields[i].ty.clone()))
+    }
+
+    fn index(&mut self, base: &ast::Expr, index: &ast::Expr, span: Span) -> Expr {
+        let base = self.expr(base, None);
+        let (key, value) = match repr(self.env, &base.ty) {
+            Type::List(item) => (Type::Integer, *item),
+            Type::Map(key, value) => (*key, *value),
+            Type::Unknown => (Type::Unknown, Type::Unknown),
+            _ => {
+                self.error("type", span, "solo `List` y `Map` admiten `[...]`");
+                (Type::Unknown, Type::Unknown)
+            }
+        };
+        let index = self.expr(index, Some(&key));
+        node(ExprKind::Index { base: Box::new(base), index: Box::new(index) }, value, span)
+    }
+
+    fn list(&mut self, items: &[ast::Expr], expected: Option<&Type>, span: Span) -> Expr {
+        let mut item_type = match expected.map(|t| repr(self.env, t)) {
+            Some(Type::List(item)) => Some(*item),
+            Some(Type::Optional(inner)) => match *inner {
+                Type::List(item) => Some(*item),
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut values = Vec::new();
+        for item in items {
+            let value = self.expr(item, item_type.as_ref());
+            item_type.get_or_insert_with(|| value.ty.clone());
+            values.push(value);
+        }
+        let item_type = item_type.unwrap_or_else(|| {
+            self.env.report(
+                Diagnostic::error("type", span, "no se puede saber el tipo de `[]`")
+                    .help("anótalo: `nombre: List<Tipo> = []`"),
+            );
+            Type::Unknown
+        });
+        let ty = match expected {
+            Some(t @ Type::Named(_)) if matches!(repr(self.env, t), Type::List(_)) => t.clone(),
+            _ => Type::List(Box::new(item_type)),
+        };
+        node(ExprKind::List(values), ty, span)
+    }
+
+    fn try_expr(&mut self, value: &ast::Expr, or_fail: Option<&ast::OrFail>, expected: Option<&Type>, span: Span) -> Expr {
+        let inner_expected = expected.cloned();
+        let call = self.expr_raw(value, inner_expected.as_ref());
+        let Some(error_type) = call.fails.clone() else {
+            if call.ty != Type::Unknown {
+                self.env.report(
+                    Diagnostic::error("error", span, "`try` sobra: esto no puede fallar")
+                        .fix(Span { end: value.span.start, ..span }, ""),
+                );
+            }
+            return call;
+        };
+        let Some(own) = self.fails.clone() else {
+            let name = self.env.type_name(&error_type);
+            self.env.report(
+                Diagnostic::error("error", span, format!("esta función no declara que falle con `{name}`"))
+                    .help("añade `fails Tipo` a la firma, o usa `match try ...`"),
+            );
+            return unknown(span);
+        };
+        let ty = call.ty.clone();
+        let on_error = match or_fail {
+            None => {
+                if own != Type::Unknown && own != error_type {
+                    let have = self.env.type_name(&error_type);
+                    let want = self.env.type_name(&own);
+                    self.env.report(
+                        Diagnostic::error("error", span, format!("el error es `{have}` y la función falla con `{want}`"))
+                            .help("conviértelo: `try ... or fail Variante(...)`"),
+                    );
+                }
+                None
+            }
+            Some(or_fail) => {
+                self.open();
+                let binding = or_fail
+                    .binding
+                    .as_ref()
+                    .map(|(name, at)| self.declare(name, *at, error_type.clone(), false, true));
+                let expected = (own != Type::Unknown).then_some(&own);
+                let error = self.expr(&or_fail.error, expected);
+                self.close();
+                Some(OnError { binding, error: Box::new(error) })
+            }
+        };
+        node(ExprKind::Try { call: Box::new(call), on_error }, ty, span)
+    }
+}
+
+/// Six decimal places, scaled into an `i64`.
+fn parse_decimal(digits: &str) -> Option<i64> {
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    if fraction.len() > 6 {
+        return None;
+    }
+    let fraction: i64 = format!("{fraction:0<6}").parse().ok()?;
+    whole.parse::<i64>().ok()?.checked_mul(1_000_000)?.checked_add(fraction)
+}

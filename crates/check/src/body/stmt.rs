@@ -1,0 +1,237 @@
+//! Statements.
+use super::context::FnContext;
+use super::expr::unknown;
+use crate::types::repr;
+use rose_hir::{Block, Builtin, Expr, ExprKind, Stmt, Task, Type, TypeKind};
+use rose_source::{Diagnostic, Span};
+use rose_syntax::ast::{self, StmtKind};
+
+impl FnContext<'_, '_> {
+    pub fn block(&mut self, block: &ast::Block) -> Block {
+        self.open();
+        let stmts = block.stmts.iter().filter_map(|s| self.stmt(s)).collect();
+        Block { stmts, locals: self.close() }
+    }
+
+    fn stmt(&mut self, s: &ast::Stmt) -> Option<Stmt> {
+        Some(match &s.kind {
+            StmtKind::Declare { mutable, name, name_span, ty, value } => {
+                self.declare_stmt(name, *name_span, *mutable, ty.as_ref(), value)
+            }
+            StmtKind::Assign { target, value } => self.assign_stmt(target, value),
+            StmtKind::Expr(e) => return self.expr_stmt(e),
+            StmtKind::Return(value) => self.return_stmt(value.as_ref(), s.span),
+            StmtKind::Fail(e) => {
+                let Some(fails) = self.fails.clone() else {
+                    self.env.report(
+                        Diagnostic::error("error", s.span, "esta función no declara `fails`")
+                            .help("añade `fails TipoDeError` a la firma"),
+                    );
+                    return None;
+                };
+                let expected = (fails != Type::Unknown).then_some(&fails);
+                Stmt::Fail(self.expr(e, expected))
+            }
+            StmtKind::If { cond, then, otherwise } => {
+                let cond = self.expr(cond, Some(&Type::Boolean));
+                let then = self.block(then);
+                let otherwise = match otherwise {
+                    Some(s) => match &s.kind {
+                        StmtKind::Block(b) => self.block(b),
+                        _ => {
+                            self.open();
+                            let stmts = self.stmt(s).into_iter().collect();
+                            Block { stmts, locals: self.close() }
+                        }
+                    },
+                    None => Block::default(),
+                };
+                Stmt::If { cond, then, otherwise }
+            }
+            StmtKind::Block(_) => return None,
+            StmtKind::For { name, name_span, iterable, body } => self.for_stmt(name, *name_span, iterable, body),
+            StmtKind::While { cond, body } => {
+                let cond = self.expr(cond, Some(&Type::Boolean));
+                self.loop_depth += 1;
+                let body = self.block(body);
+                self.loop_depth -= 1;
+                Stmt::While { cond, body }
+            }
+            StmtKind::Break | StmtKind::Continue => {
+                if self.loop_depth == 0 {
+                    self.error("syntax", s.span, "solo dentro de un bucle");
+                }
+                if matches!(s.kind, StmtKind::Break) { Stmt::Break } else { Stmt::Continue }
+            }
+            StmtKind::Match { subject, arms } => return self.match_stmt(subject, arms, s.span),
+            StmtKind::Parallel(block) => self.parallel(block),
+            StmtKind::Expect { expr, fails } => return self.expect_stmt(expr, fails.as_ref(), s.span),
+        })
+    }
+
+    fn expr_stmt(&mut self, e: &ast::Expr) -> Option<Stmt> {
+        if let Some(stmt) = self.mutation(e) {
+            return Some(stmt);
+        }
+        let is_call = match &e.kind {
+            ast::ExprKind::Call { .. } => true,
+            ast::ExprKind::Try { value, .. } => matches!(value.kind, ast::ExprKind::Call { .. }),
+            _ => false,
+        };
+        let value = self.expr(e, None);
+        if !is_call && value.ty != Type::Unknown {
+            self.error("unused", e.span, "esta expresión no hace nada");
+        } else if !matches!(value.ty, Type::Unit | Type::Unknown) {
+            self.env.report(
+                Diagnostic::error("unused", e.span, "el resultado no se usa")
+                    .help("guárdalo, o descártalo con `_ = ...`")
+                    .fix(Span { end: e.span.start, ..e.span }, "_ = "),
+            );
+        }
+        Some(Stmt::Expr(value))
+    }
+
+    fn return_stmt(&mut self, value: Option<&ast::Expr>, span: Span) -> Stmt {
+        let ret = self.ret.clone();
+        match value {
+            Some(e) => {
+                if ret == Type::Unit {
+                    self.env.report(
+                        Diagnostic::error("type", span, "esta función no devuelve nada")
+                            .help("declara el tipo de retorno tras `:`"),
+                    );
+                    return Stmt::Return(Some(self.expr(e, None)));
+                }
+                Stmt::Return(Some(self.expr(e, Some(&ret))))
+            }
+            None => {
+                if ret != Type::Unit {
+                    self.error("type", span, "falta el valor que se devuelve");
+                }
+                Stmt::Return(None)
+            }
+        }
+    }
+
+    fn for_stmt(&mut self, name: &str, name_span: Span, iterable: &ast::Expr, body: &ast::Block) -> Stmt {
+        let value = self.expr(iterable, None);
+        let item = match repr(self.env, &value.ty) {
+            Type::List(item) => *item,
+            Type::Unknown => Type::Unknown,
+            _ => {
+                self.env.report(
+                    Diagnostic::error("type", iterable.span, "`for` recorre una `List`")
+                        .help("para un `Map` usa `.keys()`; para números, `range(0, n)`"),
+                );
+                Type::Unknown
+            }
+        };
+        self.open();
+        let var = self.declare(name, name_span, item, false, false);
+        self.loop_depth += 1;
+        let body = self.block(body);
+        self.loop_depth -= 1;
+        self.close();
+        // Ranges do not need to build the list.
+        match value.kind {
+            ExprKind::Builtin { builtin: Builtin::Range, mut args, .. } if args.len() == 2 => {
+                let end = args.pop().unwrap_or_else(|| unknown(value.span));
+                let start = args.pop().unwrap_or_else(|| unknown(value.span));
+                Stmt::ForRange { var, start, end, body }
+            }
+            kind => Stmt::ForList { var, list: Expr { kind, ..value }, body },
+        }
+    }
+
+    fn parallel(&mut self, block: &ast::Block) -> Stmt {
+        let mut tasks = Vec::new();
+        let mut targets = Vec::new();
+        for s in &block.stmts {
+            let (name, value) = match &s.kind {
+                StmtKind::Assign { target, value } => match &target.kind {
+                    ast::ExprKind::Name(n) => (Some((n.clone(), target.span)), value),
+                    _ => {
+                        self.error("parallel", s.span, "en `parallel` cada tarea crea una variable nueva");
+                        continue;
+                    }
+                },
+                StmtKind::Expr(e) => (None, e),
+                _ => {
+                    self.error("parallel", s.span, "dentro de `parallel` solo van `nombre = llamada` o llamadas");
+                    continue;
+                }
+            };
+            let value = self.expr(value, None);
+            let callable = matches!(
+                value.kind,
+                ExprKind::Call { .. } | ExprKind::Builtin { .. } | ExprKind::Try { .. } | ExprKind::None
+            );
+            if !callable {
+                self.error("parallel", value.span, "cada tarea es una llamada");
+            }
+            targets.push(name.filter(|(n, _)| n != "_"));
+            tasks.push(Task { target: None, value });
+        }
+        // Declared afterwards: a task cannot read another's result.
+        for (task, target) in tasks.iter_mut().zip(targets) {
+            if let Some((name, span)) = target {
+                if self.find(&name).is_some() {
+                    self.error("parallel", span, format!("`{name}` ya existe; usa un nombre nuevo"));
+                }
+                task.target = Some(self.declare(&name, span, task.value.ty.clone(), false, true));
+            }
+        }
+        Stmt::Parallel(tasks)
+    }
+
+    fn expect_stmt(&mut self, expr: &ast::Expr, fails: Option<&(String, Span)>, span: Span) -> Option<Stmt> {
+        if self.fails != Some(Type::Unknown) {
+            self.error("test", span, "`expect` solo va dentro de un `test`");
+        }
+        let Some((variant, at)) = fails else {
+            return Some(Stmt::Expect { cond: self.expr(expr, Some(&Type::Boolean)), span });
+        };
+        let call = self.expr_raw(expr, None);
+        let Some(Type::Named(id)) = call.fails else {
+            self.error("test", span, "`expect ... fails` necesita una llamada que pueda fallar");
+            return None;
+        };
+        let index = match &self.env.program.types[id].kind {
+            TypeKind::Union(v) => v.iter().position(|v| v.name == *variant),
+            _ => None,
+        };
+        let Some(variant) = index else {
+            let ty = self.env.type_name(&Type::Named(id));
+            self.error("test", *at, format!("`{ty}` no tiene la variante `{variant}`"));
+            return None;
+        };
+        Some(Stmt::ExpectFails { call, variant, span })
+    }
+}
+
+/// Whether control can never reach the end of the block.
+pub fn diverges(block: &Block) -> bool {
+    block.stmts.iter().any(|s| match s {
+        Stmt::Return(_) | Stmt::Fail(_) => true,
+        Stmt::If { then, otherwise, .. } => diverges(then) && diverges(otherwise),
+        Stmt::MatchUnion { arms, .. } => arms.iter().all(|a| diverges(&a.body)),
+        Stmt::MatchOptional { some, none, .. } => diverges(some) && diverges(none),
+        Stmt::MatchResult { success, arms, .. } => diverges(success) && arms.iter().all(|a| diverges(&a.body)),
+        Stmt::MatchLiteral { arms, default, .. } => diverges(default) && arms.iter().all(|a| diverges(&a.1)),
+        Stmt::While { cond, body } => matches!(cond.kind, ExprKind::Boolean(true)) && !breaks(body),
+        Stmt::Expr(e) => matches!(e.kind, ExprKind::Builtin { builtin: Builtin::ProcessExit, .. }),
+        _ => false,
+    })
+}
+
+fn breaks(block: &Block) -> bool {
+    block.stmts.iter().any(|s| match s {
+        Stmt::Break => true,
+        Stmt::If { then, otherwise, .. } => breaks(then) || breaks(otherwise),
+        Stmt::MatchUnion { arms, .. } => arms.iter().any(|a| breaks(&a.body)),
+        Stmt::MatchOptional { some, none, .. } => breaks(some) || breaks(none),
+        Stmt::MatchResult { success, arms, .. } => breaks(success) || arms.iter().any(|a| breaks(&a.body)),
+        Stmt::MatchLiteral { arms, default, .. } => breaks(default) || arms.iter().any(|a| breaks(&a.1)),
+        _ => false,
+    })
+}

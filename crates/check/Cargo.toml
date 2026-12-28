@@ -1,0 +1,10 @@
+[package]
+name = "rose-check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rose-source.workspace = true
+rose-syntax.workspace = true
+rose-hir.workspace = true

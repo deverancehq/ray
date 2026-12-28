@@ -1,0 +1,72 @@
+//! Permission lists and the bounds that dependencies may not exceed.
+use crate::env::{Env, Perm};
+use rose_source::{Diagnostic, Span};
+use rose_syntax::ast::Permission;
+
+pub const NAMES: &[&str] = &["console", "files", "network", "environment", "process", "clock", "random"];
+
+pub fn declared(env: &mut Env, list: &[Permission]) -> Vec<Perm> {
+    let mut out = Vec::new();
+    for p in list {
+        if !NAMES.contains(&p.name.as_str()) {
+            env.report(
+                Diagnostic::error("permission", p.span, format!("el permiso `{}` no existe", p.name))
+                    .help(format!("los permisos son: {}", NAMES.join(", "))),
+            );
+        } else if p.host.is_some() && p.name != "network" {
+            env.report(Diagnostic::error("permission", p.span, "solo `network` admite un host"));
+        }
+        out.push(Perm { name: p.name.clone(), host: p.host.clone() });
+    }
+    out
+}
+
+pub fn covers(declared: &[Perm], need: &Perm) -> bool {
+    declared.iter().any(|d| d.name == need.name && (d.host.is_none() || d.host == need.host))
+}
+
+pub fn show(p: &Perm) -> String {
+    match &p.host {
+        Some(h) => format!("{}(\"{h}\")", p.name),
+        None => p.name.clone(),
+    }
+}
+
+/// Host of a URL whose authority is fully known at compile time.
+pub fn literal_host(prefix: &str, complete: bool) -> Option<String> {
+    let rest = prefix.strip_prefix("https://").or_else(|| prefix.strip_prefix("http://"))?;
+    let authority = match rest.find(['/', '?', '#']) {
+        Some(end) => &rest[..end],
+        None if complete => rest,
+        None => return None,
+    };
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    Some(host.split(':').next().unwrap_or(host).to_lowercase())
+}
+
+pub fn check_allow(env: &mut Env) {
+    let mut exceeded: Vec<(usize, Perm, Span)> = Vec::new();
+    for (id, signature) in env.signatures.iter().enumerate() {
+        let Some(allow) = &env.input.packages[signature.package].allow else { continue };
+        let allowed: Vec<Perm> = allow
+            .iter()
+            .map(|a| match a.split_once(':') {
+                Some((name, host)) => Perm { name: name.into(), host: Some(host.into()) },
+                None => Perm { name: a.clone(), host: None },
+            })
+            .collect();
+        for need in &signature.uses {
+            if !covers(&allowed, need) {
+                exceeded.push((signature.package, need.clone(), env.program.functions[id].span));
+            }
+        }
+    }
+    for (package, need, span) in exceeded {
+        let name = env.input.packages[package].name.clone();
+        let entry = need.host.as_ref().map_or(need.name.clone(), |h| format!("{}:{h}", need.name));
+        env.report(
+            Diagnostic::error("permission", span, format!("`{name}` pide `{}` y no está permitido", show(&need)))
+                .help(format!("si confías en él, añade \"{entry}\" a su `allow` en roseline.toml")),
+        );
+    }
+}

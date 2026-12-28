@@ -1,0 +1,122 @@
+use super::context::FnContext;
+use super::expr::{node, unknown};
+use crate::types::repr;
+use rose_hir::{BinaryOp, Expr, ExprKind, Type};
+use rose_source::{Diagnostic, Span};
+use rose_syntax::ast;
+
+fn is_literal(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Integer(_) | ast::ExprKind::Number(_) | ast::ExprKind::None => true,
+        ast::ExprKind::Group(inner) | ast::ExprKind::Unary { value: inner, .. } => is_literal(inner),
+        _ => false,
+    }
+}
+
+impl FnContext<'_, '_> {
+    pub fn unary(&mut self, op: ast::UnaryOp, value: &ast::Expr, expected: Option<&Type>, span: Span) -> Expr {
+        match op {
+            ast::UnaryOp::Not => {
+                let value = self.expr(value, Some(&Type::Boolean));
+                node(ExprKind::Not(Box::new(value)), Type::Boolean, span)
+            }
+            ast::UnaryOp::Negate => {
+                let value = self.expr(value, None);
+                let value = match expected {
+                    Some(e) if is_number_literal(&value) && matches!(repr(self.env, e), Type::Decimal | Type::Float) => {
+                        widen(value, repr(self.env, e))
+                    }
+                    _ => value,
+                };
+                if !matches!(repr(self.env, &value.ty), Type::Integer | Type::Decimal | Type::Float | Type::Unknown) {
+                    self.error("type", span, "solo se niegan números");
+                }
+                let ty = value.ty.clone();
+                node(ExprKind::Negate(Box::new(value)), ty, span)
+            }
+        }
+    }
+
+    pub fn binary(
+        &mut self,
+        op: ast::BinaryOp,
+        left: &ast::Expr,
+        right: &ast::Expr,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Expr {
+        use ast::BinaryOp as A;
+        if matches!(op, A::And | A::Or) {
+            let l = self.expr(left, Some(&Type::Boolean));
+            let r = self.expr(right, Some(&Type::Boolean));
+            let op = if op == A::And { BinaryOp::And } else { BinaryOp::Or };
+            return node(ExprKind::Binary { op, left: Box::new(l), right: Box::new(r) }, Type::Boolean, span);
+        }
+        let arithmetic = matches!(op, A::Add | A::Subtract | A::Multiply | A::Divide | A::Remainder);
+        let hint = if arithmetic { expected.cloned() } else { None };
+        // A literal takes the type of the other side.
+        let (l, r) = if is_literal(left) && !is_literal(right) {
+            let r = self.expr(right, hint.as_ref());
+            let l = self.expr(left, Some(&r.ty));
+            (l, r)
+        } else {
+            let l = self.expr(left, hint.as_ref());
+            let r = self.expr(right, Some(&l.ty));
+            (l, r)
+        };
+        if l.ty == Type::Unknown || r.ty == Type::Unknown {
+            return unknown(span);
+        }
+        let base = repr(self.env, &l.ty);
+        let numeric = matches!(base, Type::Integer | Type::Decimal | Type::Float);
+        let valid = match op {
+            A::Add | A::Subtract | A::Multiply | A::Divide => numeric,
+            A::Remainder => base == Type::Integer,
+            A::Less | A::LessEqual | A::Greater | A::GreaterEqual => numeric || base == Type::Text,
+            _ => true,
+        };
+        if !valid {
+            let name = self.env.type_name(&l.ty);
+            let mut d = Diagnostic::error("type", span, format!("`{}` no sirve para `{name}`", op.symbol()));
+            if base == Type::Text && op == A::Add {
+                d = d.help("concatena con interpolación: \"{a}{b}\"");
+            }
+            self.env.report(d);
+        }
+        let ty = if arithmetic { l.ty.clone() } else { Type::Boolean };
+        let op = match op {
+            A::Add => BinaryOp::Add,
+            A::Subtract => BinaryOp::Subtract,
+            A::Multiply => BinaryOp::Multiply,
+            A::Divide => BinaryOp::Divide,
+            A::Remainder => BinaryOp::Remainder,
+            A::Equal => BinaryOp::Equal,
+            A::NotEqual => BinaryOp::NotEqual,
+            A::Less => BinaryOp::Less,
+            A::LessEqual => BinaryOp::LessEqual,
+            A::Greater => BinaryOp::Greater,
+            A::GreaterEqual => BinaryOp::GreaterEqual,
+            A::And | A::Or => unreachable!("handled above"),
+        };
+        node(ExprKind::Binary { op, left: Box::new(l), right: Box::new(r) }, ty, span)
+    }
+}
+
+fn is_number_literal(e: &Expr) -> bool {
+    matches!(e.kind, ExprKind::Integer(_) | ExprKind::Decimal(_))
+}
+
+fn widen(mut e: Expr, to: Type) -> Expr {
+    let value = match e.kind {
+        ExprKind::Integer(v) => v as f64,
+        ExprKind::Decimal(v) => v as f64 / 1e6,
+        _ => return e,
+    };
+    e.kind = match (&to, &e.kind) {
+        (Type::Float, _) => ExprKind::Float(value),
+        (Type::Decimal, ExprKind::Integer(v)) => ExprKind::Decimal(v.saturating_mul(1_000_000)),
+        _ => return e,
+    };
+    e.ty = to;
+    e
+}

@@ -1,0 +1,105 @@
+//! Declarations, assignments and in-place mutation.
+use super::context::FnContext;
+use crate::types::repr;
+use rose_hir::{Place, Proj, Stmt, Type};
+use rose_source::{Diagnostic, Span};
+use rose_syntax::ast;
+
+impl FnContext<'_, '_> {
+    pub fn declare_stmt(&mut self, name: &str, name_span: Span, mutable: bool, ty: Option<&ast::TypeExpr>, value: &ast::Expr) -> Stmt {
+        let annotated = ty.map(|t| crate::types::resolve(self.env, self.module, t));
+        let value = self.expr(value, annotated.as_ref());
+        let ty = annotated.unwrap_or_else(|| value.ty.clone());
+        if ty == Type::Unit {
+            self.error("type", value.span, "esto no devuelve ningún valor");
+        }
+        let local = self.declare(name, name_span, ty, mutable, true);
+        Stmt::Let { local, value }
+    }
+
+    pub fn assign_stmt(&mut self, target: &ast::Expr, value: &ast::Expr) -> Stmt {
+        if let ast::ExprKind::Name(name) = &target.kind {
+            if name == "_" {
+                return Stmt::Expr(self.expr(value, None));
+            }
+            if self.find(name).is_none() {
+                return self.declare_stmt(name, target.span, false, None, value);
+            }
+        }
+        let Some(place) = self.place(target) else {
+            return Stmt::Expr(self.expr(value, None));
+        };
+        let value = self.expr(value, Some(&place.ty));
+        Stmt::Assign { place, value }
+    }
+
+    /// A location rooted at a mutable variable.
+    pub fn place(&mut self, e: &ast::Expr) -> Option<Place> {
+        match &e.kind {
+            ast::ExprKind::Name(name) => {
+                let Some(local) = self.find(name) else {
+                    self.error("name", e.span, format!("`{name}` no existe"));
+                    return None;
+                };
+                let info = self.local(local).clone();
+                if !info.mutable {
+                    self.env.report(
+                        Diagnostic::error("mutability", e.span, format!("`{name}` no es mutable"))
+                            .help(format!("decláralo con `mutable {name} = ...`; para un parámetro, `mutable copia = {name}`")),
+                    );
+                }
+                self.mark_written(local);
+                Some(Place { local, path: Vec::new(), types: Vec::new(), ty: info.ty })
+            }
+            ast::ExprKind::Field { base, name, name_span } => {
+                let mut place = self.place(base)?;
+                let Some((index, ty)) = self.record_field(&place.ty, name) else {
+                    self.error("type", *name_span, format!("no existe el campo `{name}`"));
+                    return None;
+                };
+                place.types.push(std::mem::replace(&mut place.ty, ty));
+                place.path.push(Proj::Field(index));
+                Some(place)
+            }
+            ast::ExprKind::Index { base, index } => {
+                let mut place = self.place(base)?;
+                let (key, value) = match repr(self.env, &place.ty) {
+                    Type::List(item) => (Type::Integer, *item),
+                    Type::Map(key, value) => (*key, *value),
+                    _ => {
+                        self.error("type", e.span, "solo `List` y `Map` admiten `[...]`");
+                        return None;
+                    }
+                };
+                let index = self.expr(index, Some(&key));
+                place.types.push(std::mem::replace(&mut place.ty, value));
+                place.path.push(Proj::Index(index));
+                Some(place)
+            }
+            _ => {
+                self.error("syntax", e.span, "a la izquierda de `=` va una variable, campo o elemento");
+                None
+            }
+        }
+    }
+
+    /// `place.push(x)`, `place.pop()` or `place.remove(k)`.
+    pub fn mutation(&mut self, e: &ast::Expr) -> Option<Stmt> {
+        let ast::ExprKind::Call { callee, args, .. } = &e.kind else { return None };
+        let ast::ExprKind::Field { base, name, .. } = &callee.kind else { return None };
+        if !matches!(name.as_str(), "push" | "pop" | "remove") || self.module_prefix(base).is_some() {
+            return None;
+        }
+        let place = self.place(base)?;
+        let stmt = match (repr(self.env, &place.ty), name.as_str(), args.as_slice()) {
+            (Type::List(item), "push", [arg]) => Stmt::Push { value: self.expr(&arg.value, Some(&item)), place },
+            (Type::List(_), "pop", []) => Stmt::Pop { place },
+            (Type::Map(key, _), "remove", [arg]) => Stmt::Remove { key: self.expr(&arg.value, Some(&key)), place },
+            _ => {
+                self.error("type", e.span, "uso no válido: `lista.push(x)`, `lista.pop()` o `mapa.remove(clave)`");
+                return None;
+            }
+        };
+        Some(stmt)
+    }
+}

@@ -1,0 +1,25 @@
+use rose_syntax::ast::Module;
+
+pub struct PackageInput {
+    pub name: String,
+    /// Name used in `import` mapped to the index of the package.
+    pub dependencies: Vec<(String, usize)>,
+    /// Upper bound of permissions granted by whoever depends on it, as
+    /// `name` or `name:host`. `None` for the packages being developed.
+    pub allow: Option<Vec<String>>,
+    /// Whether its tests are part of this build.
+    pub tests: bool,
+}
+
+pub struct ModuleInput {
+    pub package: usize,
+    /// Path below `src/`, without extension.
+    pub path: Vec<String>,
+    pub file: u32,
+    pub ast: Module,
+}
+
+pub struct Input {
+    pub packages: Vec<PackageInput>,
+    pub modules: Vec<ModuleInput>,
+}
