@@ -342,10 +342,11 @@ impl<'e, 'a> FnContext<'e, 'a> {
 
     fn report_unused(&mut self, locals: Vec<Local>, usage: &[Usage]) -> Vec<Local> {
         for (local, usage) in locals.iter().zip(usage) {
-            if usage.must_use && !usage.read {
+            // `_name` says it is kept on purpose.
+            if usage.must_use && !usage.read && !local.name.starts_with('_') {
                 let mut d = Diagnostic::error("unused", usage.span, format!("`{}` is never used", local.name))
                     .label("declared and never read")
-                    .help("delete it, or write `_ = ...` if you only want the effect");
+                    .help("delete it, start its name with `_`, or write `_ = ...` if you only want the effect");
                 if usage.statement == Some(usage.span.start) {
                     d = d.suggest(usage.span, "_");
                 }

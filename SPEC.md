@@ -34,7 +34,7 @@ total = total + 1
 ```
 
 - There is no `let`, `var` or `const`.
-- An unused variable is an error. A name from an outer scope cannot be redeclared.
+- An unused variable is an error, unless its name starts with `_`. A name from an outer scope cannot be redeclared.
 - Value semantics: assigning or passing a value behaves like copying it.
 
 ## Literals

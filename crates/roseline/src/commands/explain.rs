@@ -31,7 +31,8 @@ Parameters never change: work on `mutable copy = parameter`."),
     ("unused", "Everything written is used.
 
 An unused variable, import or result is usually a mistake, such as a typo that
-creates a new variable. To run something only for its effect:
+creates a new variable. A name that starts with `_` is kept on purpose. To run
+something only for its effect:
 
     _ = save(user)"),
     ("name", "A name means one thing.

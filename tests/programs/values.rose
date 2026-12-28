@@ -15,6 +15,7 @@ function add(items: List<Item>, item: Item): List<Item> {
 }
 
 function main() uses console {
+  _kept = "a name with `_` may go unused"
   a = [Item(name: "tea", price: 3)]
   b = add(a, Item(name: "bread", price: 2))
   print("{a.length} {b.length} {total(b)}")
