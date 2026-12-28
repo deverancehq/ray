@@ -263,6 +263,20 @@ parallel {
 
 Each line is `name = call` or a call. The block ends when every task has finished, and the names are usable after it. If one fails, the others are cancelled. A task that cannot fail needs no `try`.
 
+Tasks never outlive their block, so nothing runs that nobody waits for. They talk through channels:
+
+```rose
+import channels { Channel, channel }
+
+jobs: Channel<Job> = channel(4)     // holds up to 4 before `send` waits
+parallel {
+  produce(jobs)                     // jobs.send(job) ... jobs.close()
+  consume(jobs)                     // jobs.receive(): Job?, `none` once closed and empty
+}
+```
+
+A task waiting on a channel is woken when another task of its group fails. Sending on a closed channel, or waiting when nothing else is running, stops the program.
+
 ## Functions that fail, and running at once
 
 A function type says what it may fail with: `(Text) => User fails LoadError`. An anonymous function takes that error from the context, or from what its body propagates. `map`, `filter`, `find`, `any`, `all`, `count`, `reduce` and `sortBy` fail with what their function fails with.

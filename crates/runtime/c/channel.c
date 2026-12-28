@@ -1,0 +1,92 @@
+/* A bounded queue between tasks. Waiting is woken by the other side, and
+ * checked from time to time for the cancellation of the task's group. */
+#include <errno.h>
+#include <pthread.h>
+#include <time.h>
+#include "rose.h"
+
+typedef struct {
+    Handle handle;
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    Val *items;
+    int64_t head, len, capacity;
+    const RoseType *type; /* of the items, known once one is sent */
+    bool closed;
+} Queue;
+
+static void destroy(Handle *handle) {
+    Queue *q = (Queue *)handle;
+    for (int64_t i = 0; i < q->len; i++) rose_release(q->items[(q->head + i) % q->capacity], q->type);
+    pthread_mutex_destroy(&q->lock);
+    pthread_cond_destroy(&q->changed);
+    rose_free(q->items);
+}
+
+Val rose_channels_open(int64_t capacity) {
+    if (capacity < 1 || capacity > 1 << 24) rose_panic("a channel holds between 1 and 16777216 values", "");
+    Queue *q = rose_alloc(sizeof *q);
+    q->handle = (Handle){ 1, destroy, -1 };
+    q->capacity = capacity;
+    q->items = rose_alloc((size_t)capacity * sizeof(Val));
+    pthread_mutex_init(&q->lock, 0);
+    pthread_cond_init(&q->changed, 0);
+    return VAL(q);
+}
+
+/* False when the task was cancelled. The lock is held. */
+static bool waited(Queue *q) {
+    /* With no thread ever started, nobody can wake us. */
+    if (!rose_threaded) rose_panic("the channel would wait forever: nothing else is running", "");
+    if (rose_cancelled()) return false;
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_nsec += 20 * 1000 * 1000;
+    if (until.tv_nsec >= 1000000000) { until.tv_sec++; until.tv_nsec -= 1000000000; }
+    pthread_cond_timedwait(&q->changed, &q->lock, &until);
+    return true;
+}
+
+void rose_channels_push(Val queue, Val value, const RoseType *queue_type, const RoseType *type) {
+    (void)queue_type;
+    Queue *q = PTR(Queue, queue);
+    pthread_mutex_lock(&q->lock);
+    while (!q->closed && q->len == q->capacity) {
+        if (!waited(q)) {
+            pthread_mutex_unlock(&q->lock);
+            return;
+        }
+    }
+    if (q->closed) rose_panic("sent on a closed channel", "");
+    if (rose_heap(type)) rose_retain(value);
+    q->type = type;
+    q->items[(q->head + q->len++) % q->capacity] = value;
+    pthread_cond_broadcast(&q->changed);
+    pthread_mutex_unlock(&q->lock);
+}
+
+Val rose_channels_pop(Val queue, Val witness, const RoseType *queue_type, const RoseType *witness_type) {
+    (void)witness;
+    (void)queue_type;
+    (void)witness_type;
+    Queue *q = PTR(Queue, queue);
+    Val out = 0;
+    pthread_mutex_lock(&q->lock);
+    while (!q->len && !q->closed && waited(q)) {}
+    if (q->len) {
+        out = rose_box(q->items[q->head]); /* the queue's reference moves */
+        q->head = (q->head + 1) % q->capacity;
+        q->len--;
+        pthread_cond_broadcast(&q->changed);
+    }
+    pthread_mutex_unlock(&q->lock);
+    return out;
+}
+
+void rose_channels_shut(Val queue) {
+    Queue *q = PTR(Queue, queue);
+    pthread_mutex_lock(&q->lock);
+    q->closed = true;
+    pthread_cond_broadcast(&q->changed);
+    pthread_mutex_unlock(&q->lock);
+}

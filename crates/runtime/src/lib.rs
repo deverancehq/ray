@@ -13,6 +13,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("map.c", include_str!("../c/map.c")),
     ("report.c", include_str!("../c/report.c")),
     ("task.c", include_str!("../c/task.c")),
+    ("channel.c", include_str!("../c/channel.c")),
     ("system.c", include_str!("../c/system.c")),
     ("math.c", include_str!("../c/math.c")),
     ("bytes.c", include_str!("../c/bytes.c")),

@@ -1,0 +1,56 @@
+import channels { Channel, channel }
+
+type Job = Work(id: Integer, name: Text) | Stop
+
+function produce(jobs: Channel<Job>, count: Integer) {
+  for id in range(0, count) {
+    jobs.send(Work(id: id, name: "job {id}"))
+  }
+  jobs.close()
+}
+
+function consume(jobs: Channel<Job>, results: Channel<Text>) {
+  mutable done = false
+  while !done {
+    match jobs.receive() {
+      job: Job => match job {
+        Work(id, name) => results.send("{name} is {id * id}")
+        Stop => done = true
+      }
+      none => done = true
+    }
+  }
+  results.close()
+}
+
+function collect(results: Channel<Text>): Integer uses console {
+  mutable seen = 0
+  mutable open = true
+  while open {
+    match results.receive() {
+      line: Text => {
+        seen = seen + 1
+        if seen % 50 == 1 {
+          print(line)
+        }
+      }
+      none => open = false
+    }
+  }
+  return seen
+}
+
+function main() uses console {
+  jobs: Channel<Job> = channel(4)
+  results: Channel<Text> = channel(2)
+  parallel {
+    produce(jobs, 200)
+    consume(jobs, results)
+    total = collect(results)
+  }
+  print("received {total}")
+  // What is never received is released with the channel.
+  left: Channel<Text> = channel(3)
+  left.send("kept")
+  left.send("too")
+}
