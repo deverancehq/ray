@@ -11,7 +11,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     };
     let target = frontend::open(super::file_argument(own)?.as_deref())?;
     let binary = driver::output_path(&target, "debug");
-    if !driver::compile(&target, Entry::Main, Profile::Debug, &binary)? {
+    if !driver::compile(&target, Entry::Main, Profile::Debug, &binary, None)? {
         return Ok(ExitCode::FAILURE);
     }
     driver::execute(&binary, program)

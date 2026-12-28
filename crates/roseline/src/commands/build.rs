@@ -16,7 +16,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     }
     let target = frontend::open(super::file_argument(&args)?.as_deref())?;
     let binary = output.unwrap_or_else(|| driver::output_path(&target, "release"));
-    if !driver::compile(&target, Entry::Main, Profile::Release, &binary)? {
+    if !driver::compile(&target, Entry::Main, Profile::Release, &binary, None)? {
         return Ok(ExitCode::FAILURE);
     }
     println!("{}", binary.display());

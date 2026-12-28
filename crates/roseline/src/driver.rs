@@ -11,14 +11,21 @@ pub enum Profile {
 }
 
 /// Compiles `target` into `output`. Prints diagnostics and returns `false` on errors.
-pub fn compile(target: &Target, entry: Entry, profile: Profile, output: &Path) -> Result<bool, String> {
+/// `only` keeps the one test with that name.
+pub fn compile(target: &Target, entry: Entry, profile: Profile, output: &Path, only: Option<&str>) -> Result<bool, String> {
     let (program, diagnostics) = frontend::check(&target.loaded);
-    let Some(program) = program else {
+    let Some(mut program) = program else {
         frontend::report(&target.loaded.map, &diagnostics);
         return Ok(false);
     };
     if entry == Entry::Main && program.main.is_none() {
         return Err("there is no `function main()` in source/main.rose".into());
+    }
+    if let Some(name) = only {
+        program.tests.retain(|t| t.name == name);
+        if program.tests.is_empty() {
+            return Err(format!("there is no test \"{name}\""));
+        }
     }
     let map = &target.loaded.map;
     let location = |span: rose_source::Span| {

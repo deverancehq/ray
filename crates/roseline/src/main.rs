@@ -11,7 +11,7 @@ const HELP: &str = "roseline: compiler and tools for Rose
   check [--json] [--fix]    types, errors and permissions of what changed (--full: all)
   run [file] [-- args]      builds without optimising and runs
   build [file] [-o path]    builds the optimised binary
-  test [file]               runs the `test` blocks
+  test [file] [--only name] runs the `test` blocks, or one of them
   format [--check]          formats the code
   doc [name]                signatures and documentation
   explain <code>            why a kind of error exists, with an example
