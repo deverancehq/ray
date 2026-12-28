@@ -1,0 +1,79 @@
+// What the language itself gives, so that an editor has somewhere to take you.
+// These have no source: this file only describes them.
+
+/// Text, as UTF-8.
+type Text
+/// A whole number of 64 bits.
+type Integer
+/// An exact number with six decimals.
+type Decimal
+/// A binary floating point number.
+type Float
+/// `true` or `false`.
+type Boolean
+/// Raw bytes.
+type Bytes
+/// Items in order.
+type List<T>
+/// Values by key.
+type Map<K, V>
+/// No value.
+type Unit
+/// A type with no values.
+type Never
+
+/// Writes a line to the terminal.
+function print(value) uses console
+/// The integers from `start` up to, not including, `end`.
+function range(start: Integer, end: Integer): List<Integer>
+
+/// Reading from and writing to the terminal.
+permission console
+/// Reading and writing files.
+permission files
+/// Connecting to other machines; `network("host")` limits it to one.
+permission network
+/// Accepting connections.
+permission listen
+/// Reading environment variables and arguments.
+permission environment
+/// Running other programs and ending this one.
+permission process
+/// Reading the time and waiting.
+permission clock
+/// Getting random values.
+permission random
+
+Text.length: Integer
+Text.contains(part: Text): Boolean
+Text.indexOf(part: Text): Integer?
+Text.startsWith(prefix: Text): Boolean
+Text.endsWith(suffix: Text): Boolean
+Text.split(separator: Text): List<Text>
+Text.trim(): Text
+Text.repeat(times: Integer): Text
+Text.toUpperCase(): Text
+Text.toLowerCase(): Text
+Text.replace(from: Text, to: Text): Text
+Text.slice(from: Integer, to: Integer): Text
+Text.toInteger(): Integer?
+Text.toDecimal(): Decimal?
+Text.toFloat(): Float?
+Text.json<T>(): T
+
+Bytes.length: Integer
+
+List.length: Integer
+List.push(item: T)
+List.pop(): T?
+List.get(index: Integer): T?
+List.contains(item: T): Boolean
+List.join(separator: Text): Text
+List.sort()
+
+Map.length: Integer
+Map.get(key: K): V?
+Map.has(key: K): Boolean
+Map.keys(): List<K>
+Map.values(): List<V>
+Map.remove(key: K)

@@ -1,3 +1,4 @@
+use crate::builtins;
 use crate::analysis::Analysis;
 use crate::text;
 use crate::workspace::Workspace;
@@ -19,7 +20,11 @@ pub fn definition(workspace: &mut Workspace, params: GotoDefinitionParams) -> Re
     let Some((analysis, _, symbol)) = symbol_at(workspace, &params.text_document_position_params)? else {
         return Ok(None);
     };
-    Ok(analysis.index.symbols[symbol].definition.and_then(|span| analysis.location(span)))
+    let symbol = &analysis.index.symbols[symbol];
+    Ok(match symbol.definition {
+        Some(span) => analysis.location(span),
+        None => builtins::location(&symbol.detail),
+    })
 }
 
 pub fn type_definition(workspace: &mut Workspace, params: GotoDefinitionParams) -> Result<Option<Location>, String> {

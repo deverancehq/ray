@@ -20,7 +20,7 @@ pub struct Analysis {
 /// Where the sources of the bundled libraries are written so that an editor
 /// can open them.
 /// Written once: it is asked for on every analysis.
-fn library_directory() -> Option<PathBuf> {
+pub fn library_directory() -> Option<PathBuf> {
     static WRITTEN: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     WRITTEN.get_or_init(write_libraries).clone()
 }

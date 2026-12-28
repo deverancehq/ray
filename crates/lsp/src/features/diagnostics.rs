@@ -31,6 +31,9 @@ pub fn convert(analysis: &Analysis, d: &rose_source::Diagnostic) -> Diagnostic {
 /// Every file of the project that can be changed, with its problems; an empty
 /// list clears what was there.
 pub fn publish(workspace: &mut Workspace, uri: &Url) -> Vec<PublishDiagnosticsParams> {
+    if uri.to_file_path().is_ok_and(|p| crate::builtins::is(&p)) {
+        return Vec::new();
+    }
     let analysis = match workspace.at(uri) {
         Ok((analysis, ..)) => analysis,
         Err(message) => {

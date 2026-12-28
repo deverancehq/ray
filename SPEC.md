@@ -321,7 +321,7 @@ In a project, `check` is incremental: a module is rechecked when its source or t
 
 - Errors as you type, with quick fixes, "fix all" and organised imports.
 - Hover with documentation and a link to the type, signature help, hints for inferred types, argument names and what a long block closes.
-- Definition, type definition, references, highlights, symbols, call hierarchy, links of imports.
+- Definition, type definition, references, highlights, symbols, call hierarchy, links of imports. What the language itself gives leads to a file that describes it.
 - Completion of names, members, types, `match` cases, imports (adding them when needed), permissions and `value.match`, `.if`, `.for`, `.print`.
 - Rename, refused when it would break the program; moving a file updates its imports.
 - Extract into variable, constant or function; inline a variable; move a declaration to its own file; add a type, the missing arguments or a function that does not exist yet.
