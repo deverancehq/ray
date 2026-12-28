@@ -29,7 +29,7 @@ fn sources(directory: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
 
 pub fn load(graph: &Graph) -> Result<Loaded> {
     let mut loaded = Loaded {
-        input: Input { packages: Vec::new(), modules: Vec::new(), prelude: None },
+        input: Input { packages: Vec::new(), modules: Vec::new(), prelude: None, unchanged: Default::default() },
         map: SourceMap::default(),
         diagnostics: Vec::new(),
     };
@@ -64,6 +64,7 @@ pub fn load_file(file: &Path) -> Result<Loaded> {
             packages: vec![PackageInput { name: "main".into(), dependencies: Vec::new(), allow: None, tests: true }],
             modules: Vec::new(),
             prelude: None,
+            unchanged: Default::default(),
         },
         map: SourceMap::default(),
         diagnostics: Vec::new(),

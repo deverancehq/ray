@@ -33,7 +33,10 @@ pub fn check_all(env: &mut Env) {
                     let opaque: Vec<Type> = generic.params.iter().map(|p| Type::Named(*p)).collect();
                     crate::generics::bind(env, &f.type_params, &opaque);
                 }
-                function(env, index, id, f, signature);
+                let unchanged = input.unchanged.contains(&index);
+                if !unchanged {
+                    function(env, index, id, f, signature);
+                }
                 env.type_params.clear();
                 if generic.is_some() {
                     // Only its instances are compiled.
@@ -51,7 +54,7 @@ pub fn check_all(env: &mut Env) {
     for (index, module) in input.modules.iter().enumerate() {
         for item in &module.ast.items {
             let ItemKind::Test(f) = &item.kind else { continue };
-            if input.packages[module.package].tests {
+            if input.packages[module.package].tests && !input.unchanged.contains(&index) {
                 test(env, index, f);
             }
         }

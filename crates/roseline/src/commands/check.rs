@@ -1,6 +1,7 @@
 use crate::frontend;
+use rose_project::Incremental;
 use rose_source::{render_human, render_json, Diagnostic};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -10,18 +11,31 @@ const ROUNDS: usize = 200;
 pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let json = args.iter().any(|a| a == "--json");
     let fix = args.iter().any(|a| a == "--fix");
-    let rest: Vec<String> = args.iter().filter(|a| *a != "--json" && *a != "--fix").cloned().collect();
+    let full = args.iter().any(|a| a == "--full");
+    let flags = ["--json", "--fix", "--full"];
+    let rest: Vec<String> = args.iter().filter(|a| !flags.contains(&a.as_str())).cloned().collect();
     let file = super::file_argument(&rest)?;
     for round in 0.. {
-        let target = frontend::open(file.as_deref())?;
+        let mut target = frontend::open(file.as_deref())?;
+        // Only projects keep a cache; a lone file is always checked whole.
+        let cache = (file.is_none() && !full).then(|| Incremental::plan(&target.root, &mut target.loaded));
         let (_, diagnostics) = frontend::check(&target.loaded);
+        if let Some(cache) = &cache {
+            cache.save(&failed_modules(&target, &diagnostics));
+        }
+        let skipped = target.loaded.input.unchanged.len();
         if fix && round < ROUNDS && apply(&target, &diagnostics)? {
             continue;
         }
         if json {
             println!("{}", render_json(&target.loaded.map, &diagnostics));
         } else if diagnostics.is_empty() {
-            println!("no errors");
+            if skipped > 0 {
+                let total = target.loaded.input.modules.len() - usize::from(target.loaded.input.prelude.is_some());
+                println!("no errors ({skipped} of {total} modules unchanged)");
+            } else {
+                println!("no errors");
+            }
         } else {
             eprint!("{}", render_human(&target.loaded.map, &diagnostics));
             eprintln!("{} errors", diagnostics.len());
@@ -29,6 +43,21 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         return Ok(if diagnostics.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE });
     }
     Ok(ExitCode::FAILURE)
+}
+
+/// Modules with diagnostics. One outside any module file spoils them all.
+fn failed_modules(target: &frontend::Target, diagnostics: &[Diagnostic]) -> HashSet<usize> {
+    let modules = &target.loaded.input.modules;
+    let mut failed = HashSet::new();
+    for diagnostic in diagnostics {
+        match modules.iter().position(|m| m.file == diagnostic.span.file) {
+            Some(index) => {
+                failed.insert(index);
+            }
+            None => return (0..modules.len()).collect(),
+        }
+    }
+    failed
 }
 
 /// Applies the non-overlapping fixes of files that exist on disk.

@@ -1,6 +1,6 @@
 //! First pass: imports, type declarations and function signatures.
 use crate::env::{Env, ModuleRef, Perm, Signature, Symbol};
-use crate::{generics, perms, types};
+use crate::{generics, perms, types, Input};
 use rose_hir::{Field, Function, Type, TypeDef, TypeKind, Variant};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast::{self, ItemKind};
@@ -61,7 +61,7 @@ fn declare_imports(env: &mut Env, index: usize) {
     let input = env.input;
     let module = &input.modules[index];
     for import in &module.ast.imports {
-        let Some(target) = resolve_import(env, module.package, &import.path) else {
+        let Some(target) = resolve_import(env.input, module.package, &import.path) else {
             let path = import.path.join(".");
             env.report(
                 Diagnostic::error("import", import.span, format!("there is no module `{path}`")).help(
@@ -77,13 +77,12 @@ fn declare_imports(env: &mut Env, index: usize) {
     }
 }
 
-fn resolve_import(env: &Env, package: usize, path: &[String]) -> Option<ModuleRef> {
+pub fn resolve_import(input: &Input, package: usize, path: &[String]) -> Option<ModuleRef> {
     let (first, rest) = path.split_first()?;
     if first == "std" {
         let [name] = rest else { return None };
         return STD_MODULES.iter().find(|m| *m == name).map(|m| ModuleRef::Std(m));
     }
-    let input = env.input;
     let target = if first == "app" {
         package
     } else {

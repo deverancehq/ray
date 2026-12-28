@@ -8,7 +8,7 @@ use std::process::ExitCode;
 const HELP: &str = "roseline: compiler and tools for Rose
 
   new <name>                creates a project
-  check [--json] [--fix]    types, errors and permissions
+  check [--json] [--fix]    types, errors and permissions of what changed (--full: all)
   run [file] [-- args]      builds without optimising and runs
   build [file] [-o path]    builds the optimised binary
   test [file]               runs the `test` blocks

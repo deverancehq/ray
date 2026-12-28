@@ -18,6 +18,23 @@ pub const LIST_LIBRARY: &str = include_str!("../std/list.rose");
 use rose_hir::Program;
 use rose_source::Diagnostics;
 
+/// For every module, the modules it imports.
+pub fn imports_of(input: &Input) -> Vec<Vec<usize>> {
+    input
+        .modules
+        .iter()
+        .map(|module| {
+            let targets = module.ast.imports.iter();
+            targets
+                .filter_map(|i| match collect::resolve_import(input, module.package, &i.path) {
+                    Some(env::ModuleRef::User(target)) => Some(target),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// The program is only returned when there are no errors.
 pub fn check(input: &Input) -> (Option<Program>, Diagnostics) {
     let mut env = env::Env::new(input);

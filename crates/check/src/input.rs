@@ -22,6 +22,9 @@ pub struct ModuleInput {
 pub struct Input {
     pub packages: Vec<PackageInput>,
     pub modules: Vec<ModuleInput>,
+    /// Modules whose bodies are known to be correct. Only for checking: the
+    /// program built with them is incomplete.
+    pub unchanged: std::collections::HashSet<usize>,
     /// Module with the list functions written in Rose.
     pub prelude: Option<usize>,
 }

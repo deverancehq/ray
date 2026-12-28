@@ -3,11 +3,13 @@ pub mod add;
 mod cache;
 mod fetch;
 pub mod hooks;
+mod incremental;
 mod load;
 mod lock;
 pub mod manifest;
 mod resolve;
 
+pub use incremental::Incremental;
 pub use load::{load, load_file, Loaded};
 pub use resolve::{resolve, Graph, Package};
 

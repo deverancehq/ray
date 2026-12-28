@@ -178,3 +178,31 @@ function main() uses console, listen {{
     let smuggled = send(port, "GET / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n");
     assert!(smuggled.starts_with("HTTP/1.1 400"), "{smuggled}");
 }
+
+#[test]
+fn check_only_rechecks_what_a_change_reaches() {
+    let sandbox = Sandbox::new("incremental");
+    ok(&sandbox, ".", &["new", "inc"]);
+    let library = |body: &str, ret: &str| {
+        format!("public function answer(): {ret} {{\n  return {body}\n}}\n")
+    };
+    sandbox.write("inc/src/values.rose", &library("1", "Integer"));
+    sandbox.write("inc/src/other.rose", "public function two(): Integer {\n  return 2\n}\n");
+    sandbox.write(
+        "inc/src/main.rose",
+        "import app.values\n\nfunction main() uses console {\n  print(values.answer() + 1)\n}\n",
+    );
+    assert_eq!(ok(&sandbox, "inc", &["check"]), "no errors\n");
+    assert_eq!(ok(&sandbox, "inc", &["check"]), "no errors (3 of 3 modules unchanged)\n");
+
+    // A body change stays inside its module.
+    sandbox.write("inc/src/values.rose", &library("41", "Integer"));
+    assert_eq!(ok(&sandbox, "inc", &["check"]), "no errors (2 of 3 modules unchanged)\n");
+
+    // A signature change reaches the importers, and errors are not cached.
+    sandbox.write("inc/src/values.rose", &library("\"x\"", "Text"));
+    for _ in 0..2 {
+        let output = sandbox.roseline("inc", &["check"]);
+        assert!(!output.status.success() && text(&output).contains("main.rose"), "{}", text(&output));
+    }
+}
