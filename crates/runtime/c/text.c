@@ -47,6 +47,7 @@ Val rose_text_concat(const Val *parts, int64_t count) {
     int64_t at = first->len;
     /* A second reference to the same text would make the count at least two. */
     if (__atomic_load_n(&first->rc, __ATOMIC_ACQUIRE) == 1) {
+        rose_text_forget(first);
         size_t held = malloc_usable_size(first);
         out = held >= needed ? first : rose_realloc(first, needed > held * 2 ? needed : held * 2);
     } else {
@@ -82,11 +83,51 @@ int64_t rose_text_length(Val v) {
 /* The byte where character `index` starts, `index` being within the text. It
  * walks from the nearest of the start, the end and the last place asked for, so
  * that reading a text in order costs the same however long it is. */
+/* A long text is read anywhere at the same cost: every `STRIDE`th character has
+ * its position written down, the first time it is needed. */
+#define LONG_TEXT 4096
+#define STRIDE 64
+
+static const int64_t *index_of_positions(Text *t, int64_t total) {
+    int64_t saved = __atomic_load_n(&t->cursor, __ATOMIC_ACQUIRE);
+    if (saved < 0) return (const int64_t *)(intptr_t)-saved;
+    int64_t *made = malloc((size_t)(total / STRIDE + 1) * sizeof *made);
+    if (!made) rose_panic("out of memory", "");
+    int64_t at = 0;
+    for (int64_t i = 0; i < t->len; i++) {
+        if (!starts_character(t->data[i])) continue;
+        if (at % STRIDE == 0) made[at / STRIDE] = i;
+        at++;
+    }
+    /* Another thread may have been first. */
+    if (!__atomic_compare_exchange_n(&t->cursor, &saved, -(int64_t)(intptr_t)made, false, __ATOMIC_ACQ_REL,
+                                     __ATOMIC_ACQUIRE)) {
+        free(made);
+        return index_of_positions(t, total);
+    }
+    return made;
+}
+
+void rose_text_forget(Text *t) {
+    if (t->cursor < 0) free((void *)(intptr_t)-t->cursor);
+    t->cursor = 0;
+}
+
 static int64_t byte_of(Val v, int64_t index) {
     Text *t = T(v);
     int64_t total = rose_text_length(v);
     if (total == t->len) return index; /* ASCII */
     if (index >= total) return t->len;
+    if (t->len >= LONG_TEXT) {
+        const int64_t *positions = index_of_positions(t, total);
+        int64_t block = index / STRIDE, left = index % STRIDE, byte = positions[block];
+        /* A stretch that is all ASCII needs no walking. */
+        if ((block + 1) * STRIDE <= total && ((block + 1) * STRIDE < total ? positions[block + 1] : t->len) - byte == STRIDE)
+            return byte + left;
+        for (; left; left--)
+            do byte++; while (byte < t->len && !starts_character(t->data[byte]));
+        return byte;
+    }
     int64_t saved = __atomic_load_n(&t->cursor, __ATOMIC_RELAXED);
     int64_t at = saved >> 32, byte = saved & 0xFFFFFFFF;
     int64_t distance = index > at ? index - at : at - index;

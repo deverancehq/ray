@@ -84,6 +84,14 @@ impl Lowering<'_, '_> {
                 self.fill(&record, &values, 1);
                 record
             }
+            // Without fields there is only the tag: one value for all, never allocated.
+            ExprKind::Variant { variant, fields, .. } if fields.is_empty() => {
+                let name = format!("@tag.{variant}");
+                self.emitter
+                    .module
+                    .declare(format!("{name} = private constant {{ i64, i64 }} {{ i64 -1, i64 {variant} }}, align 8"));
+                format!("ptrtoint (ptr {name} to i64)")
+            }
             ExprKind::Variant { variant, fields, .. } => {
                 let values = self.arguments(fields);
                 // A union is a record whose first field is the tag.

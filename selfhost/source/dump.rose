@@ -1,0 +1,228 @@
+/// Writes a tree as text, one item per line, to compare with Roseline.
+import source.ast {
+  Recover,
+  Span,
+  Named,
+  TypeName,
+  Expression,
+  Argument,
+  Segment,
+  Entry,
+  Statement,
+  Block,
+  Arm,
+  Pattern,
+  Permission,
+  Param,
+  Field,
+  Variant,
+  Method,
+  TypeDeclaration,
+  FunctionDeclaration,
+  Item,
+  Module,
+}
+
+public function dump(module: Module): List<Text> {
+  mutable lines: List<Text> = []
+  for line in module.imports {
+    lines.push("(import {at(line.span)} {line.path.join(".")} {names(line.names)})")
+  }
+  for found in module.items {
+    lines.push(declaration(found))
+  }
+  return lines
+}
+
+function at(span: Span): Text {
+  return "{span.start}:{span.end}"
+}
+
+/// On one line, and between delimiters that cannot be mistaken.
+function quote(value: Text): Text {
+  return "<{value.replace(from: "\\", to: "\\\\").replace(from: "\n", to: "\\n").replace(from: "\r", to: "\\r").replace(from: "\t", to: "\\t")}>"
+}
+
+function optionalText(value: Text?): Text {
+  match value {
+    text: Text => return quote(text)
+    none => return "-"
+  }
+}
+
+function named(value: Named): Text {
+  return "{value.name}@{at(value.span)}"
+}
+
+function names(all: List<Named>): Text {
+  return "[{all.map(one => named(one)).join(" ")}]"
+}
+
+function maybeNamed(value: Named?): Text {
+  match value {
+    one: Named => return named(one)
+    none => return "-"
+  }
+}
+
+function typeText(value: TypeName): Text {
+  raised = match value.raises {
+    other: TypeName => typeText(other)
+    none => "-"
+  }
+  optional = if value.optional { "?" } else { "." }
+  return "(type {at(value.span)} {value.path.join(".")} [{value.args.map(one => typeText(one)).join(" ")}] {raised} {optional})"
+}
+
+function maybeType(value: TypeName?): Text {
+  match value {
+    one: TypeName => return typeText(one)
+    none => return "-"
+  }
+}
+
+function maybeValue(value: Expression?): Text {
+  match value {
+    one: Expression => return expression(one)
+    none => return "-"
+  }
+}
+
+function values(all: List<Expression>): Text {
+  return all.map(one => expression(one)).join(" ")
+}
+
+function argument(value: Argument): Text {
+  lent = if value.lent { "&" } else { "" }
+  return "{value.name or "-"}={lent}{expression(value.value)}"
+}
+
+function segment(value: Segment): Text {
+  return match value {
+    Words(text) => quote(text)
+    Inside(inner) => expression(inner)
+  }
+}
+
+function entry(value: Entry): Text {
+  return "{expression(value.key)}:{expression(value.value)}"
+}
+
+function expression(value: Expression): Text {
+  body = match value.kind {
+    WholeForm(digits) => "int {digits}"
+    FractionForm(digits) => "num {digits}"
+    TextForm(parts) => "text {parts.map(one => segment(one)).join(" ")}"
+    TruthForm(truth) => "bool {truth}"
+    NothingForm => "none"
+    NameForm(name) => "name {name}"
+    FieldForm(base, name) => "field {expression(base)} {name}"
+    CallForm(callee, types, args) => "call {expression(callee)} [{types.map(one => typeText(one)).join(" ")}] {args.map(one => argument(one)).join(" ")}"
+    IndexForm(base, index) => "index {expression(base)} {expression(index)}"
+    ListForm(items) => "list {values(items)}"
+    MapForm(entries) => "map {entries.map(one => entry(one)).join(" ")}"
+    NotForm(inner) => "not {expression(inner)}"
+    NegateForm(inner) => "neg {expression(inner)}"
+    BinaryForm(operator, left, right) => "bin {operator} {expression(left)} {expression(right)}"
+    TryForm(inner, recover) => match recover {
+      found: Recover => "try {expression(inner)} {maybeNamed(found.binding)} {expression(found.error)}"
+      none => "try {expression(inner)}"
+    }
+    IfForm(inner) => "if {statement(inner)}"
+    ElementForm(inner) => "element {statement(inner)}"
+    ChildrenForm(inner) => "children {block(inner)}"
+    ExitForm(inner) => "exit {statement(inner)}"
+    GroupForm(inner) => "group {expression(inner)}"
+    MatchForm(subject, arms) => "match {expression(subject)} {arms.map(one => arm(one)).join(" ")}"
+    LambdaForm(params, body, braced) => "lambda [{params.map(one => "{one.name}@{at(one.span)}:{maybeType(one.annotation)}").join(" ")}] {block(body)} {braced}"
+  }
+  return "({at(value.span)} {body})"
+}
+
+function block(value: Block): Text {
+  return "(block {at(value.span)} {value.statements.map(one => statement(one)).join(" ")})"
+}
+
+function statement(value: Statement): Text {
+  body = match value.kind {
+    Declare(changes, name, annotation, inner) => "declare {changes} {name} {maybeType(annotation)} {expression(inner)}"
+    Assign(target, inner) => "assign {expression(target)} {expression(inner)}"
+    Evaluate(inner) => "eval {expression(inner)}"
+    Give(inner) => "return {maybeValue(inner)}"
+    Raise(inner) => "fail {expression(inner)}"
+    When(condition, then, otherwise) => match otherwise {
+      other: Statement => "when {expression(condition)} {block(then)} {statement(other)}"
+      none => "when {expression(condition)} {block(then)} -"
+    }
+    Nested(inner) => "nested {block(inner)}"
+    Each(name, second, iterable, body) => "for {name} {maybeNamed(second)} {expression(iterable)} {block(body)}"
+    During(condition, body) => "while {expression(condition)} {block(body)}"
+    Stop => "break"
+    Skip => "continue"
+    Choose(subject, arms) => "choose {expression(subject)} {arms.map(one => arm(one)).join(" ")}"
+    Together(inner) => "parallel {block(inner)}"
+    Check(inner, raises) => "expect {expression(inner)} {maybeNamed(raises)}"
+  }
+  return "({at(value.span)} {body})"
+}
+
+function arm(value: Arm): Text {
+  return "(arm {pattern(value.pattern)} {block(value.body)} {value.braced})"
+}
+
+function pattern(value: Pattern): Text {
+  body = match value.kind {
+    Anything => "_"
+    Missing => "none"
+    Typed(name, annotation) => "typed {name} {typeText(annotation)}"
+    Case(path, bindings) => "case {path.join(".")} {names(bindings)}"
+    Exactly(inner) => "literal {expression(inner)}"
+  }
+  return "({at(value.span)} {body})"
+}
+
+function permission(value: Permission): Text {
+  return "{value.name}({optionalText(value.host)})@{at(value.span)}"
+}
+
+function param(value: Param): Text {
+  return "(param {optionalText(value.doc)} {value.name}@{at(value.span)} {typeText(value.annotation)} {maybeValue(value.fallback)} {value.lent})"
+}
+
+function field(value: Field): Text {
+  return "(field {optionalText(value.doc)} {value.name}@{at(value.span)} {typeText(value.annotation)} {maybeValue(value.fallback)})"
+}
+
+function variant(value: Variant): Text {
+  return "(variant {optionalText(value.doc)} {value.name}@{at(value.span)} {value.fields.map(one => field(one)).join(" ")})"
+}
+
+function method(value: Method): Text {
+  return "(method {optionalText(value.doc)} {value.name}@{at(value.span)} {value.params.map(one => param(one)).join(" ")} {maybeType(value.ret)} {maybeType(value.raises)} {value.permits.map(one => permission(one)).join(" ")})"
+}
+
+function typeDeclaration(value: TypeDeclaration): Text {
+  definition = match value.definition {
+    Alias(annotation) => "alias {typeText(annotation)}"
+    Native => "native"
+    Record(fields) => "record {fields.map(one => field(one)).join(" ")}"
+    Union(variants) => "union {variants.map(one => variant(one)).join(" ")}"
+    Interface(methods) => "interface {methods.map(one => method(one)).join(" ")}"
+  }
+  return "{value.name} {names(value.params)} {definition} is {value.implements.map(one => typeText(one)).join(" ")}"
+}
+
+function functionText(value: FunctionDeclaration): Text {
+  bounds = value.bounds.map(one => "{one.name}:{one.bound}").join(" ")
+  return "{quote(value.name)} {names(value.typeParams)} [{bounds}] {value.params.map(one => param(one)).join(" ")} {maybeType(value.ret)} {maybeType(value.raises)} {value.permits.map(one => permission(one)).join(" ")} {value.failsAt} {value.signatureEnd} {value.native_} {block(value.body)}"
+}
+
+function declaration(value: Item): Text {
+  body = match value.kind {
+    ConstantItem(name, annotation, inner) => "const {name} {maybeType(annotation)} {expression(inner)}"
+    TypeItem(inner) => "type {typeDeclaration(inner)}"
+    FunctionItem(inner) => "function {functionText(inner)}"
+    TestItem(inner) => "test {functionText(inner)}"
+  }
+  return "({at(value.span)} {value.public_} {optionalText(value.doc)} {body})"
+}

@@ -152,6 +152,7 @@ static void release_fields(Val *fields, const RoseVariant *variant) {
 static void destroy(Val v, const RoseType *t) {
     switch (t->kind) {
     case K_HANDLE: PTR(Handle, v)->close(PTR(Handle, v)); break;
+    case K_TEXT: rose_text_forget(PTR(Text, v)); break;
     case K_LIST: {
         List *l = PTR(List, v);
         if (rose_heap(t->a)) for (int64_t i = 0; i < l->len; i++) rose_release(l->items[i], t->a);

@@ -1,5 +1,6 @@
-//! The lexer written in Rose gives what the one of Roseline gives.
+//! The lexer and the parser written in Rose give what those of Roseline give.
 mod common;
+mod tree;
 
 use common::{rose_files, text, Sandbox};
 use rose_syntax::{lex, TextPart, TokenKind};
@@ -46,14 +47,17 @@ fn expected(source: &str) -> String {
     out
 }
 
-#[test]
-fn the_lexer_in_rose_agrees_with_roseline() {
+/// Builds the Rose program once and compares what it prints for every file.
+fn agree(name: &str, mode: &[&str], wanted: impl Fn(&str) -> String) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let sandbox = Sandbox::new("selfhost");
-    for file in ["roseline.toml", "source/main.rose", "source/lexer.rose"] {
-        sandbox.write(file, &std::fs::read_to_string(root.join("selfhost").join(file)).expect("selfhost"));
+    let sandbox = Sandbox::new(name);
+    for entry in std::fs::read_dir(root.join("selfhost/source")).expect("selfhost") {
+        let path = entry.expect("entry").path();
+        let file = format!("source/{}", path.file_name().expect("name").to_string_lossy());
+        sandbox.write(&file, &std::fs::read_to_string(&path).expect("source"));
     }
-    let built = sandbox.roseline(".", &["build", "-o", "lexer"]);
+    sandbox.write("roseline.toml", &std::fs::read_to_string(root.join("selfhost/roseline.toml")).expect("manifest"));
+    let built = sandbox.roseline(".", &["build", "-o", "tool"]);
     assert!(built.status.success(), "{}", text(&built));
 
     let mut files = rose_files(&root.join("tests/programs"));
@@ -61,12 +65,26 @@ fn the_lexer_in_rose_agrees_with_roseline() {
     files.extend(rose_files(&root.join("selfhost/source")));
     for file in files {
         let source = std::fs::read_to_string(&file).expect("source");
-        let output = Command::new(sandbox.path.join("lexer")).arg(&file).output().expect("lexer");
+        let output = Command::new(sandbox.path.join("tool")).args(mode).arg(&file).output().expect("tool");
         assert!(output.status.success(), "{}: {}", file.display(), text(&output));
         let found = String::from_utf8_lossy(&output.stdout);
-        for (line, (found, wanted)) in found.lines().zip(expected(&source).lines()).enumerate() {
-            assert_eq!(found, wanted, "{} token {line}", file.display());
+        let wanted = wanted(&source);
+        for (line, (found, wanted)) in found.lines().zip(wanted.lines()).enumerate() {
+            // A tree is one long line: show where the two part.
+            let same = found.chars().zip(wanted.chars()).take_while(|(a, b)| a == b).count();
+            let near = |text: &str| text.chars().skip(same.saturating_sub(60)).take(160).collect::<String>();
+            assert!(found == wanted, "{} line {line}\n{}\n{}", file.display(), near(found), near(wanted));
         }
-        assert_eq!(found.lines().count(), expected(&source).lines().count(), "{}", file.display());
+        assert_eq!(found.lines().count(), wanted.lines().count(), "{}", file.display());
     }
+}
+
+#[test]
+fn the_lexer_in_rose_agrees_with_roseline() {
+    agree("selfhost-lexer", &[], expected);
+}
+
+#[test]
+fn the_parser_in_rose_agrees_with_roseline() {
+    agree("selfhost-parser", &["tree"], tree::dump);
 }

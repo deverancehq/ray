@@ -1,0 +1,58 @@
+/// The tree of a Rose file. Positions count characters.
+public type Span { start: Integer, end: Integer }
+
+public type Named { name: Text, span: Span }
+
+public type TypeName { path: List<Text>, args: List<TypeName>, raises: TypeName?, optional: Boolean, span: Span }
+
+public type Expression { kind: Form, span: Span }
+
+public type Argument { name: Text?, value: Expression, lent: Boolean }
+
+public type Segment = Words(value: Text) | Inside(value: Expression)
+
+public type Entry { key: Expression, value: Expression }
+
+public type Recover { binding: Named?, error: Expression }
+
+public type Binder { name: Text, annotation: TypeName?, span: Span }
+
+public type Form = WholeForm(digits: Text) | FractionForm(digits: Text) | TextForm(segments: List<Segment>) | TruthForm(value: Boolean) | NothingForm | NameForm(name: Text) | FieldForm(base: Expression, name: Text) | CallForm(callee: Expression, types: List<TypeName>, args: List<Argument>) | IndexForm(base: Expression, index: Expression) | ListForm(items: List<Expression>) | MapForm(entries: List<Entry>) | NotForm(value: Expression) | NegateForm(value: Expression) | BinaryForm(operator: Text, left: Expression, right: Expression) | TryForm(value: Expression, recover: Recover?) | IfForm(statement: Statement) | ElementForm(statement: Statement) | ChildrenForm(block: Block) | ExitForm(statement: Statement) | GroupForm(value: Expression) | MatchForm(subject: Expression, arms: List<Arm>) | LambdaForm(params: List<Binder>, body: Block, braced: Boolean)
+
+public type Statement { kind: Action, span: Span }
+
+public type Block { statements: List<Statement>, span: Span }
+
+public type Action = Declare(mutable_: Boolean, name: Text, annotation: TypeName?, value: Expression) | Assign(target: Expression, value: Expression) | Evaluate(value: Expression) | Give(value: Expression?) | Raise(value: Expression) | When(condition: Expression, then: Block, otherwise: Statement?) | Nested(block: Block) | Each(name: Text, second: Named?, iterable: Expression, body: Block) | During(condition: Expression, body: Block) | Stop | Skip | Choose(subject: Expression, arms: List<Arm>) | Together(block: Block) | Check(value: Expression, raises: Named?)
+
+public type Arm { pattern: Pattern, body: Block, braced: Boolean }
+
+public type Pattern { kind: Shape, span: Span }
+
+public type Shape = Anything | Missing | Typed(name: Text, annotation: TypeName) | Case(path: List<Text>, bindings: List<Named>) | Exactly(value: Expression)
+
+public type Permission { name: Text, host: Text?, span: Span }
+
+public type Param { doc: Text?, name: Text, annotation: TypeName, span: Span, fallback: Expression?, lent: Boolean }
+
+public type Field { doc: Text?, name: Text, annotation: TypeName, span: Span, fallback: Expression? }
+
+public type Variant { doc: Text?, name: Text, fields: List<Field>, span: Span }
+
+public type Method { doc: Text?, name: Text, params: List<Param>, ret: TypeName?, raises: TypeName?, permits: List<Permission>, span: Span }
+
+public type Definition = Alias(annotation: TypeName) | Native | Record(fields: List<Field>) | Union(variants: List<Variant>) | Interface(methods: List<Method>)
+
+public type TypeDeclaration { name: Text, params: List<Named>, definition: Definition, implements: List<TypeName> }
+
+public type Bound { name: Text, bound: Text }
+
+public type FunctionDeclaration { name: Text, typeParams: List<Named>, bounds: List<Bound>, params: List<Param>, ret: TypeName?, raises: TypeName?, permits: List<Permission>, failsAt: Integer, signatureEnd: Integer, native_: Boolean, body: Block }
+
+public type Declaration = ConstantItem(name: Text, annotation: TypeName?, value: Expression) | TypeItem(declaration: TypeDeclaration) | FunctionItem(function_: FunctionDeclaration) | TestItem(function_: FunctionDeclaration)
+
+public type Item { public_: Boolean, doc: Text?, kind: Declaration, span: Span }
+
+public type Import { path: List<Text>, names: List<Named>, span: Span }
+
+public type Module { imports: List<Import>, items: List<Item> }

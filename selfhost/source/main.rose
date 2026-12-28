@@ -1,12 +1,23 @@
 import files
 import process
+import source.ast { Module }
+import source.dump { dump }
+import source.parser { parse }
 import source.lexer { Kind, Lexed, Part, lex, Failure }
 
 /// Prints the tokens and comments of each file given, one per line.
 function main() uses console, files, process {
-  for path in process.arguments() {
+  arguments = process.arguments()
+  tree = (arguments.get(0) or "") == "tree"
+  for path in arguments.slice(from: if tree { 1 } else { 0 }, to: arguments.length) {
     match files.read(path) {
-      source: Text => show(source)
+      source: Text => {
+        if tree {
+          showTree(source)
+        } else {
+          show(source)
+        }
+      }
       error: files.Error => print(error.message)
     }
   }
@@ -49,5 +60,16 @@ function piece(part: Part): Text {
   return match part {
     Literal(value) => "[{visible(value)}]"
     Code(from, to) => "<{from} {to}>"
+  }
+}
+
+function showTree(source: Text) uses console {
+  match parse(source) {
+    module: Module => {
+      for line in dump(module) {
+        print(line)
+      }
+    }
+    error: Failure => print("error {error.at} {error.message}")
   }
 }

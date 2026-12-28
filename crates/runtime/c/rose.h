@@ -29,7 +29,8 @@ struct RoseType {
 };
 
 /* `len` counts bytes. `characters` is -1 until asked for; `cursor` remembers a
- * place of a text that is not ASCII, as `character << 32 | byte`. `Bytes` have
+ * place of a text that is not ASCII, as `character << 32 | byte`; in a long one
+ * it is instead the negated address of an index of byte positions. `Bytes` have
  * the same layout and use neither. */
 typedef struct { int64_t rc; int64_t len; int64_t characters; int64_t cursor; char data[]; } Text;
 typedef struct { int64_t rc; int64_t len; int64_t cap; Val *items; } List;
@@ -86,6 +87,7 @@ void rose_map_set(Val map, Val key, Val value, const RoseType *t);
 /* value.c */
 int64_t rose_equals(Val a, Val b, const RoseType *t);
 int64_t rose_text_equals(Val a, Val b);
+void rose_text_forget(Text *t);
 Val rose_show(Val v, const RoseType *t);
 
 /* net.c */
