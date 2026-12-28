@@ -132,11 +132,14 @@ impl Parser<'_> {
 
     fn arg(&mut self) -> Result<Arg> {
         let mut name = None;
+        let mut name_span = None;
         if matches!(self.peek(), TokenKind::Ident(_)) && matches!(self.peek_at(1), TokenKind::Punct(":")) {
-            name = Some(self.ident("the argument")?.0);
+            let (written, span) = self.ident("the argument")?;
+            name = Some(written);
+            name_span = Some(span);
             self.advance();
         }
-        Ok(Arg { name, value: self.expr()? })
+        Ok(Arg { name, name_span, value: self.expr()? })
     }
 
     fn primary(&mut self) -> Result<Expr> {
@@ -268,7 +271,7 @@ impl Parser<'_> {
                     let (tokens, _) = lex(self.file, self.source, from, to)?;
                     let depth = self.depth;
                     let mut inner =
-                        Parser { source: self.source, file: self.file, tokens, pos: 0, comments: &[], depth };
+                        Parser { source: self.source, file: self.file, tokens, pos: 0, comments: &[], depth, errors: Vec::new() };
                     let expr = inner.expr()?;
                     if !inner.at_end() {
                         return Err(inner.error("unexpected code inside `{}`"));

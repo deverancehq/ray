@@ -17,6 +17,7 @@ pub struct LambdaParam {
 #[derive(Clone, Debug)]
 pub struct Arg {
     pub name: Option<String>,
+    pub name_span: Option<Span>,
     pub value: Expr,
 }
 

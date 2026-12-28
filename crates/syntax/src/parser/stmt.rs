@@ -3,20 +3,59 @@ use crate::ast::*;
 use crate::TokenKind;
 
 impl Parser<'_> {
+    /// A statement that does not parse is reported and skipped, so that the
+    /// rest of the block is still checked while code is being written.
     pub(super) fn block(&mut self) -> Result<Block> {
         let start = self.expect("{")?;
         let mut stmts = Vec::new();
         while !self.is("}") {
-            if self.at_end() {
-                return Err(self.error("missing `}`").secondary(start, "this block is never closed"));
+            if self.at_end() || self.starts_item() {
+                let error = self.error("missing `}`").secondary(start, "this block is never closed");
+                self.errors.push(error);
+                return Ok(Block { stmts, span: start.to(self.previous_span()) });
             }
-            stmts.push(self.stmt()?);
-            if !self.is("}") && !self.newline_before() {
-                return Err(self.error("each statement goes on its own line"));
+            let depth = self.depth;
+            match self.stmt() {
+                Ok(stmt) => {
+                    stmts.push(stmt);
+                    if !self.is("}") && !self.newline_before() && !self.at_end() {
+                        let error = self.error("each statement goes on its own line");
+                        self.errors.push(error);
+                        self.skip_line();
+                    }
+                }
+                Err(error) => {
+                    self.errors.push(error);
+                    self.depth = depth;
+                    self.skip_line();
+                }
             }
         }
         let end = self.expect("}")?;
         Ok(Block { stmts, span: start.to(end) })
+    }
+
+    /// A declaration at the start of a line: the block above was not closed.
+    fn starts_item(&self) -> bool {
+        let keyword = ["function", "type", "test", "public", "import"].iter().any(|k| self.is(k));
+        let start = self.span().start as usize;
+        keyword && (start == 0 || self.source.as_bytes()[start - 1] == b'\n')
+    }
+
+    /// Past the rest of the broken line, keeping braces balanced.
+    fn skip_line(&mut self) {
+        let mut open = 0;
+        while !self.at_end() && !(open == 0 && self.is("}")) {
+            if self.is("{") {
+                open += 1;
+            } else if self.is("}") {
+                open -= 1;
+            }
+            self.advance();
+            if open == 0 && self.newline_before() {
+                break;
+            }
+        }
     }
 
     pub(super) fn stmt(&mut self) -> Result<Stmt> {

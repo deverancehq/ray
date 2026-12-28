@@ -20,7 +20,7 @@ pub fn parse(file: u32, source: &str) -> Parsed {
         Ok(lexed) => lexed,
         Err(d) => return Parsed { module: empty, comments: Vec::new(), diagnostics: vec![d] },
     };
-    let mut parser = Parser { source, file, tokens, pos: 0, comments: &comments, depth: 0 };
+    let mut parser = Parser { source, file, tokens, pos: 0, comments: &comments, depth: 0, errors: Vec::new() };
     let mut module = empty;
     let mut diagnostics = Vec::new();
     while !parser.at_end() {
@@ -30,6 +30,8 @@ pub fn parse(file: u32, source: &str) -> Parsed {
             parser.depth = 0;
         }
     }
+    diagnostics.append(&mut parser.errors);
+    diagnostics.sort_by_key(|d| d.span.start);
     Parsed { module, comments, diagnostics }
 }
 
@@ -43,6 +45,8 @@ pub(crate) struct Parser<'a> {
     comments: &'a [Comment],
     /// How deep the tree being built is.
     depth: usize,
+    /// Errors of statements that were skipped to keep parsing their block.
+    errors: Diagnostics,
 }
 
 /// Far beyond any real program; keeps every later recursion within the stack.
