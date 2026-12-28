@@ -11,6 +11,12 @@ fn signature(receiver: &Type, name: &str) -> Option<(Builtin, Vec<(&'static str,
     use Type::{Boolean, Integer, Text};
     let optional = |t: Type| Type::Optional(Box::new(t));
     Some(match (receiver, name) {
+        (Integer | Type::Decimal | Type::Float | Boolean, "toString") => (B::ToText, vec![], Text),
+        (Integer, "toDecimal") => (B::IntegerToDecimal, vec![], Type::Decimal),
+        (Integer, "toFloat") => (B::IntegerToFloat, vec![], Type::Float),
+        (Type::Decimal, "toInteger") => (B::DecimalToInteger, vec![], Integer),
+        (Type::Decimal, "toFloat") => (B::DecimalToFloat, vec![], Type::Float),
+        (Type::Float, "toInteger") => (B::FloatToInteger, vec![], Integer),
         (Text, "contains") => (B::TextContains, vec![("part", Text)], Boolean),
         (Text, "startsWith") => (B::TextStartsWith, vec![("prefix", Text)], Boolean),
         (Text, "endsWith") => (B::TextEndsWith, vec![("suffix", Text)], Boolean),
@@ -41,7 +47,7 @@ impl FnContext<'_, '_> {
         let builtin = [
             "contains", "startsWith", "endsWith", "split", "trim", "toUpperCase", "toLowerCase", "replace", "slice",
             "toInteger", "toDecimal", "toFloat", "repeat", "indexOf", "get", "join", "sort", "push", "pop", "has",
-            "keys", "values", "remove", "length",
+            "keys", "values", "remove", "length", "toString",
         ];
         let listed = builtin.into_iter().map(String::from);
         match (receiver, self.env.input.prelude) {
@@ -159,7 +165,7 @@ impl FnContext<'_, '_> {
                 "push" | "pop" | "remove" => "it changes a variable, so it goes on its own line",
                 "length" => "it is a property: no parentheses",
                 "forEach" => "use `for item in list`",
-                "toString" => "use `Text(value)`",
+                "toString" => "only numbers and `Boolean` have it: write `\"{value}\"`",
                 _ => "the reference lists the methods of each type",
             });
             d = d.did_you_mean(name_span, name, known.iter().map(String::as_str));

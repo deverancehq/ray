@@ -17,6 +17,10 @@ pub fn collect(env: &mut Env) {
                 let id = env.program.types.len();
                 env.type_module.insert(id, index);
                 env.type_spans.insert(id, decl.name_span);
+                capitalised(env, &decl.name, decl.name_span);
+                for (name, span) in &decl.type_params {
+                    capitalised(env, name, *span);
+                }
                 // Declared before any type is read, so that every mention is
                 // recorded; `record::globals` completes it.
                 let detail = format!("type {}", decl.name);
@@ -187,6 +191,20 @@ fn import_name(env: &mut Env, kind: Kind, module: usize, target: usize, name: &s
     env.imported.entry((module, name.to_string())).or_insert(crate::env::Imported { target, span, removal, used: false });
 }
 
+/// Types are told from values by their first letter.
+fn capitalised(env: &mut Env, name: &str, span: Span) {
+    if name.starts_with(char::is_uppercase) {
+        return;
+    }
+    let mut letters = name.chars();
+    let proper: String = letters.next().into_iter().flat_map(char::to_uppercase).chain(letters).collect();
+    env.report(
+        Diagnostic::error("name", span, format!("the type `{name}` must start with a capital letter"))
+            .help(format!("call it `{proper}`"))
+            .suggest(span, proper),
+    );
+}
+
 fn duplicate(span: Span, name: &str) -> Diagnostic {
     Diagnostic::error("name", span, format!("`{name}` is already declared")).help("use another name")
 }
@@ -340,6 +358,9 @@ fn require_library(env: &mut Env, module: usize, span: Span) {
 fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a ast::Function) {
     if f.native {
         require_library(env, module, f.name_span);
+    }
+    for (name, span) in &f.type_params {
+        capitalised(env, name, *span);
     }
     let generic = generics::opaques(env, &f.type_params);
     for (name, bound) in &f.bounds {

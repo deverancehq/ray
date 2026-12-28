@@ -303,6 +303,15 @@ impl FnContext<'_, '_> {
             let Some(symbol) = self.env.scopes[module].functions.get(name).copied() else { return Err(receiver) };
             return Ok(self.function_call(symbol.item, name, Some(receiver), args, span));
         }
+        // Numbers find theirs in `math`: those that take a number first.
+        if matches!(receiver.ty, Type::Integer | Type::Decimal | Type::Float) {
+            let Some(module) = self.library("math") else { return Err(receiver) };
+            let Some(symbol) = self.env.scopes[module].functions.get(name).copied() else { return Err(receiver) };
+            if !self.takes_first(symbol.item, &receiver.ty) {
+                return Err(receiver);
+            }
+            return Ok(self.function_call(symbol.item, name, Some(receiver), args, span));
+        }
         let Type::Named(id) = receiver.ty else { return Err(receiver) };
         let declared = self.env.instance_of.get(&id).map_or(id, |(template, _)| *template);
         let Some(&module) = self.env.type_module.get(&declared) else { return Err(receiver) };
@@ -316,6 +325,15 @@ impl FnContext<'_, '_> {
             return Err(receiver);
         }
         Ok(self.function_call(symbol.item, name, Some(receiver), args, span))
+    }
+
+    /// Whether `value.function()` can pass a `ty` as the first argument.
+    pub fn takes_first(&self, function: usize, ty: &Type) -> bool {
+        match self.env.signatures[function].params.first() {
+            Some((_, Type::Named(parameter))) => self.env.bounds.contains_key(parameter),
+            Some((_, parameter)) => parameter == ty,
+            None => false,
+        }
     }
 
     /// A function, record, wrapper or variant declared in Rose.

@@ -22,6 +22,10 @@ const METHODS: &[(&str, &[&str])] = &[
     ("Text", &["length", "contains(part)", "indexOf(part)", "startsWith(prefix)", "endsWith(suffix)", "split(separator)", "trim()", "repeat(times)", "toUpperCase()", "toLowerCase()", "replace(from, to)", "slice(from, to)", "toInteger()", "toDecimal()", "toFloat()", "json<Type>()"]),
     ("List", &["length", "push(item)", "pop()", "get(index)", "contains(item)", "join(separator)", "sort()"]),
     ("Map", &["length", "get(key)", "has(key)", "keys()", "values()", "remove(key)"]),
+    ("Integer", &["toString()", "toDecimal()", "toFloat()"]),
+    ("Decimal", &["toString()", "toInteger()", "toFloat()"]),
+    ("Float", &["toString()", "toInteger()"]),
+    ("Boolean", &["toString()"]),
 ];
 
 impl FnContext<'_, '_> {
@@ -203,6 +207,10 @@ impl FnContext<'_, '_> {
             Type::Bytes => ("", self.library("bytes")),
             Type::List(_) => ("List", self.env.input.prelude),
             Type::Map(..) => ("Map", None),
+            Type::Integer => ("Integer", self.library("math")),
+            Type::Decimal => ("Decimal", self.library("math")),
+            Type::Float => ("Float", self.library("math")),
+            Type::Boolean => ("Boolean", None),
             _ => ("", None),
         };
         for (name, methods) in METHODS {
@@ -229,9 +237,11 @@ impl FnContext<'_, '_> {
             for (name, id) in functions {
                 let signature = self.env.signatures[id].clone();
                 // Only those whose first parameter fits this receiver.
-                let fits = signature.params.first().is_some_and(|(_, t)| {
-                    matches!((t, &base), (Type::Text, Type::Text) | (Type::Bytes, Type::Bytes) | (Type::List(_), Type::List(_)))
-                });
+                let number = matches!(base, Type::Integer | Type::Decimal | Type::Float);
+                let fits = number && self.takes_first(id, &base)
+                    || signature.params.first().is_some_and(|(_, t)| {
+                        matches!((t, &base), (Type::Text, Type::Text) | (Type::Bytes, Type::Bytes) | (Type::List(_), Type::List(_)))
+                    });
                 if fits {
                     let mut offered = item(&name, SymbolKind::Method, crate::record::signature(self.env, id, &name));
                     offered = call(offered, &signature.params[1..]);

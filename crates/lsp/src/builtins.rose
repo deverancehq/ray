@@ -107,3 +107,22 @@ Map.keys(): List<K>
 Map.values(): List<V>
 /// Takes `key` and its value out.
 Map.remove(key: K)
+
+/// The number as text.
+Integer.toString(): Text
+/// The same number, with decimals.
+Integer.toDecimal(): Decimal
+/// The same number, as a floating point one.
+Integer.toFloat(): Float
+/// The number as text.
+Decimal.toString(): Text
+/// Its whole part.
+Decimal.toInteger(): Integer
+/// The same number, as a floating point one.
+Decimal.toFloat(): Float
+/// The number as text.
+Float.toString(): Text
+/// Its whole part.
+Float.toInteger(): Integer
+/// `true` or `false`, as text.
+Boolean.toString(): Text
