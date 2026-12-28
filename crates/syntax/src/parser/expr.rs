@@ -1,0 +1,176 @@
+use super::{Parser, Result};
+use crate::ast::*;
+use crate::{lex, TextPart, TokenKind};
+
+impl Parser<'_> {
+    pub(super) fn expr(&mut self) -> Result<Expr> {
+        if !self.is("try") {
+            return self.binary(1);
+        }
+        let start = self.advance().span;
+        let value = self.binary(1)?;
+        let mut or_fail = None;
+        if self.eat("or") {
+            let mut binding = None;
+            if matches!(self.peek(), TokenKind::Ident(_)) && matches!(self.peek_at(1), TokenKind::Punct("=>")) {
+                binding = Some(self.ident("un nombre")?);
+                self.advance();
+            }
+            self.expect("fail")?;
+            or_fail = Some(OrFail { binding, error: Box::new(self.expr()?) });
+        }
+        let span = start.to(self.previous_span());
+        Ok(Expr { kind: ExprKind::Try { value: Box::new(value), or_fail }, span })
+    }
+
+    fn binary_op(&self) -> Option<BinaryOp> {
+        use BinaryOp::*;
+        let TokenKind::Punct(p) = self.peek() else { return None };
+        // A leading `-` on a new line starts a new statement.
+        if *p == "-" && self.newline_before() {
+            return None;
+        }
+        [Add, Subtract, Multiply, Divide, Remainder, Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual, And, Or]
+            .into_iter()
+            .find(|op| op.symbol() == *p)
+    }
+
+    fn binary(&mut self, min: u8) -> Result<Expr> {
+        let mut left = self.unary()?;
+        while let Some(op) = self.binary_op().filter(|op| op.precedence() >= min) {
+            self.advance();
+            let right = self.binary(op.precedence() + 1)?;
+            let span = left.span.to(right.span);
+            left = Expr { kind: ExprKind::Binary { op, left: Box::new(left), right: Box::new(right) }, span };
+        }
+        Ok(left)
+    }
+
+    fn unary(&mut self) -> Result<Expr> {
+        let op = if self.is("!") {
+            UnaryOp::Not
+        } else if self.is("-") {
+            UnaryOp::Negate
+        } else {
+            return self.postfix();
+        };
+        let start = self.advance().span;
+        let value = self.unary()?;
+        let span = start.to(value.span);
+        Ok(Expr { kind: ExprKind::Unary { op, value: Box::new(value) }, span })
+    }
+
+    fn postfix(&mut self) -> Result<Expr> {
+        let mut expr = self.primary()?;
+        loop {
+            let start = expr.span;
+            let kind = if self.eat(".") {
+                let (name, name_span) = self.ident("un campo o método")?;
+                ExprKind::Field { base: Box::new(expr), name, name_span }
+            } else if self.is("(") && !self.newline_before() {
+                self.advance();
+                ExprKind::Call { callee: Box::new(expr), type_args: Vec::new(), args: self.list(")", Self::arg)? }
+            } else if self.is("[") && !self.newline_before() {
+                self.advance();
+                let index = self.expr()?;
+                self.expect("]")?;
+                ExprKind::Index { base: Box::new(expr), index: Box::new(index) }
+            } else if let Some(type_args) = self.type_args() {
+                self.expect("(")?;
+                ExprKind::Call { callee: Box::new(expr), type_args, args: self.list(")", Self::arg)? }
+            } else {
+                return Ok(expr);
+            };
+            expr = Expr { kind, span: start.to(self.previous_span()) };
+        }
+    }
+
+    /// `<T>(` written without spaces is a generic call; anything else is a comparison.
+    fn type_args(&mut self) -> Option<Vec<crate::ast::TypeExpr>> {
+        let adjacent = self.pos > 0 && self.previous_span().end == self.span().start;
+        if !self.is("<") || !adjacent {
+            return None;
+        }
+        let checkpoint = self.pos;
+        self.advance();
+        match self.list(">", Self::type_expr) {
+            Ok(args) if self.is("(") => Some(args),
+            _ => {
+                self.pos = checkpoint;
+                None
+            }
+        }
+    }
+
+    fn arg(&mut self) -> Result<Arg> {
+        let mut name = None;
+        if matches!(self.peek(), TokenKind::Ident(_)) && matches!(self.peek_at(1), TokenKind::Punct(":")) {
+            name = Some(self.ident("el argumento")?.0);
+            self.advance();
+        }
+        Ok(Arg { name, value: self.expr()? })
+    }
+
+    fn primary(&mut self) -> Result<Expr> {
+        let start = self.span();
+        let token = self.peek().clone();
+        let kind = match token {
+            TokenKind::Integer(digits) => {
+                self.advance();
+                ExprKind::Integer(digits)
+            }
+            TokenKind::Number(digits) => {
+                self.advance();
+                ExprKind::Number(digits)
+            }
+            TokenKind::Text(parts) => {
+                self.advance();
+                ExprKind::Text(self.text_segments(parts)?)
+            }
+            TokenKind::Ident(name) => {
+                self.advance();
+                ExprKind::Name(name)
+            }
+            TokenKind::Keyword(word @ ("true" | "false")) => {
+                self.advance();
+                ExprKind::Boolean(word == "true")
+            }
+            TokenKind::Keyword("none") => {
+                self.advance();
+                ExprKind::None
+            }
+            TokenKind::Punct("(") => {
+                self.advance();
+                let inner = self.expr()?;
+                self.expect(")")?;
+                ExprKind::Group(Box::new(inner))
+            }
+            TokenKind::Punct("[") => {
+                self.advance();
+                ExprKind::List(self.list("]", Self::expr)?)
+            }
+            TokenKind::Keyword("try") => return self.expr(),
+            _ => return Err(self.error("se esperaba una expresión")),
+        };
+        Ok(Expr { kind, span: start.to(self.previous_span()) })
+    }
+
+    fn text_segments(&mut self, parts: Vec<TextPart>) -> Result<Vec<TextSegment>> {
+        let mut segments = Vec::new();
+        for part in parts {
+            segments.push(match part {
+                TextPart::Literal(s) => TextSegment::Literal(s),
+                TextPart::Code(from, to) => {
+                    let (tokens, _) = lex(self.file, self.source, from, to)?;
+                    let mut inner = Parser { source: self.source, file: self.file, tokens, pos: 0, comments: &[] };
+                    let expr = inner.expr()?;
+                    if !inner.at_end() {
+                        return Err(inner.error("sobra código dentro de `{}`"));
+                    }
+                    TextSegment::Expr(Box::new(expr))
+                }
+            });
+        }
+        Ok(segments)
+    }
+}

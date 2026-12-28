@@ -1,0 +1,94 @@
+use super::Block;
+use rose_source::Span;
+
+#[derive(Clone, Debug)]
+pub struct Module {
+    pub imports: Vec<Import>,
+    pub items: Vec<Item>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Import {
+    pub path: Vec<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub public: bool,
+    /// Text of the `///` lines above the item.
+    pub doc: Option<String>,
+    pub kind: ItemKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum ItemKind {
+    Type(TypeDecl),
+    Function(Function),
+    Test(Function),
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeDecl {
+    pub name: String,
+    pub name_span: Span,
+    pub def: TypeDef,
+}
+
+#[derive(Clone, Debug)]
+pub enum TypeDef {
+    Alias(TypeExpr),
+    Record(Vec<Field>),
+    Union(Vec<Variant>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Field {
+    pub name: String,
+    pub ty: TypeExpr,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Variant {
+    pub name: String,
+    pub fields: Vec<Field>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeExpr {
+    pub path: Vec<String>,
+    pub args: Vec<TypeExpr>,
+    pub optional: bool,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Permission {
+    pub name: String,
+    pub host: Option<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Param {
+    pub name: String,
+    pub ty: TypeExpr,
+    pub span: Span,
+}
+
+/// A function, or a `test` (whose name is its description).
+#[derive(Clone, Debug)]
+pub struct Function {
+    pub name: String,
+    pub name_span: Span,
+    pub params: Vec<Param>,
+    pub ret: Option<TypeExpr>,
+    pub fails: Option<TypeExpr>,
+    pub uses: Vec<Permission>,
+    /// End of the signature, where a missing `uses` can be inserted.
+    pub signature_end: u32,
+    pub body: Block,
+}
