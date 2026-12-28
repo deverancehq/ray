@@ -40,3 +40,10 @@ fn every_way_of_leaving_a_line_unfinished_ends() {
     }
     assert!(tried > 1000, "{tried}");
 }
+
+#[test]
+fn a_generic_may_be_closed_against_the_assignment() {
+    let glued = "function f() {\n  a: List<Integer>=[]\n  mutable b: Map<Text, List<Integer>>={}\n  c = 1 >= 2\n}\n";
+    let parsed = rose_syntax::parse(0, glued);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+}

@@ -44,6 +44,11 @@ fn tokens(source: &str) -> Option<Vec<String>> {
         if lone && out.last().is_some_and(|l| l == "=") {
             continue;
         }
+        // `List<T>=` is written apart, which is the same program.
+        if text == ">=" {
+            out.extend([">".to_string(), "=".to_string()]);
+            continue;
+        }
         out.push(text.to_string());
     }
     Some(out)

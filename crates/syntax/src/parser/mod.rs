@@ -165,7 +165,14 @@ impl Parser<'_> {
     fn list<T>(&mut self, close: &str, mut item: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
         let open = self.previous_span();
         let mut items = Vec::new();
-        while !self.eat(close) {
+        loop {
+            // `List<T>=` closes the list and then assigns.
+            if close == ">" {
+                self.split_greater_equal();
+            }
+            if self.eat(close) {
+                break;
+            }
             // Nothing more of this list can follow: it was left open.
             if self.at_end() || [")", "]", "}"].iter().any(|p| *p != close && self.is(p)) || self.starts_item() {
                 let error = self.error(format!("expected `{close}`")).secondary(open, "opened here");
@@ -182,6 +189,9 @@ impl Parser<'_> {
                 Err(error) => return Err(error),
             }
             if !self.eat(",") {
+                if close == ">" {
+                    self.split_greater_equal();
+                }
                 // Left open, what was listed still stands.
                 let closed = self.expect(close).map_err(|d| d.secondary(open, "opened here"));
                 if let Err(error) = closed {
@@ -191,6 +201,22 @@ impl Parser<'_> {
             }
         }
         Ok(items)
+    }
+
+    /// Reads a `>=` as `>` followed by `=`.
+    fn split_greater_equal(&mut self) {
+        if !self.is(">=") {
+            return;
+        }
+        let mut first = self.tokens[self.pos].clone();
+        let middle = first.span.start + 1;
+        let second = &mut self.tokens[self.pos];
+        second.kind = TokenKind::Punct("=");
+        second.span.start = middle;
+        second.newline_before = false;
+        first.kind = TokenKind::Punct(">");
+        first.span.end = middle;
+        self.tokens.insert(self.pos, first);
     }
 
     /// Skips to the next line that can start a top-level item.
