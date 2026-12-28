@@ -266,7 +266,7 @@ fn explains_and_navigates() {
 
     let lenses = server.request("textDocument/codeLens", document.clone());
     let titles: Vec<&str> = lenses.as_array().expect("lenses").iter().filter_map(|l| l["command"]["title"].as_str()).collect();
-    assert_eq!(titles, ["2 references", "Run", "Run test"]);
+    assert_eq!(titles, ["2 references", "$(play) Run", "$(beaker) Run test"]);
 }
 
 #[test]
