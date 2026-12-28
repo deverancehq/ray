@@ -89,6 +89,10 @@ static void show(Buffer *b, Val v, const RoseType *t, bool nested) {
 }
 
 Val rose_show(Val v, const RoseType *t) {
+    if (t->kind >= K_INTEGER && t->kind <= K_BOOLEAN) {
+        char out[ROSE_SCALAR];
+        return rose_text(out, (int64_t)rose_format_scalar(out, v, t->kind));
+    }
     Buffer b = {0};
     show(&b, v, t, false);
     return rose_buffer_text(&b);

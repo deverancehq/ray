@@ -4,12 +4,14 @@
 #include "rose.h"
 
 static int64_t live;
+/* Set before `main` when the leak detector is on. */
+static bool counting;
 const RoseType rose_type_text = { K_TEXT, "Text", 0, 0, 0, 0 };
 
 void *rose_alloc(size_t size) {
     void *p = calloc(1, size ? size : 1);
     if (!p) rose_panic("out of memory", "");
-    __atomic_add_fetch(&live, 1, __ATOMIC_RELAXED);
+    if (counting) __atomic_add_fetch(&live, 1, __ATOMIC_RELAXED);
     return p;
 }
 
@@ -22,22 +24,32 @@ void *rose_realloc(void *p, size_t size) {
 
 void rose_free(void *p) {
     if (!p) return;
-    __atomic_sub_fetch(&live, 1, __ATOMIC_RELAXED);
+    if (counting) __atomic_sub_fetch(&live, 1, __ATOMIC_RELAXED);
     free(p);
 }
 
 void rose_leak_report(void) {
-    if (getenv("ROSE_LEAKCHECK") && live != 0) {
+    if (counting && live != 0) {
         fprintf(stderr, "leak: %lld objects not freed\n", (long long)live);
         _Exit(99);
     }
 }
 
+__attribute__((constructor)) static void start_counting(void) { counting = getenv("ROSE_LEAKCHECK") != 0; }
+
 bool rose_heap(const RoseType *t) { return t->kind >= K_TEXT; }
 
-/* shortcut: always atomic; make it plain when no `parallel` exists if it shows in profiles. */
+/* Set before the first thread starts and never cleared: until then counters
+ * need no atomic operations, which are far slower than plain ones. */
+bool rose_threaded;
+
+/* Negative for immortal objects. Atomic because other threads may be counting. */
+static bool immortal(Val v) { return __atomic_load_n(PTR(int64_t, v), __ATOMIC_RELAXED) < 0; }
+
 void rose_retain(Val v) {
-    if (v && *PTR(int64_t, v) >= 0) __atomic_add_fetch(PTR(int64_t, v), 1, __ATOMIC_RELAXED);
+    if (!v || immortal(v)) return;
+    if (rose_threaded) __atomic_add_fetch(PTR(int64_t, v), 1, __ATOMIC_RELAXED);
+    else ++*PTR(int64_t, v);
 }
 
 static void release_fields(Val *fields, const RoseVariant *variant) {
@@ -45,8 +57,9 @@ static void release_fields(Val *fields, const RoseVariant *variant) {
 }
 
 void rose_release(Val v, const RoseType *t) {
-    if (!v || !rose_heap(t) || *PTR(int64_t, v) < 0) return;
-    if (__atomic_sub_fetch(PTR(int64_t, v), 1, __ATOMIC_ACQ_REL) != 0) return;
+    if (!v || !rose_heap(t) || immortal(v)) return;
+    int64_t left = rose_threaded ? __atomic_sub_fetch(PTR(int64_t, v), 1, __ATOMIC_ACQ_REL) : --*PTR(int64_t, v);
+    if (left != 0) return;
     switch (t->kind) {
     case K_LIST: {
         List *l = PTR(List, v);

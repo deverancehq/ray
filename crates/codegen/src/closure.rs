@@ -11,6 +11,14 @@ impl Lowering<'_, '_> {
         };
         let types: Vec<Type> = captures.iter().map(|c| c.ty.clone()).collect();
         let thunk = self.thunk(function, explicit, &types);
+        // Without captures the value never changes: an immortal constant, which
+        // costs nothing and lets LLVM see which code an indirect call reaches.
+        if captures.is_empty() {
+            let global = self.emitter.module.global("function");
+            let body = format!("{{ i64, ptr, ptr }} {{ i64 -1, ptr {thunk}, ptr null }}, align 8");
+            self.emitter.module.define_global(&global, &body);
+            return format!("ptrtoint (ptr {global} to i64)");
+        }
         let descriptor = self.emitter.captures(&types);
         let values = self.arguments(captures);
         let record = self.call("rose_record", &[("i64", &(captures.len() + 2).to_string())]);

@@ -1,6 +1,7 @@
 /* Text is immutable UTF-8; positions count characters. */
 #include <ctype.h>
 #include <errno.h>
+#include <malloc.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,17 +19,30 @@ Val rose_cstring(const char *s) { return rose_text(s, (int64_t)strlen(s)); }
 
 #define T(v) PTR(Text, v)
 
+/* Takes over `parts[0]`: when nobody else holds it, the rest is appended in
+ * place. Capacity grows geometrically, so a loop of appends is linear. */
 Val rose_text_concat(const Val *parts, int64_t count) {
     int64_t total = 0;
     for (int64_t i = 0; i < count; i++) total += T(parts[i])->len;
-    Text *out = rose_alloc(sizeof(Text) + (size_t)total + 1);
-    out->rc = 1;
-    out->len = total;
-    char *at = out->data;
-    for (int64_t i = 0; i < count; i++) {
-        memcpy(at, T(parts[i])->data, (size_t)T(parts[i])->len);
+    Text *first = T(parts[0]), *out;
+    size_t needed = sizeof(Text) + (size_t)total + 1;
+    int64_t at = first->len;
+    /* A second reference to the same text would make the count at least two. */
+    if (__atomic_load_n(&first->rc, __ATOMIC_ACQUIRE) == 1) {
+        size_t held = malloc_usable_size(first);
+        out = held >= needed ? first : rose_realloc(first, needed > held * 2 ? needed : held * 2);
+    } else {
+        out = rose_alloc(needed);
+        out->rc = 1;
+        memcpy(out->data, first->data, (size_t)first->len);
+        rose_release(parts[0], &rose_type_text);
+    }
+    for (int64_t i = 1; i < count; i++) {
+        memcpy(out->data + at, T(parts[i])->data, (size_t)T(parts[i])->len);
         at += T(parts[i])->len;
     }
+    out->data[total] = 0;
+    out->len = total;
     return VAL(out);
 }
 

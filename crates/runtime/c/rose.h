@@ -42,6 +42,7 @@ typedef struct { int64_t rc; Val value; } Box;
 #define DECIMAL_SCALE 1000000
 
 /* memory.c */
+extern bool rose_threaded;
 void *rose_alloc(size_t size);
 void *rose_realloc(void *p, size_t size);
 void rose_free(void *p);
@@ -74,6 +75,8 @@ typedef struct { char *data; size_t len, cap; } Buffer;
 void rose_buffer_add(Buffer *b, const char *s, size_t n);
 void rose_buffer_str(Buffer *b, const char *s);
 void rose_buffer_quoted(Buffer *b, const char *s, size_t n);
+#define ROSE_SCALAR 64
+size_t rose_format_scalar(char *out, Val v, int64_t kind);
 void rose_buffer_scalar(Buffer *b, Val v, int64_t kind);
 Val rose_buffer_text(Buffer *b);
 

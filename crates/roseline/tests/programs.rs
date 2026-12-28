@@ -17,6 +17,19 @@ fn programs_print_their_expected_output() {
         let leaked_or_crashed = matches!(output.status.code(), Some(99) | None);
         assert!(!leaked_or_crashed && !text(&output).contains("AddressSanitizer"), "{name}: {}", text(&output));
 
+        // Optimised builds take another path through the compiler.
+        let built = sandbox.roseline(".", &["build", &name, "-o", "release"]);
+        assert!(built.status.success(), "{name}: {}", text(&built));
+        let release = std::process::Command::new(sandbox.path.join("release"))
+            .args(["a", "b c"])
+            .current_dir(&sandbox.path)
+            .env("ROSE_LEAKCHECK", "1")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("run the release build");
+        assert_eq!(String::from_utf8_lossy(&release.stdout), expected, "{name} release: {}", text(&release));
+        assert!(!matches!(release.status.code(), Some(99) | None), "{name} release: {}", text(&release));
+
         if let Ok(expected) = std::fs::read_to_string(file.with_extension("test-out")) {
             let output = sandbox.roseline(".", &["test", &name]);
             assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{name} test: {}", text(&output));

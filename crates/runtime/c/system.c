@@ -2,6 +2,7 @@
  * Failing operations store an error record in `*error` and return 0. */
 #include <dirent.h>
 #include <errno.h>
+#include <malloc.h>
 #include <poll.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -93,7 +94,18 @@ Val rose_environment_get(Val name) {
 static int program_argc;
 static char **program_argv;
 
+/* Programs that build and drop large structures over and over would otherwise
+ * hand the memory back to the system and fault it in again every time. */
+static void keep_freed_memory(void) {
+#ifdef __GLIBC__
+    mallopt(M_TOP_PAD, 32 << 20);
+    mallopt(M_TRIM_THRESHOLD, 64 << 20);
+    mallopt(M_MMAP_THRESHOLD, 32 << 20);
+#endif
+}
+
 void rose_init(int argc, char **argv) {
+    keep_freed_memory();
     program_argc = argc;
     program_argv = argv;
     atexit(rose_leak_report);

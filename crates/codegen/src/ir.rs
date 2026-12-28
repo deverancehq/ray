@@ -82,8 +82,11 @@ impl Module {
     }
 }
 
-/// Inlined by the optimiser; releasing is done by the runtime.
+/// Inlined by the optimiser; releasing is done by the runtime. Counters are
+/// only atomic once a thread has been started.
 const RETAIN: &str = r#"
+@rose_threaded = external global i8
+
 define private void @retain(i64 %v) alwaysinline {
   %null = icmp eq i64 %v, 0
   br i1 %null, label %done, label %check
@@ -91,9 +94,17 @@ check:
   %p = inttoptr i64 %v to ptr
   %rc = load atomic i64, ptr %p monotonic, align 8
   %immortal = icmp slt i64 %rc, 0
-  br i1 %immortal, label %done, label %add
-add:
+  br i1 %immortal, label %done, label %count
+count:
+  %flag = load i8, ptr @rose_threaded
+  %threaded = icmp ne i8 %flag, 0
+  br i1 %threaded, label %atomic, label %plain
+atomic:
   %old = atomicrmw add ptr %p, i64 1 monotonic
+  br label %done
+plain:
+  %next = add i64 %rc, 1
+  store i64 %next, ptr %p
   br label %done
 done:
   ret void

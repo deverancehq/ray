@@ -39,6 +39,7 @@ static void *start(void *argument) {
 
 /* Returns the index of the first task that failed, or -1. */
 int64_t rose_parallel(int64_t count, int64_t (**runs)(Val *), Val **envs) {
+    rose_threaded = true;
     Group group = { current, 0, -1 };
     pthread_t *threads = rose_alloc((size_t)count * sizeof *threads);
     Task *tasks = rose_alloc((size_t)count * sizeof *tasks);

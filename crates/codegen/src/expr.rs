@@ -39,7 +39,8 @@ impl Lowering<'_, '_> {
                 let values = self.arguments(parts);
                 let array = self.array("i64", &values);
                 let out = self.call("rose_text_concat", &[("ptr", &array), ("i64", &values.len().to_string())]);
-                self.release_values(&values, parts);
+                // The first part is consumed: it may become the result.
+                self.release_values(&values[1..], &parts[1..]);
                 out
             }
             ExprKind::Call { function, args } => {

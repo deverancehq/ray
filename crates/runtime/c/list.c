@@ -59,47 +59,108 @@ Val rose_range(int64_t start, int64_t end) {
     return out;
 }
 
-/* Numbers or texts, whichever the descriptor says. */
-static int compare(Val a, Val b, int64_t kind) {
-    if (kind == K_TEXT) return (int)rose_text_compare(a, b);
-    if (kind == K_FLOAT) {
-        double x, y;
-        __builtin_memcpy(&x, &a, 8);
-        __builtin_memcpy(&y, &b, 8);
-        return (x > y) - (x < y);
-    }
-    return (a > b) - (a < b);
+/* Maps a number to an unsigned integer with the same order. */
+static uint64_t ordinal(Val v, int64_t kind) {
+    if (kind == K_FLOAT && v < 0) return ~(uint64_t)v; /* negative doubles sort backwards */
+    return (uint64_t)v ^ (1ull << 63);
 }
 
-/* Stable merge sort of positions by their key. */
-static void order(int64_t *at, int64_t *scratch, int64_t n, const Val *keys, int64_t kind) {
+static Val number(uint64_t key, int64_t kind) {
+    if (kind == K_FLOAT && !(key >> 63)) return (Val)~key;
+    return (Val)(key ^ (1ull << 63));
+}
+
+/* Stable radix sort of `keys`, skipping the bytes they all share. `at`, when
+ * given, moves along with them. `n` is at least one. */
+static void radix(uint64_t *keys, int64_t *at, int64_t n) {
+    uint64_t *from = keys, *to = rose_alloc((size_t)n * sizeof *to), *spare = to;
+    int64_t *at_from = at, *at_to = at ? rose_alloc((size_t)n * sizeof *at_to) : 0, *at_spare = at_to;
+    for (int shift = 0; shift < 64; shift += 8) {
+        int64_t count[256] = {0};
+        for (int64_t i = 0; i < n; i++) count[(from[i] >> shift) & 255]++;
+        if (count[(from[0] >> shift) & 255] == n) continue;
+        for (int64_t i = 0, sum = 0; i < 256; i++) {
+            int64_t here = count[i];
+            count[i] = sum;
+            sum += here;
+        }
+        for (int64_t i = 0; i < n; i++) {
+            int64_t slot = count[(from[i] >> shift) & 255]++;
+            to[slot] = from[i];
+            if (at) at_to[slot] = at_from[i];
+        }
+        uint64_t *swap = from;
+        from = to;
+        to = swap;
+        int64_t *at_swap = at_from;
+        at_from = at_to;
+        at_to = at_swap;
+    }
+    if (from != keys) {
+        __builtin_memcpy(keys, from, (size_t)n * sizeof *keys);
+        if (at) __builtin_memcpy(at, at_from, (size_t)n * sizeof *at);
+    }
+    rose_free(spare);
+    rose_free(at_spare);
+}
+
+/* Stable merge sort of positions by their text. */
+static void merge(int64_t *at, int64_t *scratch, int64_t n, const Val *keys) {
     if (n < 2) return;
     int64_t half = n / 2;
-    order(at, scratch, half, keys, kind);
-    order(at + half, scratch, n - half, keys, kind);
+    merge(at, scratch, half, keys);
+    merge(at + half, scratch, n - half, keys);
     int64_t i = 0, j = half, k = 0;
-    while (i < half && j < n) scratch[k++] = compare(keys[at[j]], keys[at[i]], kind) < 0 ? at[j++] : at[i++];
+    while (i < half && j < n) scratch[k++] = rose_text_compare(keys[at[j]], keys[at[i]]) < 0 ? at[j++] : at[i++];
     while (i < half) scratch[k++] = at[i++];
     while (j < n) scratch[k++] = at[j++];
     __builtin_memcpy(at, scratch, (size_t)n * sizeof *at);
 }
 
-static Val sorted(Val items, Val keys, const RoseType *list, int64_t kind) {
+/* A new list with the items in the order of their positions in `at`. */
+static Val arranged(Val items, const int64_t *at, const RoseType *list) {
     int64_t n = L(items)->len;
-    int64_t *at = rose_alloc((size_t)n * sizeof *at + 1), *scratch = rose_alloc((size_t)n * sizeof *at + 1);
-    for (int64_t i = 0; i < n; i++) at[i] = i;
-    order(at, scratch, n, L(keys)->items, kind);
     Val out = rose_list_new(n);
     for (int64_t i = 0; i < n; i++) {
-        if (rose_heap(list->a)) rose_retain(L(items)->items[at[i]]);
-        rose_list_push(out, L(items)->items[at[i]]);
+        Val item = L(items)->items[at[i]];
+        if (rose_heap(list->a)) rose_retain(item);
+        rose_list_push(out, item);
     }
-    rose_free(at);
-    rose_free(scratch);
     return out;
 }
 
-Val rose_list_sort(Val items, const RoseType *t) { return sorted(items, items, t, t->a->kind); }
+static Val sorted(Val items, Val keys, const RoseType *list, int64_t kind) {
+    int64_t n = L(items)->len;
+    if (!n) return rose_list_new(0);
+    int64_t *at = rose_alloc((size_t)n * sizeof *at);
+    for (int64_t i = 0; i < n; i++) at[i] = i;
+    if (kind == K_TEXT) {
+        int64_t *scratch = rose_alloc((size_t)n * sizeof *scratch);
+        merge(at, scratch, n, L(keys)->items);
+        rose_free(scratch);
+    } else {
+        uint64_t *numbers = rose_alloc((size_t)n * sizeof *numbers);
+        for (int64_t i = 0; i < n; i++) numbers[i] = ordinal(L(keys)->items[i], kind);
+        radix(numbers, at, n);
+        rose_free(numbers);
+    }
+    Val out = arranged(items, at, list);
+    rose_free(at);
+    return out;
+}
+
+/* Numbers sorted by themselves need no positions: the keys are the result. */
+Val rose_list_sort(Val items, const RoseType *t) {
+    int64_t kind = t->a->kind, n = L(items)->len;
+    if (kind == K_TEXT || !n) return sorted(items, items, t, kind);
+    Val out = rose_list_new(n);
+    uint64_t *numbers = (uint64_t *)L(out)->items;
+    for (int64_t i = 0; i < n; i++) numbers[i] = ordinal(L(items)->items[i], kind);
+    radix(numbers, 0, n);
+    for (int64_t i = 0; i < n; i++) L(out)->items[i] = number(numbers[i], kind);
+    L(out)->len = n;
+    return out;
+}
 
 Val rose_list_sort_by(Val items, Val keys, const RoseType *t, const RoseType *keys_type) {
     return sorted(items, keys, t, keys_type->a->kind);

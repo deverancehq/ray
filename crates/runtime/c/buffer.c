@@ -31,15 +31,22 @@ void rose_buffer_quoted(Buffer *b, const char *s, size_t n) {
     rose_buffer_str(b, "\"");
 }
 
-void rose_buffer_scalar(Buffer *b, Val v, int64_t kind) {
-    char out[64];
+/* Writes a number or boolean and returns its length. */
+size_t rose_format_scalar(char *out, Val v, int64_t kind) {
     if (kind == K_INTEGER) {
-        snprintf(out, sizeof out, "%lld", (long long)v);
+        char digits[24];
+        uint64_t magnitude = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
+        size_t n = 0, length = 0;
+        do digits[n++] = (char)('0' + magnitude % 10);
+        while (magnitude /= 10);
+        if (v < 0) out[length++] = '-';
+        while (n) out[length++] = digits[--n];
+        out[length] = 0;
     } else if (kind == K_BOOLEAN) {
-        snprintf(out, sizeof out, "%s", v ? "true" : "false");
+        snprintf(out, ROSE_SCALAR, "%s", v ? "true" : "false");
     } else if (kind == K_DECIMAL) {
         uint64_t magnitude = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
-        int n = snprintf(out, sizeof out, "%s%llu.%06llu", v < 0 ? "-" : "",
+        int n = snprintf(out, ROSE_SCALAR, "%s%llu.%06llu", v < 0 ? "-" : "",
                          (unsigned long long)(magnitude / DECIMAL_SCALE), (unsigned long long)(magnitude % DECIMAL_SCALE));
         while (out[n - 1] == '0') out[--n] = 0;
         if (out[n - 1] == '.') out[--n] = 0;
@@ -48,13 +55,18 @@ void rose_buffer_scalar(Buffer *b, Val v, int64_t kind) {
         memcpy(&d, &v, sizeof d);
         /* Shortest form that reads back as the same number. */
         for (int precision = 15; precision <= 17; precision++) {
-            snprintf(out, sizeof out, "%.*g", precision, d);
+            snprintf(out, ROSE_SCALAR, "%.*g", precision, d);
             if (strtod(out, 0) == d) break;
         }
     } else {
         out[0] = 0;
     }
-    rose_buffer_str(b, out);
+    return strlen(out);
+}
+
+void rose_buffer_scalar(Buffer *b, Val v, int64_t kind) {
+    char out[ROSE_SCALAR];
+    rose_buffer_add(b, out, rose_format_scalar(out, v, kind));
 }
 
 Val rose_buffer_text(Buffer *b) {
