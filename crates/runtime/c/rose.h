@@ -1,0 +1,85 @@
+/* Roseline runtime: shared declarations.
+ * Every value is one 64-bit slot. Heap objects start with a reference count;
+ * a negative count marks an immortal object (static literals). */
+#ifndef ROSE_H
+#define ROSE_H
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+
+typedef int64_t Val;
+
+enum { K_UNIT, K_INTEGER, K_DECIMAL, K_FLOAT, K_BOOLEAN, K_TEXT, K_LIST, K_MAP, K_OPTIONAL, K_RECORD, K_UNION };
+
+typedef struct RoseType RoseType;
+typedef struct { const char *name; const RoseType *type; } RoseField;
+typedef struct { const char *name; int64_t count; const RoseField *fields; } RoseVariant;
+/* a: item, key or inner type; b: map value. Records have one variant. */
+struct RoseType {
+    int64_t kind;
+    const char *name;
+    const RoseType *a;
+    const RoseType *b;
+    int64_t count;
+    const RoseVariant *variants;
+};
+
+typedef struct { int64_t rc; int64_t len; char data[]; } Text;
+typedef struct { int64_t rc; int64_t len; int64_t cap; Val *items; } List;
+typedef struct {
+    int64_t rc; int64_t len; int64_t cap;
+    Val *keys; Val *values;
+    int64_t buckets; int32_t *index; /* open addressing, entry + 1 */
+    int64_t textual;
+} Map;
+typedef struct { int64_t rc; Val fields[]; } Record;
+typedef struct { int64_t rc; int64_t tag; Val fields[]; } Union;
+typedef struct { int64_t rc; Val value; } Box;
+
+#define PTR(type, v) ((type *)(intptr_t)(v))
+#define VAL(p) ((Val)(intptr_t)(p))
+#define DECIMAL_SCALE 1000000
+
+/* memory.c */
+void *rose_alloc(size_t size);
+void *rose_realloc(void *p, size_t size);
+void rose_free(void *p);
+void rose_retain(Val v);
+void rose_release(Val v, const RoseType *t);
+void rose_unique(Val *slot, const RoseType *t);
+Val rose_box(Val v);
+Val rose_record(int64_t fields);
+void rose_leak_report(void);
+bool rose_heap(const RoseType *t);
+
+/* text.c */
+Val rose_text(const char *data, int64_t len);
+Val rose_cstring(const char *s);
+
+/* list.c, map.c */
+Val rose_list_new(int64_t capacity);
+void rose_list_push(Val list, Val item);
+Val rose_map_new(int64_t textual);
+int64_t rose_map_find(Val map, Val key);
+void rose_map_set(Val map, Val key, Val value, const RoseType *t);
+
+/* value.c */
+int64_t rose_equals(Val a, Val b, const RoseType *t);
+Val rose_show(Val v, const RoseType *t);
+
+/* buffer.c */
+typedef struct { char *data; size_t len, cap; } Buffer;
+void rose_buffer_add(Buffer *b, const char *s, size_t n);
+void rose_buffer_str(Buffer *b, const char *s);
+void rose_buffer_quoted(Buffer *b, const char *s, size_t n);
+void rose_buffer_scalar(Buffer *b, Val v, int64_t kind);
+Val rose_buffer_text(Buffer *b);
+
+/* report.c */
+_Noreturn void rose_panic(const char *message, const char *at);
+
+/* task.c */
+bool rose_cancelled(void);
+
+extern const RoseType rose_type_text;
+#endif

@@ -1,0 +1,132 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "rose.h"
+
+static int64_t live;
+const RoseType rose_type_text = { K_TEXT, "Text", 0, 0, 0, 0 };
+
+void *rose_alloc(size_t size) {
+    void *p = calloc(1, size ? size : 1);
+    if (!p) rose_panic("sin memoria", "");
+    __atomic_add_fetch(&live, 1, __ATOMIC_RELAXED);
+    return p;
+}
+
+void *rose_realloc(void *p, size_t size) {
+    if (!p) return rose_alloc(size);
+    void *q = realloc(p, size ? size : 1);
+    if (!q) rose_panic("sin memoria", "");
+    return q;
+}
+
+void rose_free(void *p) {
+    if (!p) return;
+    __atomic_sub_fetch(&live, 1, __ATOMIC_RELAXED);
+    free(p);
+}
+
+void rose_leak_report(void) {
+    if (getenv("ROSE_LEAKCHECK") && live != 0) {
+        fprintf(stderr, "leak: %lld objetos sin liberar\n", (long long)live);
+        _Exit(99);
+    }
+}
+
+bool rose_heap(const RoseType *t) { return t->kind >= K_TEXT; }
+
+/* shortcut: always atomic; make it plain when no `parallel` exists if it shows in profiles. */
+void rose_retain(Val v) {
+    if (v && *PTR(int64_t, v) >= 0) __atomic_add_fetch(PTR(int64_t, v), 1, __ATOMIC_RELAXED);
+}
+
+static void release_fields(Val *fields, const RoseVariant *variant) {
+    for (int64_t i = 0; i < variant->count; i++) rose_release(fields[i], variant->fields[i].type);
+}
+
+void rose_release(Val v, const RoseType *t) {
+    if (!v || !rose_heap(t) || *PTR(int64_t, v) < 0) return;
+    if (__atomic_sub_fetch(PTR(int64_t, v), 1, __ATOMIC_ACQ_REL) != 0) return;
+    switch (t->kind) {
+    case K_LIST: {
+        List *l = PTR(List, v);
+        if (rose_heap(t->a)) for (int64_t i = 0; i < l->len; i++) rose_release(l->items[i], t->a);
+        rose_free(l->items);
+        break;
+    }
+    case K_MAP: {
+        Map *m = PTR(Map, v);
+        for (int64_t i = 0; i < m->len; i++) {
+            rose_release(m->keys[i], t->a);
+            rose_release(m->values[i], t->b);
+        }
+        rose_free(m->keys);
+        rose_free(m->values);
+        rose_free(m->index);
+        break;
+    }
+    case K_OPTIONAL: rose_release(PTR(Box, v)->value, t->a); break;
+    case K_RECORD: release_fields(PTR(Record, v)->fields, &t->variants[0]); break;
+    case K_UNION: release_fields(PTR(Union, v)->fields, &t->variants[PTR(Union, v)->tag]); break;
+    }
+    rose_free(PTR(void, v));
+}
+
+static void retain_if(Val v, const RoseType *t) {
+    if (rose_heap(t)) rose_retain(v);
+}
+
+static Val clone(Val v, const RoseType *t) {
+    switch (t->kind) {
+    case K_LIST: {
+        List *l = PTR(List, v);
+        Val out = rose_list_new(l->len);
+        for (int64_t i = 0; i < l->len; i++) {
+            retain_if(l->items[i], t->a);
+            rose_list_push(out, l->items[i]);
+        }
+        return out;
+    }
+    case K_MAP: {
+        Map *m = PTR(Map, v);
+        Val out = rose_map_new(m->textual);
+        for (int64_t i = 0; i < m->len; i++) {
+            retain_if(m->keys[i], t->a);
+            retain_if(m->values[i], t->b);
+            rose_map_set(out, m->keys[i], m->values[i], t);
+        }
+        return out;
+    }
+    case K_RECORD: {
+        const RoseVariant *variant = &t->variants[0];
+        Val out = rose_record(variant->count);
+        for (int64_t i = 0; i < variant->count; i++) {
+            PTR(Record, out)->fields[i] = PTR(Record, v)->fields[i];
+            retain_if(PTR(Record, v)->fields[i], variant->fields[i].type);
+        }
+        return out;
+    }
+    default: rose_panic("no se puede copiar este valor", "");
+    }
+}
+
+/* Copy on write: leaves `*slot` with a value nobody else can see. */
+void rose_unique(Val *slot, const RoseType *t) {
+    Val v = *slot;
+    if (__atomic_load_n(PTR(int64_t, v), __ATOMIC_ACQUIRE) == 1) return;
+    *slot = clone(v, t);
+    rose_release(v, t);
+}
+
+Val rose_box(Val v) {
+    Box *b = rose_alloc(sizeof(Box));
+    b->rc = 1;
+    b->value = v;
+    return VAL(b);
+}
+
+Val rose_record(int64_t fields) {
+    Record *r = rose_alloc(sizeof(Record) + (size_t)fields * sizeof(Val));
+    r->rc = 1;
+    return VAL(r);
+}

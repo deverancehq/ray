@@ -1,0 +1,196 @@
+/* Files, environment, processes, clock and randomness.
+ * Failing operations store an error record in `*error` and return 0. */
+#include <dirent.h>
+#include <errno.h>
+#include <poll.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/random.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#include "rose.h"
+
+extern char **environ;
+
+#define CANCELLED "cancelado: otra tarea falló"
+#define BYTES(v) PTR(Text, v)->data
+
+static Val file_error(Val path, const char *message, Val *error) {
+    Val out = rose_record(2);
+    rose_retain(path);
+    PTR(Record, out)->fields[0] = path;
+    PTR(Record, out)->fields[1] = rose_cstring(message);
+    *error = out;
+    return 0;
+}
+
+/* A path with an embedded NUL would silently name another file. */
+static const char *path_of(Val path) {
+    return strlen(BYTES(path)) == (size_t)PTR(Text, path)->len ? BYTES(path) : "";
+}
+
+Val rose_files_read(Val path, Val *error) {
+    if (rose_cancelled()) return file_error(path, CANCELLED, error);
+    FILE *f = fopen(path_of(path), "rb");
+    if (!f) return file_error(path, strerror(errno), error);
+    Buffer b = {0};
+    char chunk[65536];
+    size_t n;
+    while ((n = fread(chunk, 1, sizeof chunk, f)) > 0) rose_buffer_add(&b, chunk, n);
+    int failed = ferror(f);
+    int code = errno;
+    fclose(f);
+    if (failed) {
+        rose_free(b.data);
+        return file_error(path, strerror(code), error);
+    }
+    return rose_buffer_text(&b);
+}
+
+Val rose_files_write(Val path, Val content, Val *error) {
+    if (rose_cancelled()) return file_error(path, CANCELLED, error);
+    FILE *f = fopen(path_of(path), "wb");
+    if (!f) return file_error(path, strerror(errno), error);
+    size_t len = (size_t)PTR(Text, content)->len;
+    size_t written = fwrite(BYTES(content), 1, len, f);
+    if (fclose(f) || written != len) return file_error(path, strerror(errno), error);
+    return 0;
+}
+
+int64_t rose_files_exists(Val path) {
+    struct stat s;
+    return stat(path_of(path), &s) == 0;
+}
+
+Val rose_files_remove(Val path, Val *error) {
+    if (remove(path_of(path))) return file_error(path, strerror(errno), error);
+    return 0;
+}
+
+static int compare_names(const void *a, const void *b) { return strcmp(BYTES(*(const Val *)a), BYTES(*(const Val *)b)); }
+
+Val rose_files_list(Val path, Val *error) {
+    DIR *d = opendir(path_of(path));
+    if (!d) return file_error(path, strerror(errno), error);
+    Val out = rose_list_new(0);
+    for (struct dirent *entry; (entry = readdir(d));)
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) rose_list_push(out, rose_cstring(entry->d_name));
+    closedir(d);
+    List *l = PTR(List, out);
+    if (l->len) qsort(l->items, (size_t)l->len, sizeof(Val), compare_names);
+    return out;
+}
+
+Val rose_environment_get(Val name) {
+    const char *value = getenv(BYTES(name));
+    return value ? rose_box(rose_cstring(value)) : 0;
+}
+
+static int program_argc;
+static char **program_argv;
+
+void rose_init(int argc, char **argv) {
+    program_argc = argc;
+    program_argv = argv;
+    atexit(rose_leak_report);
+}
+
+Val rose_process_arguments(void) {
+    Val out = rose_list_new(0);
+    for (int i = 1; i < program_argc; i++) rose_list_push(out, rose_cstring(program_argv[i]));
+    return out;
+}
+
+void rose_process_exit(int64_t status) {
+    fflush(stdout);
+    _Exit((int)status);
+}
+
+static Val process_error(const char *message, Val *error) {
+    Val out = rose_record(1);
+    PTR(Record, out)->fields[0] = rose_cstring(message);
+    *error = out;
+    return 0;
+}
+
+/* Runs a program directly, without a shell, capturing both outputs. */
+Val rose_process_run(Val program, Val arguments, Val *error) {
+    if (rose_cancelled()) return process_error(CANCELLED, error);
+    List *list = PTR(List, arguments);
+    char **argv = rose_alloc((size_t)(list->len + 2) * sizeof *argv);
+    argv[0] = BYTES(program);
+    for (int64_t i = 0; i < list->len; i++) argv[i + 1] = BYTES(list->items[i]);
+    int out[2], err[2];
+    if (pipe(out)) { rose_free(argv); return process_error(strerror(errno), error); }
+    if (pipe(err)) { close(out[0]); close(out[1]); rose_free(argv); return process_error(strerror(errno), error); }
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, out[1], 1);
+    posix_spawn_file_actions_adddup2(&actions, err[1], 2);
+    posix_spawn_file_actions_addclose(&actions, out[0]);
+    posix_spawn_file_actions_addclose(&actions, err[0]);
+    posix_spawn_file_actions_addclose(&actions, out[1]);
+    posix_spawn_file_actions_addclose(&actions, err[1]);
+    pid_t pid;
+    fflush(stdout);
+    int code = posix_spawnp(&pid, argv[0], &actions, 0, argv, environ);
+    posix_spawn_file_actions_destroy(&actions);
+    close(out[1]);
+    close(err[1]);
+    rose_free(argv);
+    if (code) { close(out[0]); close(err[0]); return process_error(strerror(code), error); }
+
+    Buffer captured[2] = {{0}};
+    struct pollfd fds[2] = { { out[0], POLLIN, 0 }, { err[0], POLLIN, 0 } };
+    for (int open_streams = 2; open_streams > 0;) {
+        if (poll(fds, 2, -1) < 0 && errno != EINTR) break;
+        for (int i = 0; i < 2; i++) {
+            if (fds[i].fd < 0 || !(fds[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+            char chunk[65536];
+            ssize_t n = read(fds[i].fd, chunk, sizeof chunk);
+            if (n > 0) rose_buffer_add(&captured[i], chunk, (size_t)n);
+            else { fds[i].fd = -1; open_streams--; }
+        }
+    }
+    close(out[0]);
+    close(err[0]);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    Val result = rose_record(3);
+    PTR(Record, result)->fields[0] = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    PTR(Record, result)->fields[1] = rose_buffer_text(&captured[0]);
+    PTR(Record, result)->fields[2] = rose_buffer_text(&captured[1]);
+    return result;
+}
+
+int64_t rose_clock_now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+/* Sleeps in slices so that a cancelled task wakes up. */
+void rose_clock_sleep(int64_t milliseconds) {
+    while (milliseconds > 0 && !rose_cancelled()) {
+        int64_t slice = milliseconds < 20 ? milliseconds : 20;
+        struct timespec t = { 0, (long)slice * 1000000 };
+        nanosleep(&t, 0);
+        milliseconds -= slice;
+    }
+}
+
+/* Uniform in [minimum, maximum]. */
+int64_t rose_random_integer(int64_t minimum, int64_t maximum) {
+    if (maximum < minimum) rose_panic("`random.integer`: el mínimo supera al máximo", "");
+    uint64_t span = (uint64_t)maximum - (uint64_t)minimum + 1;
+    uint64_t limit = span ? UINT64_MAX - UINT64_MAX % span : 0;
+    uint64_t r;
+    do {
+        if (getrandom(&r, sizeof r, 0) != sizeof r) rose_panic("no hay aleatoriedad", "");
+    } while (span && r >= limit);
+    return (int64_t)((uint64_t)minimum + (span ? r % span : r));
+}
