@@ -8,6 +8,7 @@ mod ty;
 use crate::{ast, lex, Comment, Token, TokenKind};
 use rose_source::{Diagnostic, Diagnostics, Span};
 
+#[derive(Clone)]
 pub struct Parsed {
     pub module: ast::Module,
     pub comments: Vec<Comment>,

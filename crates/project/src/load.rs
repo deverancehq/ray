@@ -4,6 +4,9 @@ use rose_check::{Input, ModuleInput, PackageInput, EXAMPLE};
 use rose_library::LIBRARIES;
 use rose_source::{Diagnostics, SourceMap};
 use rose_syntax::ast::{Function, ItemKind, Module};
+use rose_syntax::Parsed;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub struct Loaded {
@@ -88,6 +91,22 @@ pub fn load_file_with(file: &Path, overlay: &Overlay) -> Result<Loaded> {
     Ok(loaded)
 }
 
+/// Parses once what does not change between loads: a language server loads the
+/// same files after every keystroke.
+fn parse(id: u32, source: &str) -> Parsed {
+    thread_local! {
+        static SEEN: RefCell<HashMap<u32, (String, Parsed)>> = RefCell::default();
+    }
+    SEEN.with_borrow_mut(|seen| match seen.get(&id) {
+        Some((text, parsed)) if text == source => parsed.clone(),
+        _ => {
+            let parsed = rose_syntax::parse(id, source);
+            seen.insert(id, (source.to_string(), parsed.clone()));
+            parsed
+        }
+    })
+}
+
 /// The libraries written in Rose.
 fn standard_library(loaded: &mut Loaded) {
     let package = loaded.input.packages.len();
@@ -96,7 +115,7 @@ fn standard_library(loaded: &mut Loaded) {
     loaded.input.prelude = Some(loaded.input.modules.len());
     for (name, source) in LIBRARIES {
         let id = loaded.map.add(format!("rose/{name}.rose").into(), source.to_string());
-        let parsed = rose_syntax::parse(id, source);
+        let parsed = parse(id, source);
         loaded.diagnostics.extend(parsed.diagnostics);
         let module = ModuleInput { package, path: vec![name.to_string()], file: id, ast: parsed.module };
         loaded.input.modules.push(module);
@@ -114,7 +133,7 @@ fn add_module(loaded: &mut Loaded, package: usize, path: Vec<String>, file: Path
         .and_then(|cwd| file.strip_prefix(cwd).ok().map(Path::to_path_buf))
         .unwrap_or_else(|| file.clone());
     let id = loaded.map.add(shown.clone(), text);
-    let parsed = rose_syntax::parse(id, &loaded.map.file(id).text);
+    let parsed = parse(id, &loaded.map.file(id).text);
     loaded.diagnostics.extend(parsed.diagnostics);
     let mut ast = parsed.module;
     examples(loaded, &shown, &mut ast);
@@ -140,7 +159,7 @@ fn examples(loaded: &mut Loaded, file: &Path, module: &mut Module) {
     }
     for (name, source) in synthetic {
         let id = loaded.map.add(format!("{} (example of {name})", file.display()).into(), source);
-        let parsed = rose_syntax::parse(id, &loaded.map.file(id).text);
+        let parsed = parse(id, &loaded.map.file(id).text);
         loaded.diagnostics.extend(parsed.diagnostics);
         for mut item in parsed.module.items {
             if let ItemKind::Test(Function { name: test, .. }) = &mut item.kind {
