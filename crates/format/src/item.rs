@@ -74,7 +74,13 @@ impl Printer<'_> {
             }
             TypeDef::Record(fields) => {
                 self.push(" ");
-                self.list(("{", "}"), fields, multiline, |f| f.span.to(f.ty.span), Self::field);
+                self.list(
+                    ("{", "}"),
+                    fields,
+                    multiline,
+                    |f| f.span.to(f.default.as_ref().map_or(f.ty.span, |d| d.span)),
+                    Self::field,
+                );
             }
             TypeDef::Union(variants) => {
                 self.push(" =");
@@ -147,6 +153,10 @@ impl Printer<'_> {
     fn field(&mut self, field: &Field) {
         self.push(&format!("{}: ", field.name));
         self.type_expr(&field.ty);
+        if let Some(default) = &field.default {
+            self.push(" = ");
+            self.expr(default);
+        }
     }
 
     pub fn type_expr(&mut self, t: &TypeExpr) {

@@ -82,6 +82,8 @@ pub struct Field {
     pub name: String,
     pub ty: TypeExpr,
     pub span: Span,
+    /// `name: T = value`, for a construction that leaves it out.
+    pub default: Option<super::Expr>,
 }
 
 #[derive(Clone, Debug)]

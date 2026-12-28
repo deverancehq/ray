@@ -95,6 +95,9 @@ impl FnContext<'_, '_> {
         if let Some(stmt) = self.mutation(e) {
             return Some(stmt);
         }
+        if self.collecting.is_some() {
+            return Some(self.element(e));
+        }
         let is_call = match &e.kind {
             ast::ExprKind::Call { .. } => true,
             ast::ExprKind::Try { value, .. } => matches!(value.kind, ast::ExprKind::Call { .. }),

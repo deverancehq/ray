@@ -29,6 +29,10 @@ impl Printer<'_> {
                 if !type_args.is_empty() {
                     self.list(("<", ">"), type_args, false, |a| a.span, Self::type_expr);
                 }
+                let (args, children) = match args.split_last() {
+                    Some((last, rest)) if matches!(last.value.kind, ExprKind::Children(_)) => (rest, Some(last)),
+                    _ => (&args[..], None),
+                };
                 let multiline = args.first().is_some_and(|a| self.broken(callee.span.end, a.value.span.start));
                 self.list(
                     ("(", ")"),
@@ -45,6 +49,10 @@ impl Printer<'_> {
                         p.expr(&a.value);
                     },
                 );
+                if let Some(children) = children {
+                    self.push(" ");
+                    self.expr(&children.value);
+                }
             }
             ExprKind::Index { base, index } => {
                 self.expr(base);
@@ -118,11 +126,59 @@ impl Printer<'_> {
                     self.expr(value);
                 }
             }
-            ExprKind::Exit(stmt) => self.stmt(stmt),
+            ExprKind::If(stmt) | ExprKind::Element(stmt) if !self.broken(e.span.start, e.span.end) => self.inline(stmt),
+            ExprKind::If(stmt) | ExprKind::Element(stmt) | ExprKind::Exit(stmt) => self.stmt(stmt),
+            ExprKind::Children(block) => self.block(block),
             ExprKind::Group(inner) => {
                 self.push("(");
                 self.expr(inner);
                 self.push(")");
+            }
+        }
+    }
+
+    /// `if c { a } else { b }` and `for x in y { a }` written on one line stay
+    /// on it.
+    fn inline(&mut self, stmt: &Stmt) {
+        match &stmt.kind {
+            StmtKind::If { cond, then, otherwise } => {
+                self.push("if ");
+                self.expr(cond);
+                self.inline_block(then);
+                if let Some(other) = otherwise {
+                    self.push(" else");
+                    match &other.kind {
+                        StmtKind::Block(block) => self.inline_block(block),
+                        _ => {
+                            self.push(" ");
+                            self.inline(other);
+                        }
+                    }
+                }
+            }
+            StmtKind::For { name, value, iterable, body, .. } => {
+                self.push(&format!("for {name}"));
+                if let Some((value, _)) = value {
+                    self.push(&format!(", {value}"));
+                }
+                self.push(" in ");
+                self.expr(iterable);
+                self.inline_block(body);
+            }
+            _ => self.stmt(stmt),
+        }
+    }
+
+    fn inline_block(&mut self, block: &Block) {
+        match block.stmts.as_slice() {
+            [Stmt { kind: StmtKind::Expr(value), .. }] => {
+                self.push(" { ");
+                self.expr(value);
+                self.push(" }");
+            }
+            _ => {
+                self.push(" ");
+                self.block(block);
             }
         }
     }

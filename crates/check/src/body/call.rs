@@ -21,7 +21,7 @@ fn in_conventional_pair(params: &[(String, Type)], index: usize) -> bool {
     })
 }
 
-impl FnContext<'_, '_> {
+impl<'a> FnContext<'_, 'a> {
     pub fn call(
         &mut self,
         callee: &ast::Expr,
@@ -207,7 +207,7 @@ impl FnContext<'_, '_> {
         let signature = self.env.signatures[function].clone();
         self.record_function(function, args);
         if let Some(native) = signature.native.clone().filter(|n| n.host.is_some()) {
-            self.defaults = Some((function, usize::from(receiver.is_some())));
+            self.defaults = self.parameter_defaults(function, usize::from(receiver.is_some()));
             return self.host_call(native, &signature, receiver, name, args, span);
         }
         let guards = self.guards(&signature);
@@ -219,7 +219,7 @@ impl FnContext<'_, '_> {
         let skipped = usize::from(receiver.is_some());
         let receiver = receiver.map(|r| if signature.mutable.first() == Some(&true) { self.lend(r) } else { r });
         self.lending = signature.mutable[skipped.min(signature.mutable.len())..].to_vec();
-        self.defaults = Some((function, skipped));
+        self.defaults = self.parameter_defaults(function, skipped);
         let mut values = self.arguments(name, &signature.params[skipped..], args, span, false);
         values.splice(0..0, receiver);
         self.guard(&guards, &signature, &mut values, span);
@@ -412,6 +412,7 @@ impl FnContext<'_, '_> {
                 self.env.record(at, symbol);
             }
             self.record_fields(id, args);
+            self.defaults = self.field_defaults(id, None);
             match self.env.program.types[id].kind.clone() {
                 TypeKind::Record(fields) if self.env.generic_types.contains_key(&id) => {
                     let params: Vec<_> = fields.into_iter().map(|f| (f.name, f.ty)).collect();
@@ -475,6 +476,7 @@ impl FnContext<'_, '_> {
             let symbol = self.env.member_symbol(ty, &format!("{name}.{field}"), SymbolKind::Field);
             self.env.record(at, symbol);
         }
+        self.defaults = self.field_defaults(ty, Some(variant));
         let (ty, fields) = if self.env.generic_types.contains_key(&ty) {
             self.generic_data(ty, &name, &params, args, span)
         } else {
@@ -538,7 +540,7 @@ impl FnContext<'_, '_> {
         let skipped = usize::from(receiver.is_some());
         let receiver = receiver.map(|r| if signature.mutable.first() == Some(&true) { self.lend(r) } else { r });
         self.lending = signature.mutable[skipped..].to_vec();
-        self.defaults = Some((function, skipped));
+        self.defaults = self.parameter_defaults(function, skipped);
         let mut args = self.inferred(name, &params, &generic.params, &mut bound, args, span, false);
         args.splice(0..0, receiver);
         let types: Vec<Type> = generic.params.iter().map(|p| bound.get(p).cloned().unwrap_or(Type::Unknown)).collect();
@@ -594,11 +596,8 @@ impl FnContext<'_, '_> {
     ) -> Vec<Expr> {
         // Taken at once: the arguments may hold calls of their own.
         let lending = std::mem::take(&mut self.lending);
-        let declared = self.defaults.take().and_then(|(f, skipped)| Some((*self.env.defaults.get(&f)?, skipped)));
-        let default = |i: usize| {
-            let ((module, f), skipped) = declared?;
-            Some((module, f.params.get(i + skipped)?.default.as_ref()?))
-        };
+        let defaults = std::mem::take(&mut self.defaults);
+        let default = |i: usize| defaults.get(i).copied().flatten();
         let mut slots: Vec<Option<&ast::Arg>> = params.iter().map(|_| None).collect();
         let mut named_seen = false;
         let positional = args.iter().filter(|a| a.name.is_none()).count();
@@ -628,6 +627,11 @@ impl FnContext<'_, '_> {
                 None => None,
             };
             let Some(index) = index else {
+                if matches!(arg.value.kind, ast::ExprKind::Children(_)) {
+                    let message = format!("`{callee}` takes no block: it has no `children`");
+                    self.error("type", arg.value.span, message);
+                    continue;
+                }
                 let what = if is_data { "field" } else { "parameter" };
                 let names = params.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(", ");
                 self.env.report(
@@ -713,6 +717,16 @@ impl FnContext<'_, '_> {
             }
         }
         values
+    }
+
+    fn parameter_defaults(&self, function: usize, skipped: usize) -> Vec<Option<(usize, &'a ast::Expr)>> {
+        let Some(&(module, f)) = self.env.defaults.get(&function) else { return Vec::new() };
+        f.params.iter().skip(skipped).map(|p| p.default.as_ref().map(|d| (module, d))).collect()
+    }
+
+    fn field_defaults(&self, ty: usize, variant: Option<usize>) -> Vec<Option<(usize, &'a ast::Expr)>> {
+        let Some(&(module, fields)) = self.env.field_defaults.get(&(ty, variant)) else { return Vec::new() };
+        fields.iter().map(|f| f.default.as_ref().map(|d| (module, d))).collect()
     }
 
     /// The permissions of a library function that this caller has only in

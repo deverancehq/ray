@@ -125,7 +125,7 @@ impl Parser<'_> {
                 ExprKind::Field { base: Box::new(expr), name, name_span }
             } else if self.is("(") && !self.newline_before() {
                 self.advance();
-                ExprKind::Call { callee: Box::new(expr), type_args: Vec::new(), args: self.list(")", Self::arg)? }
+                ExprKind::Call { callee: Box::new(expr), type_args: Vec::new(), args: self.call_args()? }
             } else if self.is("[") && !self.newline_before() {
                 self.advance();
                 let index = self.expr()?;
@@ -133,7 +133,7 @@ impl Parser<'_> {
                 ExprKind::Index { base: Box::new(expr), index: Box::new(index) }
             } else if let Some(type_args) = self.type_args() {
                 self.expect("(")?;
-                ExprKind::Call { callee: Box::new(expr), type_args, args: self.list(")", Self::arg)? }
+                ExprKind::Call { callee: Box::new(expr), type_args, args: self.call_args()? }
             } else if self.is("?") {
                 return Err(self.question_mark());
             } else {
@@ -159,6 +159,17 @@ impl Parser<'_> {
                 None
             }
         }
+    }
+
+    /// What follows the `(` of a call, with the block of its `children`.
+    fn call_args(&mut self) -> Result<Vec<Arg>> {
+        let mut args = self.bare(false, |p| p.list(")", Self::arg))?;
+        if !self.bare && !self.newline_before() && self.is("{") {
+            let block = self.block()?;
+            let value = Expr { span: block.span, kind: ExprKind::Children(Box::new(block)) };
+            args.push(Arg { name: Some("children".into()), name_span: None, value, mutable: false });
+        }
+        Ok(args)
     }
 
     fn arg(&mut self) -> Result<Arg> {
@@ -212,20 +223,26 @@ impl Parser<'_> {
             }
             TokenKind::Punct("(") => {
                 let open = self.advance().span;
-                let inner = self.expr()?;
+                let inner = self.bare(false, Self::expr)?;
                 self.expect(")").map_err(|d| d.secondary(open, "opened here"))?;
                 ExprKind::Group(Box::new(inner))
             }
             TokenKind::Punct("[") => {
                 self.advance();
+                let outer = std::mem::replace(&mut self.bare, false);
                 let items = self.list("]", |p| {
+                    if p.is("if") || p.is("for") {
+                        let stmt = p.stmt()?;
+                        return Ok(Expr { span: stmt.span, kind: ExprKind::Element(Box::new(stmt)) });
+                    }
                     let item = p.expr()?;
                     if p.is(":") {
                         return Err(p.error("a map is written with braces").help("write `{key: value}`"));
                     }
                     Ok(item)
-                })?;
-                ExprKind::List(items)
+                });
+                self.bare = outer;
+                ExprKind::List(items?)
             }
             // Blocks never reach here: arms and functions read their `{` first.
             TokenKind::Punct("{") => {
@@ -237,6 +254,10 @@ impl Parser<'_> {
                 })?)
             }
             TokenKind::Keyword("try") => return self.expr(),
+            TokenKind::Keyword("if") => {
+                let stmt = self.stmt()?;
+                ExprKind::If(Box::new(stmt))
+            }
             TokenKind::Keyword("match") => {
                 self.advance();
                 let (subject, arms) = self.match_parts()?;
@@ -331,6 +352,7 @@ impl Parser<'_> {
                         pos: 0,
                         statement: 0,
                         comments: &[],
+                        bare: false,
                         depth,
                         errors: Vec::new(),
                     };

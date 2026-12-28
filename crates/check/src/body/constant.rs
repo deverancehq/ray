@@ -36,7 +36,13 @@ impl FnContext<'_, '_> {
     /// The default of a parameter: a plain value, read in the module of its
     /// function.
     pub fn default_value(&mut self, module: usize, value: &ast::Expr, ty: &Type, used_at: Span) -> Expr {
+        if self.env.defaulting >= 32 {
+            self.error("type", value.span, "this default is defined with itself");
+            return unknown(used_at);
+        }
+        self.env.defaulting += 1;
         let mut checked = self.isolated(module, |ctx| ctx.expr(value, Some(ty)));
+        self.env.defaulting -= 1;
         if !plain(&checked) {
             self.env.report(
                 Diagnostic::error("type", value.span, "a default is a plain value")

@@ -115,6 +115,12 @@ impl FnContext<'_, '_> {
         self.hint = expected.cloned();
         match &e.kind {
             A::Exit(_) => unknown(span),
+            A::If(stmt) => self.if_expr(stmt, expected, span),
+            A::Children(_) => self.built_list(std::slice::from_ref(e), expected, span),
+            A::Element(_) => self.built_list(std::slice::from_ref(e), expected, span),
+            A::List(items) if items.iter().any(|i| matches!(i.kind, A::Element(_))) => {
+                self.built_list(items, expected, span)
+            }
             A::Integer(digits) => self.integer(digits, expected, span),
             A::Number(digits) => self.number(digits, expected, span),
             A::Boolean(v) => self.literal(ExprKind::Boolean(*v), Type::Boolean, expected, span),

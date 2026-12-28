@@ -42,6 +42,7 @@ pub fn parse(file: u32, source: &str) -> Parsed {
         statement: 0,
         comments: &comments,
         depth: 0,
+        bare: false,
         errors: Vec::new(),
     };
     let mut module = empty;
@@ -76,6 +77,8 @@ pub(crate) struct Parser<'a> {
     /// First token of the statement being read.
     statement: usize,
     comments: &'a [Comment],
+    /// Reading a condition: a `{` after a call opens the block, not children.
+    bare: bool,
     /// How deep the tree being built is.
     depth: usize,
     /// Errors of statements that were skipped to keep parsing their block.

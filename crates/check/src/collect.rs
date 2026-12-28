@@ -77,6 +77,19 @@ pub fn collect(env: &mut Env) {
         let params = env.generic_types.get(&id).cloned().unwrap_or_default();
         generics::bind(env, &decl.type_params, &params.iter().map(|p| Type::Named(*p)).collect::<Vec<_>>());
         define_type(env, module, id, public, decl);
+        match &decl.def {
+            ast::TypeDef::Record(fields) if fields.iter().any(|f| f.default.is_some()) => {
+                env.field_defaults.insert((id, None), (module, fields));
+            }
+            ast::TypeDef::Union(variants) => {
+                for (index, variant) in variants.iter().enumerate() {
+                    if variant.fields.iter().any(|f| f.default.is_some()) {
+                        env.field_defaults.insert((id, Some(index)), (module, &variant.fields));
+                    }
+                }
+            }
+            _ => {}
+        }
         env.type_params.clear();
     }
     env.types_defined = true;

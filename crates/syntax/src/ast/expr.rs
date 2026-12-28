@@ -130,6 +130,12 @@ pub enum ExprKind {
         value: Box<Expr>,
         or_fail: Option<OrFail>,
     },
+    /// An `if` used as a value.
+    If(Box<super::Stmt>),
+    /// An `if` or a `for` that gives the items of a list.
+    Element(Box<super::Stmt>),
+    /// The block after a call: its `children`.
+    Children(Box<super::Block>),
     /// The `return`, `fail`, `break` or `continue` after `value or`.
     Exit(Box<super::Stmt>),
     Group(Box<Expr>),

@@ -60,9 +60,11 @@ pub struct FnContext<'e, 'a> {
     signature_end: u32,
     /// Which of the arguments about to be checked are lent to be changed.
     pub lending: Vec<bool>,
-    /// The function being called and how many parameters come before the
-    /// arguments, for the ones left out.
-    pub defaults: Option<(usize, usize)>,
+    /// For each argument about to be checked, what stands in for it when it
+    /// is left out, and the module that reads it.
+    pub defaults: Vec<Option<(usize, &'a ast::Expr)>>,
+    /// Building a list from a block: each value written is one of its items.
+    pub collecting: Option<(LocalId, Option<Type>)>,
     /// Where `fails` would be written.
     fails_at: u32,
     /// The declared result, to point at it.
@@ -80,7 +82,8 @@ impl<'e, 'a> FnContext<'e, 'a> {
             hint: None,
             callee: None,
             lending: Vec::new(),
-            defaults: None,
+            defaults: Vec::new(),
+            collecting: None,
             env,
             module,
             ret: Type::Unit,
@@ -126,7 +129,8 @@ impl<'e, 'a> FnContext<'e, 'a> {
             hint: None,
             callee: None,
             lending: Vec::new(),
-            defaults: None,
+            defaults: Vec::new(),
+            collecting: None,
             env,
             module,
             ret,

@@ -152,6 +152,13 @@ print(item.name)
 cheaper = item.with(price: 1.00)       // a copy where those fields change
 ```
 
+A field may have a default, a plain value, which a construction may leave out:
+
+```rose
+type Style { padding: Integer = 0, color: Text = "black" }
+style = Style(color: "red")
+```
+
 Patterns take variant fields by position, with any name; `_` ignores one.
 
 ```rose
@@ -251,6 +258,34 @@ The last expression of each arm is its result. An arm may also `return`, `fail`,
 area = match shape {
   Circle(radius) => 3 * radius * radius
   Square(side) => side * side
+}
+```
+
+`if` with `else` is a value too:
+
+```rose
+color = if active { "blue" } else { "gray" }
+```
+
+## Lists and blocks
+
+Inside `[...]`, `if` and `for` add as many items as they give:
+
+```rose
+items = [header, if subtitle != "" { Label(subtitle) }, for name in names { Label(name) }]
+```
+
+A block after a call is its `children`: a field or a last parameter of type `List<T>`. Each value written in it, also inside `if`, `for` and `match`, is one of them, and a call that gives nothing is just run. There is no block in the condition of `if`, `while`, `for` or `match`: write the call in parentheses there.
+
+```rose
+return Column(gap: 8) {
+  Label("Cart")
+  for item in items {
+    Row(item: item)
+  }
+  if items.length == 0 {
+    Label("empty")
+  }
 }
 ```
 

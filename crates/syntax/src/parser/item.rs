@@ -204,7 +204,13 @@ impl Parser<'_> {
     fn field(&mut self) -> Result<Field> {
         let (name, span) = self.ident("the field name")?;
         let ty = self.annotation();
-        Ok(Field { doc: self.doc_before(span.start), name, ty, span })
+        let default = if self.eat("=") {
+            let value = self.expr();
+            self.soft(value)
+        } else {
+            None
+        };
+        Ok(Field { doc: self.doc_before(span.start), name, ty, span, default })
     }
 
     /// `: Type`. Half written, it is reported and the name is kept, so that an

@@ -85,6 +85,9 @@ pub struct Generic<'a> {
     pub ast: &'a ast::Function,
 }
 
+/// The fields of a record or a variant as written, and the module they are in.
+pub type Declared<'a> = (usize, &'a [rose_syntax::ast::Field]);
+
 pub struct Env<'a> {
     pub input: &'a Input,
     /// Type parameter names in scope.
@@ -98,6 +101,10 @@ pub struct Env<'a> {
     pub types_defined: bool,
     /// Interface templates are read: their instances can be made.
     pub interfaces_ready: bool,
+    /// Fields with default values, by type and variant.
+    pub field_defaults: HashMap<(usize, Option<usize>), Declared<'a>>,
+    /// How many defaults are being read inside one another.
+    pub defaulting: usize,
     /// Functions with default values, and the module that reads them.
     pub defaults: HashMap<usize, (usize, &'a rose_syntax::ast::Function)>,
     /// Every type parameter there is, standing for any type.
@@ -163,6 +170,8 @@ impl<'a> Env<'a> {
             pending_types: Vec::new(),
             types_defined: false,
             interfaces_ready: false,
+            field_defaults: HashMap::new(),
+            defaulting: 0,
             defaults: HashMap::new(),
             opaques: Vec::new(),
             dispatchers_ready: false,

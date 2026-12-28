@@ -34,6 +34,26 @@ pub fn check_all(env: &mut Env) {
             FnContext::bare(env, constant.module).constant(id, constant.name_span);
         }
     }
+    // Defaults of fields are checked even when every construction writes them.
+    let mut defaulted: Vec<_> = env.field_defaults.iter().map(|(&key, &value)| (key, value)).collect();
+    defaulted.sort_unstable_by_key(|d| d.0);
+    for ((ty, variant), (module, fields)) in defaulted {
+        let types: Vec<Type> = match &env.program.types[ty].kind {
+            rose_hir::TypeKind::Record(list) => list.iter().map(|f| f.ty.clone()).collect(),
+            rose_hir::TypeKind::Union(all) => {
+                variant.map(|v| all[v].fields.iter().map(|f| f.ty.clone()).collect()).unwrap_or_default()
+            }
+            _ => Vec::new(),
+        };
+        if input.unchanged.contains(&module) {
+            continue;
+        }
+        for (field, ty) in fields.iter().zip(types) {
+            if let Some(default) = &field.default {
+                FnContext::bare(env, module).default_value(module, default, &ty, default.span);
+            }
+        }
+    }
     let mut id = 0;
     // Same order as `collect` declared them.
     for (index, module) in input.modules.iter().enumerate() {

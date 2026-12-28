@@ -5,7 +5,19 @@ use crate::TokenKind;
 impl Parser<'_> {
     /// A statement that does not parse is reported and skipped, so that the
     /// rest of the block is still checked while code is being written.
+    /// Reads with or without trailing blocks.
+    pub(super) fn bare<T>(&mut self, bare: bool, read: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let outer = std::mem::replace(&mut self.bare, bare);
+        let out = read(self);
+        self.bare = outer;
+        out
+    }
+
     pub(super) fn block(&mut self) -> Result<Block> {
+        self.bare(false, Self::braces)
+    }
+
+    fn braces(&mut self) -> Result<Block> {
         let start = self.expect("{")?;
         let mut stmts = Vec::new();
         while !self.is("}") {
@@ -158,7 +170,7 @@ impl Parser<'_> {
                     body: Block { stmts: Vec::new(), span: name_span },
                 });
             }
-            let iterable = self.expr()?;
+            let iterable = self.bare(true, Self::expr)?;
             return Ok(StmtKind::For { name, name_span, value, iterable, body: self.body()? });
         }
         if self.eat("while") {
@@ -191,7 +203,7 @@ impl Parser<'_> {
 
     /// The condition of `if` or `while`.
     fn condition(&mut self) -> Result<Expr> {
-        let cond = self.expr()?;
+        let cond = self.bare(true, Self::expr)?;
         if self.is("=") {
             let at = self.span();
             let error = self.error("`=` assigns; a condition compares").help("use `==`").fix(at, "==");
@@ -224,7 +236,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn match_parts(&mut self) -> Result<(Expr, Vec<Arm>)> {
-        let subject = self.expr()?;
+        let subject = self.bare(true, Self::expr)?;
         if let Err(error) = self.expect("{") {
             if !self.newline_before() {
                 return Err(error);
