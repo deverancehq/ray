@@ -1,0 +1,14 @@
+type Item { name: Text, price: Integer }
+
+function total(items: List<Item>): Integer {
+  mutable sum = 0
+  for item in items {
+    sum = sum + item.price
+  }
+  return sum
+}
+
+function main() uses console {
+  items = [Item(name: "té", price: 3), Item(name: "pan", price: 2)]
+  print("total: {total(items)}")
+}

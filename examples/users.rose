@@ -1,0 +1,37 @@
+import std.http
+
+type UserId = Text
+
+type User { id: UserId, email: Text }
+
+type LoadError = NotFound(id: UserId) | Network(status: Integer)
+
+/// Carga un usuario por id. No usa caché.
+function load(id: UserId): User fails LoadError
+  uses network("api.example.com")
+{
+  response = try http.get("https://api.example.com/users/{id}")
+    or error => fail Network(status: error.status)
+
+  if response.status == 404 {
+    fail NotFound(id: id)
+  }
+  if response.status != 200 {
+    fail Network(status: response.status)
+  }
+
+  return try response.json<User>()
+    or fail Network(status: response.status)
+}
+
+function main() uses network("api.example.com"), console {
+  match try load("42") {
+    user: User => print(user.email)
+    NotFound(id) => print("no existe: {id}")
+    Network(status) => print("HTTP {status}")
+  }
+}
+
+test "un usuario inexistente da NotFound" uses network("api.example.com") {
+  expect load("0") fails NotFound
+}
