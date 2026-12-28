@@ -85,6 +85,7 @@ impl FnContext<'_, '_> {
             A::Unary { op, value } => self.unary(*op, value, expected, span),
             A::Binary { op, left, right } => self.binary(*op, left, right, expected, span),
             A::Try { value, or_fail } => self.try_expr(value, or_fail.as_ref(), expected, span),
+            A::Match { subject, arms } => self.match_expr(subject, arms, expected, span),
         }
     }
 

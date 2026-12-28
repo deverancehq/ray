@@ -34,7 +34,7 @@ impl FnContext<'_, '_> {
             Type::Integer | Type::Text | Type::Boolean => Some(self.match_literal(subject, arms, span)),
             Type::Unknown => {
                 for arm in arms {
-                    self.block(&arm.body);
+                    self.arm_block(&arm.body);
                 }
                 None
             }
@@ -48,13 +48,13 @@ impl FnContext<'_, '_> {
 
     fn bad_arm(&mut self, arm: &ast::Arm, help: &str) {
         self.env.report(Diagnostic::error("match", arm.pattern.span, "invalid pattern here").help(help));
-        self.block(&arm.body);
+        self.arm_block(&arm.body);
     }
 
     fn bound_block(&mut self, name: &str, at: Span, ty: Type, body: &ast::Block) -> (Option<usize>, Block) {
         self.open();
         let local = (name != "_").then(|| self.declare(name, at, ty, false, false));
-        let mut block = self.block(body);
+        let mut block = self.arm_block(body);
         block.locals.extend(self.close());
         (local, block)
     }
@@ -64,7 +64,7 @@ impl FnContext<'_, '_> {
         let mut none = None;
         for arm in arms {
             match &arm.pattern.kind {
-                P::None if none.is_none() => none = Some(self.block(&arm.body)),
+                P::None if none.is_none() => none = Some(self.arm_block(&arm.body)),
                 P::Typed { name, ty } if some.is_none() => {
                     let ty = types::resolve(self.env, self.module, ty);
                     if ty != inner && ty != Type::Unknown {
@@ -73,8 +73,8 @@ impl FnContext<'_, '_> {
                     }
                     some = Some(self.bound_block(name, arm.pattern.span, inner.clone(), &arm.body));
                 }
-                P::Wildcard if some.is_none() => some = Some((None, self.block(&arm.body))),
-                P::Wildcard if none.is_none() => none = Some(self.block(&arm.body)),
+                P::Wildcard if some.is_none() => some = Some((None, self.arm_block(&arm.body))),
+                P::Wildcard if none.is_none() => none = Some(self.arm_block(&arm.body)),
                 _ => self.bad_arm(arm, "cover a `T?` with `name: T => ...` and `none => ...`"),
             }
         }
@@ -111,7 +111,7 @@ impl FnContext<'_, '_> {
                         Diagnostic::error("match", arm.pattern.span, format!("there is no variant `{name}`"))
                             .help(format!("the variants are: {names}")),
                     );
-                    self.block(&arm.body);
+                    self.arm_block(&arm.body);
                     return true;
                 };
                 (Some(index), bindings)
@@ -136,7 +136,7 @@ impl FnContext<'_, '_> {
             .zip(&fields)
             .map(|((name, at), f)| (name != "_").then(|| self.declare(name, *at, f.ty.clone(), false, false)))
             .collect();
-        let mut body = self.block(&arm.body);
+        let mut body = self.arm_block(&arm.body);
         body.locals.extend(self.close());
         out.arms.push(UnionArm { variant, bindings: locals, body });
         true
@@ -187,14 +187,14 @@ impl FnContext<'_, '_> {
             }
             if matches!(arm.pattern.kind, P::Wildcard) {
                 if success.is_none() && call.ty == Type::Unit {
-                    success = Some((None, self.block(&arm.body)));
+                    success = Some((None, self.arm_block(&arm.body)));
                     continue;
                 }
                 if success.is_none() && (variants.wildcard || all_covered(&variants)) {
-                    success = Some((None, self.block(&arm.body)));
+                    success = Some((None, self.arm_block(&arm.body)));
                     continue;
                 }
-                let body = self.block(&arm.body);
+                let body = self.arm_block(&arm.body);
                 variants.arms.push(UnionArm { variant: None, bindings: Vec::new(), body });
                 variants.wildcard = true;
                 errors_handled = true;
@@ -231,9 +231,9 @@ impl FnContext<'_, '_> {
             match &arm.pattern.kind {
                 P::Literal(e) => {
                     let value = self.expr(e, Some(&subject.ty));
-                    cases.push((value, self.block(&arm.body)));
+                    cases.push((value, self.arm_block(&arm.body)));
                 }
-                P::Wildcard if default.is_none() => default = Some(self.block(&arm.body)),
+                P::Wildcard if default.is_none() => default = Some(self.arm_block(&arm.body)),
                 _ => self.bad_arm(arm, "use a literal or `_`"),
             }
         }

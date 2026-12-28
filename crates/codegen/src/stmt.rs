@@ -20,7 +20,7 @@ impl Lowering<'_, '_> {
         }
     }
 
-    fn stmt(&mut self, stmt: &Stmt) {
+    pub fn stmt(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::Let { local, value } => {
                 let v = self.value(value);
@@ -75,6 +75,10 @@ impl Lowering<'_, '_> {
                 let Some(target) = self.loops.last() else { return };
                 let label = if matches!(stmt, Stmt::Break) { target.done.clone() } else { target.next.clone() };
                 let inside: Vec<_> = self.scopes[target.depth..].iter().flatten().cloned().collect();
+                // A `match` value can jump out in the middle of an expression.
+                for (value, ty) in self.temps[target.temps..].to_vec() {
+                    self.release(&value, &ty);
+                }
                 for slot in inside {
                     self.clear(&slot);
                 }
@@ -91,7 +95,12 @@ impl Lowering<'_, '_> {
     }
 
     fn loop_body(&mut self, body: &Block, next: &str, done: &str) {
-        self.loops.push(Loop { next: next.to_string(), done: done.to_string(), depth: self.scopes.len() });
+        self.loops.push(Loop {
+            next: next.to_string(),
+            done: done.to_string(),
+            depth: self.scopes.len(),
+            temps: self.temps.len(),
+        });
         self.block(body);
         self.loops.pop();
     }
@@ -149,7 +158,12 @@ impl Lowering<'_, '_> {
         self.store(&element, &item.pointer);
         // The item dies with the iteration, also on `break`.
         self.scopes.push(vec![item.clone()]);
-        self.loops.push(Loop { next: next.clone(), done: done.clone(), depth: self.scopes.len() - 1 });
+        self.loops.push(Loop {
+            next: next.clone(),
+            done: done.clone(),
+            depth: self.scopes.len() - 1,
+            temps: self.temps.len(),
+        });
         self.block(body);
         self.loops.pop();
         self.scopes.pop();

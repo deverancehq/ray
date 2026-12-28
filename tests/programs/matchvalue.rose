@@ -1,0 +1,52 @@
+type Shape = Circle(radius: Integer) | Square(side: Integer) | Dot
+
+type Oops = Negative(value: Integer)
+
+function area(shape: Shape): Integer {
+  return match shape {
+    Circle(radius) => 3 * radius * radius
+    Square(side) => side * side
+    Dot => 0
+  }
+}
+
+function checked(n: Integer): Integer fails Oops {
+  if n < 0 {
+    fail Negative(value: n)
+  }
+  return n
+}
+
+function label(n: Integer): Text {
+  result = match try checked(n) {
+    value: Integer => match value {
+      0 => "zero"
+      _ => "number {value}"
+    }
+    Negative(value) => {
+      sign = "negative"
+      "{sign} {value}"
+    }
+  }
+  return result
+}
+
+function join(left: Text, right: Text): Text {
+  return "{left}{right}"
+}
+
+function main() uses console {
+  print(area(Circle(radius: 2)) + area(Square(side: 3)) + area(Dot))
+  for n in [-1, 0, 7] {
+    print(label(n))
+  }
+  mutable total = ""
+  for n in range(0, 6) {
+    total = join(left: total, right: match n {
+      2 => continue
+      4 => break
+      _ => "x{n}"
+    })
+  }
+  print(total)
+}

@@ -71,6 +71,7 @@ impl Printer<'_> {
                     }
                 }
             }
+            ExprKind::Match { subject, arms } => self.match_block(subject, arms, e.span.end),
             ExprKind::Group(inner) => {
                 self.push("(");
                 self.expr(inner);

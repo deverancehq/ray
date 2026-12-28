@@ -114,6 +114,13 @@ impl Lowering<'_, '_> {
                 self.release(&r, &right.ty);
                 out
             }
+            ExprKind::Match { stmt, result } => {
+                self.stmt(stmt);
+                let slot = self.local_slot(*result);
+                let v = self.load(&slot.pointer);
+                self.store("0", &slot.pointer);
+                v
+            }
             ExprKind::Try { call, on_error } => {
                 let (result, error) = self.fallible(call);
                 let failed = self.body.label("failed");

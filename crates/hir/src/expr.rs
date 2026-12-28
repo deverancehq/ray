@@ -1,4 +1,4 @@
-use crate::{LocalId, Type, TypeId};
+use crate::{LocalId, Stmt, Type, TypeId};
 use rose_source::Span;
 
 /// Operations implemented by the runtime. They borrow their arguments,
@@ -87,6 +87,8 @@ pub enum ExprKind {
     Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> },
     /// `call` is a fallible call; on error run `on_error`, or propagate.
     Try { call: Box<Expr>, on_error: Option<OnError> },
+    /// A `match` used as a value: every arm stores into `result`.
+    Match { stmt: Box<Stmt>, result: LocalId },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

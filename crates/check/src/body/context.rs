@@ -14,7 +14,15 @@ struct Usage {
     must_use: bool,
 }
 
+/// The `match` expression whose arms are being checked.
+pub struct Yield {
+    pub result: LocalId,
+    /// Fixed by the context or by the first arm.
+    pub ty: Option<Type>,
+}
+
 pub struct FnContext<'e, 'a> {
+    pub yielding: Option<Yield>,
     pub env: &'e mut Env<'a>,
     pub module: usize,
     pub ret: Type,
@@ -33,6 +41,7 @@ pub struct FnContext<'e, 'a> {
 impl<'e, 'a> FnContext<'e, 'a> {
     pub fn new(env: &'e mut Env<'a>, module: usize, ret: Type, fails: Option<Type>, uses: Vec<Perm>, f: &ast::Function) -> Self {
         FnContext {
+            yielding: None,
             env,
             module,
             ret,
@@ -89,6 +98,10 @@ impl<'e, 'a> FnContext<'e, 'a> {
             scope.1.push(id);
         }
         id
+    }
+
+    pub fn set_type(&mut self, id: LocalId, ty: Type) {
+        self.locals[id].ty = ty;
     }
 
     pub fn mark_read(&mut self, id: LocalId) {

@@ -56,7 +56,10 @@ fn stmt(s: &mut Stmt, live: &mut Live) {
         }
         Stmt::Assign { place: p, value } => {
             if p.path.is_empty() {
-                live.remove(&p.local);
+                // If the value can jump away, the old one must survive.
+                if !can_jump(value) {
+                    live.remove(&p.local);
+                }
             } else {
                 place(p, live);
             }
@@ -163,6 +166,7 @@ fn expr(e: &mut Expr, live: &mut Live) {
             expr(right, live);
             expr(left, live);
         }
+        ExprKind::Match { stmt: s, .. } => stmt(s, live),
         ExprKind::Try { call, on_error } => {
             if let Some(h) = on_error {
                 expr(&mut h.error, live);
@@ -179,5 +183,23 @@ fn borrow(e: &mut Expr, live: &mut Live) {
             live.insert(*id);
         }
         _ => expr(e, live),
+    }
+}
+
+/// Whether evaluating `e` may `break` or `continue` out of it.
+fn can_jump(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Match { .. } => true,
+        ExprKind::Some(a) | ExprKind::Not(a) | ExprKind::Negate(a) | ExprKind::Field { base: a, .. } => can_jump(a),
+        ExprKind::Index { base, index } => can_jump(base) || can_jump(index),
+        ExprKind::Concat(items)
+        | ExprKind::List(items)
+        | ExprKind::Call { args: items, .. }
+        | ExprKind::Builtin { args: items, .. }
+        | ExprKind::Record { fields: items, .. }
+        | ExprKind::Variant { fields: items, .. } => items.iter().any(can_jump),
+        ExprKind::Binary { left, right, .. } => can_jump(left) || can_jump(right),
+        ExprKind::Try { call, on_error } => can_jump(call) || on_error.as_ref().is_some_and(|h| can_jump(&h.error)),
+        _ => false,
     }
 }

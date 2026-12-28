@@ -107,6 +107,11 @@ impl Parser<'_> {
     }
 
     fn match_stmt(&mut self) -> Result<StmtKind> {
+        let (subject, arms) = self.match_parts()?;
+        Ok(StmtKind::Match { subject, arms })
+    }
+
+    pub(super) fn match_parts(&mut self) -> Result<(Expr, Vec<Arm>)> {
         let subject = self.expr()?;
         self.expect("{")?;
         let mut arms = Vec::new();
@@ -125,6 +130,6 @@ impl Parser<'_> {
                 return Err(self.error("each `match` case goes on its own line"));
             }
         }
-        Ok(StmtKind::Match { subject, arms })
+        Ok((subject, arms))
     }
 }

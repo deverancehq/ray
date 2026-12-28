@@ -78,7 +78,7 @@ impl Printer<'_> {
             }
             StmtKind::Break => self.push("break"),
             StmtKind::Continue => self.push("continue"),
-            StmtKind::Match { subject, arms } => self.match_stmt(subject, arms, stmt),
+            StmtKind::Match { subject, arms } => self.match_block(subject, arms, stmt.span.end),
             StmtKind::Parallel(block) => {
                 self.push("parallel ");
                 self.block(block);
@@ -93,7 +93,7 @@ impl Printer<'_> {
         }
     }
 
-    fn match_stmt(&mut self, subject: &Expr, arms: &[Arm], stmt: &Stmt) {
+    pub fn match_block(&mut self, subject: &Expr, arms: &[Arm], end: u32) {
         self.push("match ");
         self.expr(subject);
         self.push(" {");
@@ -110,7 +110,7 @@ impl Printer<'_> {
             self.end_line(arm.body.span.end);
         }
         self.newline();
-        self.flush(stmt.span.end);
+        self.flush(end);
         self.indent -= 1;
         self.newline();
         self.push("}");

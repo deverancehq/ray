@@ -32,6 +32,8 @@ pub struct Loop {
     pub done: String,
     /// Scopes open outside the loop body.
     pub depth: usize,
+    /// Temporaries alive outside the loop.
+    pub temps: usize,
 }
 
 pub struct Lowering<'e, 'a> {

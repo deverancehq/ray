@@ -7,6 +7,7 @@ mod expr;
 mod matching;
 mod methods;
 mod operators;
+mod value;
 mod stmt;
 
 use crate::env::Env;

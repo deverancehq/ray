@@ -150,6 +150,11 @@ impl Parser<'_> {
                 ExprKind::List(self.list("]", Self::expr)?)
             }
             TokenKind::Keyword("try") => return self.expr(),
+            TokenKind::Keyword("match") => {
+                self.advance();
+                let (subject, arms) = self.match_parts()?;
+                ExprKind::Match { subject: Box::new(subject), arms }
+            }
             _ => return Err(self.error("expected an expression")),
         };
         Ok(Expr { kind, span: start.to(self.previous_span()) })

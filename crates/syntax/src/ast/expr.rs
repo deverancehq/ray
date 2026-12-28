@@ -1,4 +1,4 @@
-use super::TypeExpr;
+use super::{Arm, TypeExpr};
 use rose_source::Span;
 
 #[derive(Clone, Debug)]
@@ -98,4 +98,5 @@ pub enum ExprKind {
     Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> },
     Try { value: Box<Expr>, or_fail: Option<OrFail> },
     Group(Box<Expr>),
+    Match { subject: Box<Expr>, arms: Vec<Arm> },
 }

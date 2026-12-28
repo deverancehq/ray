@@ -2,43 +2,6 @@
 //! `[result, error, captured...]`.
 use crate::function::{Lowering, Mode};
 use rose_hir::{Expr, ExprKind, LocalId, Task, Type};
-use std::collections::BTreeSet;
-
-/// Locals the expression reads, and those it binds itself.
-fn locals(e: &Expr, read: &mut BTreeSet<LocalId>) {
-    match &e.kind {
-        ExprKind::Local { id, .. } => {
-            read.insert(*id);
-        }
-        ExprKind::Some(a) | ExprKind::Not(a) | ExprKind::Negate(a) | ExprKind::Field { base: a, .. } => locals(a, read),
-        ExprKind::Index { base, index } => {
-            locals(base, read);
-            locals(index, read);
-        }
-        ExprKind::Concat(items)
-        | ExprKind::List(items)
-        | ExprKind::Call { args: items, .. }
-        | ExprKind::Builtin { args: items, .. }
-        | ExprKind::Record { fields: items, .. }
-        | ExprKind::Variant { fields: items, .. } => items.iter().for_each(|i| locals(i, read)),
-        ExprKind::Binary { left, right, .. } => {
-            locals(left, read);
-            locals(right, read);
-        }
-        ExprKind::Try { call, on_error } => {
-            locals(call, read);
-            if let Some(handler) = on_error {
-                let mut inner = BTreeSet::new();
-                locals(&handler.error, &mut inner);
-                if let Some(binding) = handler.binding {
-                    inner.remove(&binding);
-                }
-                read.extend(inner);
-            }
-        }
-        _ => {}
-    }
-}
 
 impl Lowering<'_, '_> {
     pub fn parallel(&mut self, tasks: &[Task]) {
@@ -49,9 +12,8 @@ impl Lowering<'_, '_> {
         let mut environments = Vec::new();
         let mut pointers = Vec::new();
         for task in tasks {
-            let mut captured = BTreeSet::new();
-            locals(&task.value, &mut captured);
-            let captured: Vec<LocalId> = captured.into_iter().collect();
+            // Every local is copied in: simple, and unused copies cost a counter.
+            let captured: Vec<LocalId> = (0..self.source.locals.len()).collect();
             functions.push(self.task_function(&task.value, &captured));
             let env = self.body.array("i64", captured.len() + 2);
             for (i, &local) in captured.iter().enumerate() {

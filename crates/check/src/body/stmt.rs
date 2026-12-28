@@ -13,7 +13,7 @@ impl FnContext<'_, '_> {
         Block { stmts, locals: self.close() }
     }
 
-    fn stmt(&mut self, s: &ast::Stmt) -> Option<Stmt> {
+    pub(super) fn stmt(&mut self, s: &ast::Stmt) -> Option<Stmt> {
         Some(match &s.kind {
             StmtKind::Declare { mutable, name, name_span, ty, value } => {
                 self.declare_stmt(name, *name_span, *mutable, ty.as_ref(), value)
