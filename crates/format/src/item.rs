@@ -1,0 +1,134 @@
+use crate::printer::Printer;
+use rose_syntax::ast::*;
+
+/// Longest signature kept on one line.
+const LINE: usize = 80;
+
+impl Printer<'_> {
+    pub fn module(&mut self, module: &Module) {
+        for import in &module.imports {
+            self.start_line(import.span.start);
+            self.push(&format!("import {}", import.path.join(".")));
+            self.end_line(import.span.end);
+        }
+        for (i, item) in module.items.iter().enumerate() {
+            if i > 0 || !module.imports.is_empty() {
+                self.separate();
+            }
+            // The blank line belongs before the comments of the item.
+            self.flush(item.span.start);
+            self.newline();
+            if item.public {
+                self.push("public ");
+            }
+            match &item.kind {
+                ItemKind::Type(decl) => self.type_decl(decl, item),
+                ItemKind::Function(f) => self.function(f),
+                ItemKind::Test(f) => self.test(f),
+            }
+            self.end_line(item.span.end);
+        }
+    }
+
+    fn type_decl(&mut self, decl: &TypeDecl, item: &Item) {
+        let multiline = self.broken(item.span.start, item.span.end);
+        self.push(&format!("type {}", decl.name));
+        match &decl.def {
+            TypeDef::Alias(t) => {
+                self.push(" = ");
+                self.type_expr(t);
+            }
+            TypeDef::Record(fields) => {
+                self.push(" ");
+                self.list(("{", "}"), fields, multiline, |f| f.span.to(f.ty.span), Self::field);
+            }
+            TypeDef::Union(variants) => {
+                self.push(" =");
+                self.indent += 1;
+                for (i, variant) in variants.iter().enumerate() {
+                    if multiline {
+                        self.start_line(variant.span.start);
+                        self.push("| ");
+                    } else {
+                        let lone = variants.len() == 1 && variant.fields.is_empty();
+                        self.push(if i > 0 || lone { " | " } else { " " });
+                    }
+                    self.push(&variant.name);
+                    if !variant.fields.is_empty() {
+                        self.list(("(", ")"), &variant.fields, false, |f| f.span, Self::field);
+                    }
+                }
+                self.indent -= 1;
+            }
+        }
+    }
+
+    fn field(&mut self, field: &Field) {
+        self.push(&format!("{}: ", field.name));
+        self.type_expr(&field.ty);
+    }
+
+    pub fn type_expr(&mut self, t: &TypeExpr) {
+        self.push(&t.path.join("."));
+        if !t.args.is_empty() {
+            self.list(("<", ">"), &t.args, false, |a| a.span, Self::type_expr);
+        }
+        if t.optional {
+            self.push("?");
+        }
+    }
+
+    fn uses(&mut self, uses: &[Permission]) {
+        self.push("uses ");
+        for (i, p) in uses.iter().enumerate() {
+            if i > 0 {
+                self.push(", ");
+            }
+            // The source slice keeps the escapes of the host.
+            let text = self.slice(p.span);
+            self.push(text);
+        }
+    }
+
+    fn function(&mut self, f: &Function) {
+        self.push(&format!("function {}", f.name));
+        let multiline = f.params.first().is_some_and(|p| self.broken(f.name_span.end, p.span.start));
+        self.list(("(", ")"), &f.params, multiline, |p| p.span.to(p.ty.span), |printer, p| {
+            printer.push(&format!("{}: ", p.name));
+            printer.type_expr(&p.ty);
+        });
+        if let Some(ret) = &f.ret {
+            self.push(": ");
+            self.type_expr(ret);
+        }
+        if let Some(fails) = &f.fails {
+            self.push(" fails ");
+            self.type_expr(fails);
+        }
+        let length: usize = f.uses.iter().map(|p| self.slice(p.span).len() + 2).sum();
+        if f.uses.is_empty() {
+            self.push(" ");
+        } else if self.column() + length + " uses {".len() <= LINE {
+            self.push(" ");
+            self.uses(&f.uses);
+            self.push(" ");
+        } else {
+            self.indent += 1;
+            self.newline();
+            self.uses(&f.uses);
+            self.indent -= 1;
+            self.newline();
+        }
+        self.block(&f.body);
+    }
+
+    fn test(&mut self, f: &Function) {
+        let name = self.slice(f.name_span);
+        self.push(&format!("test {name} "));
+        if !f.uses.is_empty() {
+            self.uses(&f.uses);
+            self.push(" ");
+        }
+        self.block(&f.body);
+    }
+}

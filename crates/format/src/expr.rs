@@ -1,0 +1,81 @@
+use crate::printer::Printer;
+use rose_syntax::ast::*;
+
+impl Printer<'_> {
+    pub fn expr(&mut self, e: &Expr) {
+        match &e.kind {
+            // Literals are copied: underscores and escapes stay as written.
+            ExprKind::Integer(_) | ExprKind::Number(_) | ExprKind::Text(_) => {
+                let text = self.slice(e.span);
+                self.push(text);
+            }
+            ExprKind::Boolean(v) => self.push(if *v { "true" } else { "false" }),
+            ExprKind::None => self.push("none"),
+            ExprKind::Name(name) => self.push(name),
+            ExprKind::Field { base, name, .. } => {
+                self.expr(base);
+                self.push(&format!(".{name}"));
+            }
+            ExprKind::Call { callee, type_args, args } => {
+                self.expr(callee);
+                if !type_args.is_empty() {
+                    self.list(("<", ">"), type_args, false, |a| a.span, Self::type_expr);
+                }
+                let multiline = args.first().is_some_and(|a| self.broken(callee.span.end, a.value.span.start));
+                self.list(("(", ")"), args, multiline, |a| a.value.span, |p, a| {
+                    if let Some(name) = &a.name {
+                        p.push(&format!("{name}: "));
+                    }
+                    p.expr(&a.value);
+                });
+            }
+            ExprKind::Index { base, index } => {
+                self.expr(base);
+                self.push("[");
+                self.expr(index);
+                self.push("]");
+            }
+            ExprKind::List(items) => {
+                let multiline = items.first().is_some_and(|i| self.broken(e.span.start, i.span.start));
+                self.list(("[", "]"), items, multiline, |i| i.span, Self::expr);
+            }
+            ExprKind::Unary { op, value } => {
+                self.push(if *op == UnaryOp::Not { "!" } else { "-" });
+                self.expr(value);
+            }
+            ExprKind::Binary { op, left, right } => {
+                self.expr(left);
+                // An operator may end a line, never start one with `-`.
+                self.push(&format!(" {} ", op.symbol()));
+                self.expr(right);
+            }
+            ExprKind::Try { value, or_fail } => {
+                self.push("try ");
+                self.expr(value);
+                if let Some(or_fail) = or_fail {
+                    let multiline = self.broken(value.span.end, or_fail.error.span.start);
+                    if multiline {
+                        self.indent += 1;
+                        self.newline();
+                        self.push("or ");
+                    } else {
+                        self.push(" or ");
+                    }
+                    if let Some((name, _)) = &or_fail.binding {
+                        self.push(&format!("{name} => "));
+                    }
+                    self.push("fail ");
+                    self.expr(&or_fail.error);
+                    if multiline {
+                        self.indent -= 1;
+                    }
+                }
+            }
+            ExprKind::Group(inner) => {
+                self.push("(");
+                self.expr(inner);
+                self.push(")");
+            }
+        }
+    }
+}
