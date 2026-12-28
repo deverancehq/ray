@@ -93,7 +93,15 @@ impl Parser<'_> {
             let (name, name_span) = self.ident("the variable name")?;
             self.expect(":")?;
             let ty = Some(self.type_expr()?);
-            self.expect("=")?;
+            // `name: Type` with its value still to write.
+            if let Err(error) = self.expect("=") {
+                if !self.newline_before() && !self.is("}") {
+                    return Err(error);
+                }
+                self.errors.push(error);
+                let value = Expr { kind: ExprKind::Name(MISSING.into()), span: name_span };
+                return Ok(StmtKind::Declare { mutable: false, name, name_span, ty, value });
+            }
             return Ok(StmtKind::Declare { mutable: false, name, name_span, ty, value: self.expr()? });
         }
         if let TokenKind::Ident(word) = self.peek() {

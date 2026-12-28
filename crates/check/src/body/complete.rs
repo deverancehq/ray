@@ -72,7 +72,7 @@ impl FnContext<'_, '_> {
                 self.env.offer(offered);
             }
         }
-        self.offer_importable();
+        self.offer_importable(&[SymbolKind::Function, SymbolKind::Type, SymbolKind::Constant, SymbolKind::Variant]);
         let mut print = item("print", SymbolKind::Function, "print(value)  uses console");
         print.insert = Some("print($1)$0".into());
         self.env.offer(print);
@@ -81,24 +81,55 @@ impl FnContext<'_, '_> {
         self.env.offer(range);
     }
 
-    /// What other files of this package make public, with the import it needs.
-    fn offer_importable(&mut self) {
+    /// The modules that can be imported from here, with the path to write:
+    /// other files of this package, the libraries and the dependencies.
+    fn importable(&self) -> Vec<(usize, String)> {
         let input = self.env.input;
         let package = input.modules[self.module].package;
-        for (index, module) in input.modules.iter().enumerate() {
-            if module.package != package || index == self.module {
-                continue;
-            }
-            let path = format!("{OWN_PREFIX}.{}", module.path.join("."));
-            let scope = &self.env.scopes[index];
-            let mut found: Vec<(String, SymbolKind)> = Vec::new();
-            found.extend(scope.functions.iter().filter(|s| s.1.public).map(|s| (s.0.clone(), SymbolKind::Function)));
-            found.extend(scope.types.iter().filter(|s| s.1.public).map(|s| (s.0.clone(), SymbolKind::Type)));
-            found.extend(scope.constants.iter().filter(|s| s.1.public).map(|s| (s.0.clone(), SymbolKind::Constant)));
-            found.extend(scope.variants.iter().filter(|s| s.1.public).map(|s| (s.0.clone(), SymbolKind::Variant)));
+        let dependencies = &input.packages[package].dependencies;
+        input
+            .modules
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != self.module && Some(*index) != input.prelude)
+            .filter_map(|(index, module)| {
+                let path = module.path.join(".");
+                if module.package == package {
+                    return Some((index, format!("{OWN_PREFIX}.{path}")));
+                }
+                if Some(module.package) == input.library_package {
+                    return Some((index, path));
+                }
+                let (name, _) = dependencies.iter().find(|d| d.1 == module.package)?;
+                let written = if path == "index" { name.clone() } else { format!("{name}.{path}") };
+                Some((index, written))
+            })
+            .collect()
+    }
+
+    /// Public names of other modules, each with the import that brings it.
+    fn offer_importable(&mut self, wanted: &[SymbolKind]) {
+        for (module, path) in self.importable() {
+            let scope = &self.env.scopes[module];
+            let mut found: Vec<(String, SymbolKind, usize)> = Vec::new();
+            let public = scope.functions.iter().filter(|s| s.1.public);
+            found.extend(public.map(|s| (s.0.clone(), SymbolKind::Function, s.1.item)));
+            found.extend(scope.types.iter().filter(|s| s.1.public).map(|s| (s.0.clone(), SymbolKind::Type, s.1.item)));
+            let public = scope.constants.iter().filter(|s| s.1.public);
+            found.extend(public.map(|s| (s.0.clone(), SymbolKind::Constant, s.1.item)));
+            let public = scope.variants.iter().filter(|s| s.1.public);
+            found.extend(public.map(|s| (s.0.clone(), SymbolKind::Variant, s.1.item.0)));
             found.sort_by(|a, b| a.0.cmp(&b.0));
-            for (name, kind) in found {
+            for (name, kind, id) in found {
+                if !wanted.contains(&kind) {
+                    continue;
+                }
                 let mut offered = item(name.clone(), kind, "");
+                if kind == SymbolKind::Function {
+                    offered.detail = crate::record::signature(self.env, id, &name);
+                    offered = call(offered, &self.env.signatures[id].params);
+                    offered.documentation = self.env.function_documentation(id);
+                }
                 offered.import = Some(format!("{path} {{ {name} }}"));
                 self.env.offer(offered);
             }
@@ -261,6 +292,7 @@ impl FnContext<'_, '_> {
                 self.env.offer(item(format!("{prefix}.{name}"), SymbolKind::Type, "type"));
             }
         }
+        self.offer_importable(&[SymbolKind::Type]);
     }
 
     /// The arms a `match` on `union` can still have.

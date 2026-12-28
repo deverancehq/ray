@@ -796,3 +796,22 @@ fn half_written_code_keeps_colours_and_documentation() {
         }
     }
 }
+
+#[test]
+fn accepting_a_suggestion_imports_it() {
+    let (_sandbox, mut server) = project("lsp-auto");
+    let bare = "function main() uses console {\n  print(\"a\")\n}\n";
+    for (typed, label, import) in [
+        ("  ar", "area", "import source.shapes { area }\n\n"),
+        ("  no", "now", "import time { now }\n\n"),
+        ("  kept: Sha", "Shape", "import source.shapes { Shape }\n\n"),
+        ("  at: Inst", "Instant", "import time { Instant }\n\n"),
+    ] {
+        let text = bare.replace("  print(\"a\")", typed);
+        server.change(M, &text);
+        let found = server.at("textDocument/completion", M, &text, typed, json!({}));
+        let item = found.as_array().expect("items").iter().find(|i| i["label"] == label);
+        let item = item.unwrap_or_else(|| panic!("{typed}: {found}"));
+        assert_eq!(item["additionalTextEdits"][0]["newText"], import, "{typed}: {item}");
+    }
+}

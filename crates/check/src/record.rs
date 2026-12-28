@@ -107,7 +107,8 @@ impl Env<'_> {
 
     pub fn offer(&mut self, item: Item) {
         if let Some(index) = self.indexing() {
-            if !index.completions.iter().any(|i| i.label == item.label) {
+            let known = |i: &Item| i.label == item.label && (i.import.is_none() || i.import == item.import);
+            if !index.completions.iter().any(known) {
                 index.completions.push(item);
             }
         }
