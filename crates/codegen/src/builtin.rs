@@ -92,14 +92,14 @@ impl Lowering<'_, '_> {
             B::MapGet => self.described("rose_map_get", &a, &first),
             B::MapKeys => self.described("rose_map_keys", &a, &first),
             B::JsonEncode => self.described("rose_json_encode", &a, &first),
-            B::ResponseJson => {
+            B::ParseJson => {
                 let descriptor = self.emitter.descriptor(&e.ty);
                 let mut full = a.clone();
                 full.push(("ptr", &descriptor));
                 full.extend(error);
-                self.call("rose_response_json", &full)
+                self.call("rose_json_parse", &full)
             }
-            B::HttpGet | B::HttpPost => {
+            B::HttpGet | B::HttpPost | B::HttpRequest => {
                 let names: Vec<String> = hosts.iter().map(|h| self.emitter.module.cstring(h)).collect();
                 let list = self.array("ptr", &names);
                 let count = names.len().to_string();
@@ -107,8 +107,24 @@ impl Lowering<'_, '_> {
                 full.push(("ptr", &list));
                 full.push(("i64", &count));
                 full.extend(error);
-                let name = if builtin == B::HttpGet { "rose_http_get" } else { "rose_http_post" };
+                let name = match builtin {
+                    B::HttpGet => "rose_http_get",
+                    B::HttpPost => "rose_http_post",
+                    _ => "rose_http_request",
+                };
                 self.call(name, &full)
+            }
+            B::HttpReply => self.call("rose_http_reply", &a),
+            B::HttpServe => {
+                // The runtime releases each reply, so it needs its descriptor.
+                let reply = match &args[2].ty {
+                    Type::Function(_, reply) => self.emitter.descriptor(reply),
+                    _ => "null".into(),
+                };
+                let mut full = a.clone();
+                full.push(("ptr", &reply));
+                full.extend(error);
+                self.call("rose_http_serve", &full)
             }
             B::FilesRead => self.call("rose_files_read", &with_error),
             B::FilesWrite => self.call("rose_files_write", &with_error),

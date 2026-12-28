@@ -125,3 +125,56 @@ function main() uses network("127.0.0.1"), console {{
         "Person(name: \"Ana ñ\", age: 30, shape: Circle(r: 2), nick: none)\nexpected a number\nhost not allowed by `uses network(...)`\n"
     );
 }
+
+/// Kills the server even when an assertion fails.
+struct Running(std::process::Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn send(port: u16, request: &str) -> String {
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    stream.write_all(request.as_bytes()).expect("send");
+    let mut response = String::new();
+    stream.read_to_string(&mut response).expect("receive");
+    response
+}
+
+#[test]
+fn an_http_server_answers_and_rejects_bad_framing() {
+    let sandbox = Sandbox::new("server");
+    let port = std::net::TcpListener::bind("127.0.0.1:0").expect("port").local_addr().expect("address").port();
+    let source = format!(
+        r#"import std.http
+
+function handle(request: HttpRequest): HttpReply {{
+  return http.reply(status: 201, body: "{{request.method}} {{request.path}} {{request.query}} {{request.body}}")
+}}
+
+function main() uses console, listen {{
+  match try http.serve(address: "127.0.0.1", port: {port}, handler: handle) {{
+    _ => print("stopped")
+    error: HttpError => print(error.message)
+  }}
+}}
+"#
+    );
+    sandbox.write("s.rose", &source);
+    ok(&sandbox, ".", &["build", "s.rose", "-o", "server"]);
+    let _server = Running(Command::new(sandbox.path.join("server")).spawn().expect("server"));
+    for attempt in 0.. {
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            break;
+        }
+        assert!(attempt < 100, "the server did not start");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let response = send(port, "PUT /a?b=1 HTTP/1.1\r\nContent-Length: 4\r\n\r\ndata");
+    assert!(response.starts_with("HTTP/1.1 201") && response.ends_with("PUT /a b=1 data"), "{response}");
+    let smuggled = send(port, "GET / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n");
+    assert!(smuggled.starts_with("HTTP/1.1 400"), "{smuggled}");
+}

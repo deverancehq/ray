@@ -3,7 +3,8 @@ use crate::env::{Env, Perm};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast::Permission;
 
-pub const NAMES: &[&str] = &["console", "files", "network", "environment", "process", "clock", "random"];
+pub const NAMES: &[&str] =
+    &["console", "files", "network", "listen", "environment", "process", "clock", "random"];
 
 pub fn declared(env: &mut Env, list: &[Permission]) -> Vec<Perm> {
     let mut out = Vec::new();

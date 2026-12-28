@@ -294,9 +294,7 @@ static bool value(Json *j, const RoseType *t, Val *out) {
     return ok;
 }
 
-/* `response` is an HttpResponse: (status, body). */
-Val rose_response_json(Val response, const RoseType *t, Val *error) {
-    Val body = PTR(Record, response)->fields[1];
+Val rose_json_parse(Val body, const RoseType *t, Val *error) {
     Json j = { PTR(Text, body)->data, PTR(Text, body)->data + PTR(Text, body)->len, {0}, 0 };
     Val out = 0;
     bool ok = value(&j, t, &out);

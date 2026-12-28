@@ -36,6 +36,33 @@ fn entry(module: &str, name: &str) -> Option<Entry> {
             Some(HTTP_ERROR),
             Some("network"),
         ),
+        ("http", "request") => make(
+            B::HttpRequest,
+            &[
+                ("method", Text),
+                ("url", Text),
+                ("body", Text),
+                ("headers", Type::Map(Box::new(Text), Box::new(Text))),
+                ("timeout", Integer),
+            ],
+            Type::Named(HTTP_RESPONSE),
+            Some(HTTP_ERROR),
+            Some("network"),
+        ),
+        ("http", "reply") => {
+            make(B::HttpReply, &[("status", Integer), ("body", Text)], Type::Named(HTTP_REPLY), None, None)
+        }
+        ("http", "serve") => make(
+            B::HttpServe,
+            &[
+                ("address", Text),
+                ("port", Integer),
+                ("handler", Type::Function(vec![Type::Named(HTTP_REQUEST)], Box::new(Type::Named(HTTP_REPLY)))),
+            ],
+            Unit,
+            Some(HTTP_ERROR),
+            Some("listen"),
+        ),
         ("files", "read") => make(B::FilesRead, &[("path", Text)], Text, Some(FILE_ERROR), Some("files")),
         ("files", "write") => {
             make(B::FilesWrite, &[("path", Text), ("content", Text)], Unit, Some(FILE_ERROR), Some("files"))
@@ -95,7 +122,10 @@ impl FnContext<'_, '_> {
         let mut hosts = Vec::new();
         if let Some(permission) = entry.permission {
             if permission == "network" {
-                hosts = self.require_network(args, span);
+                // `request(method, url, ...)`; the others take the URL first.
+                let position = usize::from(name == "request");
+                let url = args.iter().find(|a| a.name.as_deref() == Some("url")).or_else(|| args.get(position));
+                hosts = self.require_network(url, span);
             } else {
                 self.require(Perm { name: permission.into(), host: None }, span);
             }
@@ -128,13 +158,13 @@ impl FnContext<'_, '_> {
     }
 
     /// Checks a literal URL now; returns the hosts to enforce when it runs.
-    fn require_network(&mut self, args: &[ast::Arg], span: Span) -> Vec<String> {
+    fn require_network(&mut self, url: Option<&ast::Arg>, span: Span) -> Vec<String> {
         let allowed: Vec<String> = if self.uses.iter().any(|p| p.name == "network" && p.host.is_none()) {
             Vec::new()
         } else {
             self.uses.iter().filter(|p| p.name == "network").filter_map(|p| p.host.clone()).collect()
         };
-        let url = args.first().and_then(|a| match &a.value.kind {
+        let url = url.and_then(|a| match &a.value.kind {
             ast::ExprKind::Text(segments) => match segments.first() {
                 Some(ast::TextSegment::Literal(s)) => perms::literal_host(s, segments.len() == 1),
                 _ => None,

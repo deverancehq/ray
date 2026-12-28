@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const HEADER: &str = include_str!("../c/rose.h");
+const HEADERS: &[(&str, &str)] = &[("rose.h", include_str!("../c/rose.h")), ("http.h", include_str!("../c/http.h"))];
 const SOURCES: &[(&str, &str)] = &[
     ("memory.c", include_str!("../c/memory.c")),
     ("buffer.c", include_str!("../c/buffer.c")),
@@ -16,6 +16,8 @@ const SOURCES: &[(&str, &str)] = &[
     ("system.c", include_str!("../c/system.c")),
     ("math.c", include_str!("../c/math.c")),
     ("http.c", include_str!("../c/http.c")),
+    ("headers.c", include_str!("../c/headers.c")),
+    ("server.c", include_str!("../c/server.c")),
     ("json_encode.c", include_str!("../c/json_encode.c")),
     ("json_decode.c", include_str!("../c/json_decode.c")),
 ];
@@ -26,8 +28,7 @@ pub const LIBRARIES: &[&str] = &["-lpthread", "-ldl", "-lm"];
 /// Returns the runtime objects, compiling them once per source and flag set.
 pub fn objects(cache: &Path, flags: &[&str]) -> Result<Vec<PathBuf>, String> {
     let mut hash = Sha256::new();
-    hash.update(HEADER);
-    for (name, source) in SOURCES {
+    for (name, source) in HEADERS.iter().chain(SOURCES) {
         hash.update(name);
         hash.update(source);
     }
@@ -40,7 +41,9 @@ pub fn objects(cache: &Path, flags: &[&str]) -> Result<Vec<PathBuf>, String> {
     }
     let io = |e: std::io::Error| format!("could not prepare the runtime in {}: {e}", directory.display());
     std::fs::create_dir_all(&directory).map_err(io)?;
-    std::fs::write(directory.join("rose.h"), HEADER).map_err(io)?;
+    for (name, header) in HEADERS {
+        std::fs::write(directory.join(name), header).map_err(io)?;
+    }
     for ((name, source), object) in SOURCES.iter().zip(&objects) {
         let path = directory.join(name);
         std::fs::write(&path, source).map_err(io)?;

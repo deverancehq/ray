@@ -1,7 +1,7 @@
 //! Methods of built-in types. `push`, `pop` and `remove` live in `assign`.
 use super::context::FnContext;
 use super::expr::{node, unknown};
-use crate::prelude::{HTTP_RESPONSE, JSON_ERROR};
+use crate::prelude::{HTTP_REQUEST, HTTP_RESPONSE, JSON_ERROR};
 use crate::types::{self, repr};
 use rose_hir::{Builtin, Expr, ExprKind, Type};
 use rose_source::{Diagnostic, Span};
@@ -45,6 +45,21 @@ impl FnContext<'_, '_> {
         }
     }
 
+    fn parse_json(&mut self, text: Expr, type_args: &[ast::TypeExpr], args: &[ast::Arg], span: Span) -> Expr {
+        let [target] = type_args else {
+            self.error("type", span, "state the type: `.json<Type>()`");
+            return unknown(span);
+        };
+        let ty = types::resolve(self.env, self.module, target);
+        if !args.is_empty() {
+            self.error("type", span, "`json<T>()` takes no arguments");
+        }
+        let kind = ExprKind::Builtin { builtin: Builtin::ParseJson, args: vec![text], hosts: Vec::new() };
+        let mut call = node(kind, ty, span);
+        call.fails = Some(Type::Named(JSON_ERROR));
+        call
+    }
+
     pub fn method(
         &mut self,
         receiver: Expr,
@@ -57,22 +72,18 @@ impl FnContext<'_, '_> {
         if receiver.ty == Type::Unknown {
             return unknown(span);
         }
-        if receiver.ty == Type::Named(HTTP_RESPONSE) && name == "json" {
-            let [target] = type_args else {
-                self.error("type", span, "state the type: `.json<Type>()`");
-                return unknown(span);
+        if name == "json" {
+            // A text, or the body of a request or response.
+            let body = match repr(self.env, &receiver.ty) {
+                Type::Text => Some(receiver.clone()),
+                Type::Named(HTTP_RESPONSE | HTTP_REQUEST) => self.record_field(&receiver.ty, "body").map(|(index, ty)| {
+                    node(ExprKind::Field { base: Box::new(receiver.clone()), index }, ty, receiver.span)
+                }),
+                _ => None,
             };
-            let ty = types::resolve(self.env, self.module, target);
-            if !args.is_empty() {
-                self.error("type", span, "`json<T>()` takes no arguments");
+            if let Some(body) = body {
+                return self.parse_json(body, type_args, args, span);
             }
-            let mut call = node(
-                ExprKind::Builtin { builtin: Builtin::ResponseJson, args: vec![receiver], hosts: Vec::new() },
-                ty,
-                span,
-            );
-            call.fails = Some(Type::Named(JSON_ERROR));
-            return call;
         }
         let base = repr(self.env, &receiver.ty);
         if let Type::List(item) = &base {
