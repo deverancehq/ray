@@ -49,16 +49,27 @@ impl Parser<'_> {
 
     /// The binary operators that follow `left`.
     fn operators(&mut self, mut left: Expr, min: u8) -> Result<Expr> {
+        let depth = self.depth;
         while let Some(op) = self.binary_op().filter(|op| op.precedence() >= min) {
+            self.deeper()?;
             self.advance();
             let right = self.binary(op.precedence() + 1)?;
             let span = left.span.to(right.span);
             left = Expr { kind: ExprKind::Binary { op, left: Box::new(left), right: Box::new(right) }, span };
         }
+        self.depth = depth;
         Ok(left)
     }
 
     fn unary(&mut self) -> Result<Expr> {
+        let depth = self.depth;
+        self.deeper()?;
+        let value = self.operand();
+        self.depth = depth;
+        value
+    }
+
+    fn operand(&mut self) -> Result<Expr> {
         let op = if self.is("!") {
             UnaryOp::Not
         } else if self.is("-") {
@@ -74,7 +85,9 @@ impl Parser<'_> {
 
     fn postfix(&mut self) -> Result<Expr> {
         let mut expr = self.primary()?;
+        let depth = self.depth;
         loop {
+            self.deeper()?;
             let start = expr.span;
             let kind = if self.eat(".") {
                 let (name, name_span) = self.ident("a field or method")?;
@@ -93,6 +106,7 @@ impl Parser<'_> {
             } else if self.is("?") {
                 return Err(self.question_mark());
             } else {
+                self.depth = depth;
                 return Ok(expr);
             };
             expr = Expr { kind, span: start.to(self.previous_span()) };
@@ -252,7 +266,9 @@ impl Parser<'_> {
                 TextPart::Literal(s) => TextSegment::Literal(s),
                 TextPart::Code(from, to) => {
                     let (tokens, _) = lex(self.file, self.source, from, to)?;
-                    let mut inner = Parser { source: self.source, file: self.file, tokens, pos: 0, comments: &[] };
+                    let depth = self.depth;
+                    let mut inner =
+                        Parser { source: self.source, file: self.file, tokens, pos: 0, comments: &[], depth };
                     let expr = inner.expr()?;
                     if !inner.at_end() {
                         return Err(inner.error("unexpected code inside `{}`"));

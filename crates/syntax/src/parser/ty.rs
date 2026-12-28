@@ -3,6 +3,14 @@ use crate::ast::TypeExpr;
 
 impl Parser<'_> {
     pub(super) fn type_expr(&mut self) -> Result<TypeExpr> {
+        let depth = self.depth;
+        self.deeper()?;
+        let ty = self.nested_type();
+        self.depth = depth;
+        ty
+    }
+
+    fn nested_type(&mut self) -> Result<TypeExpr> {
         let start = self.span();
         // A function type, written `(A, B) => C`: an empty path, with the result last.
         if self.eat("(") {

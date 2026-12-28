@@ -26,6 +26,7 @@ bool rose_cancelled(void) {
 
 static void *start(void *argument) {
     Task *task = argument;
+    rose_guard_stack();
     Group *outer = current;
     current = task->group;
     if (task->run(task->env)) {
@@ -39,7 +40,7 @@ static void *start(void *argument) {
 
 /* Returns the index of the first task that failed, or -1. */
 int64_t rose_parallel(int64_t count, int64_t (**runs)(Val *), Val **envs) {
-    rose_threaded = true;
+    rose_start_threads();
     Group group = { current, 0, -1 };
     pthread_t *threads = rose_alloc((size_t)count * sizeof *threads);
     Task *tasks = rose_alloc((size_t)count * sizeof *tasks);
@@ -73,6 +74,7 @@ typedef struct {
 
 static void *work(void *argument) {
     Map_ *m = argument;
+    rose_guard_stack();
     Group *outer = current;
     current = &m->group;
     void *code = (void *)(intptr_t)PTR(Record, m->closure)->fields[0];
@@ -110,7 +112,7 @@ Val rose_parallel_map(Val items, Val closure, const RoseType *item, const RoseTy
     if (!list->len) return out;
     __builtin_memset(PTR(List, out)->items, 0, (size_t)list->len * sizeof(Val));
     Map_ map = { { current, 0, -1 }, list, PTR(List, out)->items, closure, item, failure, fallible, 0, 0 };
-    rose_threaded = true;
+    rose_start_threads();
     pthread_t threads[WORKERS];
     int64_t wanted = list->len < WORKERS ? list->len : WORKERS, started = 0;
     while (started < wanted && pthread_create(&threads[started], 0, work, &map) == 0) started++;

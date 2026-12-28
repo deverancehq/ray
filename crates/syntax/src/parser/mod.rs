@@ -20,13 +20,14 @@ pub fn parse(file: u32, source: &str) -> Parsed {
         Ok(lexed) => lexed,
         Err(d) => return Parsed { module: empty, comments: Vec::new(), diagnostics: vec![d] },
     };
-    let mut parser = Parser { source, file, tokens, pos: 0, comments: &comments };
+    let mut parser = Parser { source, file, tokens, pos: 0, comments: &comments, depth: 0 };
     let mut module = empty;
     let mut diagnostics = Vec::new();
     while !parser.at_end() {
         if let Err(d) = parser.top_level(&mut module) {
             diagnostics.push(d);
             parser.recover();
+            parser.depth = 0;
         }
     }
     Parsed { module, comments, diagnostics }
@@ -40,9 +41,23 @@ pub(crate) struct Parser<'a> {
     tokens: Vec<Token>,
     pos: usize,
     comments: &'a [Comment],
+    /// How deep the tree being built is.
+    depth: usize,
 }
 
+/// Far beyond any real program; keeps every later recursion within the stack.
+const DEPTH: usize = 500;
+
 impl Parser<'_> {
+    /// Counts one more level of the tree; the caller restores `depth`.
+    fn deeper(&mut self) -> Result<()> {
+        self.depth += 1;
+        if self.depth > DEPTH {
+            return Err(self.error("this is nested too deeply").help("split it into smaller functions or variables"));
+        }
+        Ok(())
+    }
+
     fn peek(&self) -> &TokenKind {
         &self.tokens[self.pos].kind
     }

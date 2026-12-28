@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <malloc.h>
 #include <poll.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -104,8 +105,36 @@ static void keep_freed_memory(void) {
 #endif
 }
 
+/* A crash in a Rose program is almost always recursion that went too deep:
+ * say so instead of dying in silence. */
+static void crashed(int signal) {
+    static const char message[] = "panic: the program crashed; the usual cause is recursion that is too deep\n";
+    ssize_t written = write(2, message, sizeof message - 1);
+    (void)written;
+    (void)signal;
+    _Exit(101);
+}
+
+/* The handler needs its own stack: the normal one is what ran out. Once per
+ * thread. */
+void rose_guard_stack(void) {
+    static _Thread_local char stack[64 * 1024];
+    stack_t alternate = { .ss_sp = stack, .ss_size = sizeof stack };
+    sigaltstack(&alternate, 0);
+}
+
+static void report_crashes(void) {
+    rose_guard_stack();
+    struct sigaction current;
+    /* Leave a sanitizer's handler in place. */
+    if (sigaction(SIGSEGV, 0, &current) || current.sa_handler != SIG_DFL) return;
+    struct sigaction handler = { .sa_handler = crashed, .sa_flags = SA_ONSTACK };
+    sigaction(SIGSEGV, &handler, 0);
+}
+
 void rose_init(int argc, char **argv) {
     keep_freed_memory();
+    report_crashes();
     program_argc = argc;
     program_argv = argv;
     atexit(rose_leak_report);

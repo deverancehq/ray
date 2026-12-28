@@ -21,7 +21,10 @@ impl Parser<'_> {
 
     pub(super) fn stmt(&mut self) -> Result<Stmt> {
         let start = self.span();
+        let depth = self.depth;
+        self.deeper()?;
         let kind = self.stmt_kind()?;
+        self.depth = depth;
         Ok(Stmt { kind, span: start.to(self.previous_span()) })
     }
 
@@ -111,6 +114,7 @@ impl Parser<'_> {
     }
 
     fn if_stmt(&mut self) -> Result<StmtKind> {
+        self.deeper()?;
         let cond = self.condition()?;
         let then = self.block()?;
         let mut otherwise = None;

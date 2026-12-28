@@ -161,6 +161,7 @@ static void send_reply(int socket, Val reply) {
 
 static void *serve(void *argument) {
     Connection *c = argument;
+    rose_guard_stack();
     Val request;
     int status = read_request(c->socket, &request);
     if (status) {
@@ -208,7 +209,7 @@ Val rose_http_serve(Val address, int64_t port, Val handler, const RoseType *repl
     }
     freeaddrinfo(found);
 
-    rose_threaded = true;
+    rose_start_threads();
     sem_t slots;
     sem_init(&slots, 0, CONNECTIONS);
     fflush(stdout);

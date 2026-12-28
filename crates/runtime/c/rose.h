@@ -45,6 +45,7 @@ typedef struct Handle { int64_t rc; void (*close)(struct Handle *); int64_t desc
 
 /* memory.c */
 extern bool rose_threaded;
+void rose_start_threads(void);
 void *rose_alloc(size_t size);
 void *rose_realloc(void *p, size_t size);
 void rose_free(void *p);
@@ -85,6 +86,9 @@ Val rose_buffer_text(Buffer *b);
 
 /* report.c */
 _Noreturn void rose_panic(const char *message, const char *at);
+
+/* system.c */
+void rose_guard_stack(void);
 
 /* task.c */
 bool rose_cancelled(void);

@@ -43,6 +43,11 @@ bool rose_heap(const RoseType *t) { return t->kind >= K_TEXT; }
  * need no atomic operations, which are far slower than plain ones. */
 bool rose_threaded;
 
+/* Written only by the first thread creator: later ones must not race readers. */
+void rose_start_threads(void) {
+    if (!rose_threaded) rose_threaded = true;
+}
+
 /* Negative for immortal objects. Atomic because other threads may be counting. */
 static bool immortal(Val v) { return __atomic_load_n(PTR(int64_t, v), __ATOMIC_RELAXED) < 0; }
 
@@ -52,14 +57,29 @@ void rose_retain(Val v) {
     else ++*PTR(int64_t, v);
 }
 
+/* Freeing recurses into the children. Past this depth they wait in a queue
+ * instead, so that a long linked structure cannot exhaust the stack. */
+#define DEPTH 2000
+
+typedef struct { Val value; const RoseType *type; } Pending;
+static _Thread_local Pending *pending;
+static _Thread_local size_t waiting, room;
+static _Thread_local int depth;
+
+/* True when this was the last reference, so the object must be destroyed. */
+static bool dropped(Val v, const RoseType *t) {
+    if (!v || !rose_heap(t) || immortal(v)) return false;
+    int64_t left = rose_threaded ? __atomic_sub_fetch(PTR(int64_t, v), 1, __ATOMIC_ACQ_REL) : --*PTR(int64_t, v);
+    return left == 0;
+}
+
+static void destroy(Val v, const RoseType *t);
+
 static void release_fields(Val *fields, const RoseVariant *variant) {
     for (int64_t i = 0; i < variant->count; i++) rose_release(fields[i], variant->fields[i].type);
 }
 
-void rose_release(Val v, const RoseType *t) {
-    if (!v || !rose_heap(t) || immortal(v)) return;
-    int64_t left = rose_threaded ? __atomic_sub_fetch(PTR(int64_t, v), 1, __ATOMIC_ACQ_REL) : --*PTR(int64_t, v);
-    if (left != 0) return;
+static void destroy(Val v, const RoseType *t) {
     switch (t->kind) {
     case K_HANDLE: PTR(Handle, v)->close(PTR(Handle, v)); break;
     case K_LIST: {
@@ -90,6 +110,33 @@ void rose_release(Val v, const RoseType *t) {
     case K_UNION: release_fields(PTR(Union, v)->fields, &t->variants[PTR(Union, v)->tag]); break;
     }
     rose_free(PTR(void, v));
+}
+
+void rose_release(Val v, const RoseType *t) {
+    if (!dropped(v, t)) return;
+    if (depth >= DEPTH) {
+        if (waiting == room) {
+            room = room ? room * 2 : 64;
+            pending = realloc(pending, room * sizeof *pending);
+            if (!pending) rose_panic("out of memory", "");
+        }
+        pending[waiting++] = (Pending){ v, t };
+        return;
+    }
+    depth++;
+    destroy(v, t);
+    depth--;
+    if (depth || !pending) return;
+    /* Back at the top: finish what was too deep. */
+    while (waiting) {
+        Pending next = pending[--waiting];
+        depth++;
+        destroy(next.value, next.type);
+        depth--;
+    }
+    free(pending);
+    pending = 0;
+    room = 0;
 }
 
 static void retain_if(Val v, const RoseType *t) {
