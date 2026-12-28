@@ -102,6 +102,11 @@ async function activation() {
   for (const { command } of manifest.contributes.commands) assert.ok(commands.has(command), command);
   // The lens commands the server sends must exist too.
   for (const command of ["roseline.references", "roseline.run", "roseline.test"]) assert.ok(commands.has(command), command);
+  // What the editor takes for a word is what a suggestion replaces. Without
+  // the `u` flag, `\p{L}` is the letters p and L.
+  const { wordPattern } = JSON.parse(fs.readFileSync(path.join(root, "language-configuration.json"), "utf8"));
+  const words = "expect gree_2 niño".match(new RegExp(wordPattern.pattern, `g${wordPattern.flags}`));
+  assert.deepStrictEqual(words, ["expect", "gree_2", "niño"]);
   for (const file of ["language-configuration.json", "snippets/rose.json"]) JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
 }
 
