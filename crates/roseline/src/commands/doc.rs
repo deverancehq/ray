@@ -34,8 +34,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
                 ItemKind::Test(_) => continue,
             };
             let selected = wanted.is_none_or(|w| {
-                [item_name.as_str(), name.as_str(), package.as_str()].contains(&w)
-                    || w == format!("{name}.{item_name}")
+                [item_name.as_str(), name.as_str(), package.as_str()].contains(&w) || w == format!("{name}.{item_name}")
             });
             if !selected || (!own && !item.public) {
                 continue;

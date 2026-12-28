@@ -21,7 +21,8 @@ impl Parser<'_> {
     pub(super) fn habit(&self) -> Option<Diagnostic> {
         if self.is("function") {
             return Some(
-                self.error("anonymous functions do not use `function`").help("write `x => value` or `(a, b) => { ... }`"),
+                self.error("anonymous functions do not use `function`")
+                    .help("write `x => value` or `(a, b) => { ... }`"),
             );
         }
         let TokenKind::Ident(word) = self.peek() else { return None };
@@ -34,7 +35,9 @@ impl Parser<'_> {
             "new" if next_is_name => {
                 let span = self.span();
                 let to = self.tokens[self.pos + 1].span.start;
-                error("`new`").help("call the type: `User(name: \"Ann\")`").fix(rose_source::Span { end: to, ..span }, "")
+                error("`new`")
+                    .help("call the type: `User(name: \"Ann\")`")
+                    .fix(rose_source::Span { end: to, ..span }, "")
             }
             "switch" if value_follows || next("(") => error("`switch`").help("use `match value { pattern => ... }`"),
             "throw" if value_follows => error("exceptions").help("use `fail Variant(...)` in a function that `fails`"),

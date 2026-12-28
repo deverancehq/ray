@@ -29,7 +29,6 @@ pub struct Fetched {
     pub hash: String,
 }
 
-
 fn open(entry: PathBuf, hash: String) -> Result<Fetched> {
     let relative = crate::read(&entry.with_extension("package"))?;
     Ok(Fetched { directory: entry.join(relative.trim()), entry, hash })
@@ -42,7 +41,11 @@ pub fn fetch(request: &Request, locked: Option<&str>) -> Result<Fetched> {
         let entry = store.join(hash);
         if entry.is_dir() {
             if cache::hash(&entry)? != hash {
-                return Err(format!("the cached copy of {} was modified: delete {}", request.source(), entry.display()));
+                return Err(format!(
+                    "the cached copy of {} was modified: delete {}",
+                    request.source(),
+                    entry.display()
+                ));
             }
             return open(entry, hash.to_string());
         }

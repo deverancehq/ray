@@ -21,7 +21,13 @@ impl Env<'_> {
         }
     }
 
-    pub fn declare_symbol(&mut self, name: &str, kind: SymbolKind, definition: Option<Span>, detail: String) -> Option<usize> {
+    pub fn declare_symbol(
+        &mut self,
+        name: &str,
+        kind: SymbolKind,
+        definition: Option<Span>,
+        detail: String,
+    ) -> Option<usize> {
         let index = self.indexing()?;
         Some(index.declare(Symbol {
             name: name.to_string(),
@@ -208,7 +214,9 @@ fn describe(env: &Env, ty: usize) -> String {
         TypeKind::Union(variants) => {
             let variants: Vec<String> = variants
                 .iter()
-                .map(|v| if v.fields.is_empty() { v.name.clone() } else { format!("{}({})", v.name, fields(&v.fields)) })
+                .map(
+                    |v| if v.fields.is_empty() { v.name.clone() } else { format!("{}({})", v.name, fields(&v.fields)) },
+                )
                 .collect();
             format!("type {} = {}", def.name, variants.join(" | "))
         }

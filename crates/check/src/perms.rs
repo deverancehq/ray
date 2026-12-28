@@ -4,8 +4,7 @@ use crate::index::SymbolKind;
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast::Permission;
 
-pub const NAMES: &[&str] =
-    &["console", "files", "network", "listen", "environment", "process", "clock", "random"];
+pub const NAMES: &[&str] = &["console", "files", "network", "listen", "environment", "process", "clock", "random"];
 
 fn explain(permission: &str) -> Option<&'static str> {
     Some(match permission {

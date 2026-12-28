@@ -76,8 +76,8 @@ impl Lowering<'_, '_> {
                 full.extend(error);
                 self.call("rose_json_parse", &full)
             }
-            B::IntegerToFloat => self.to_float(&v[0], false),
-            B::DecimalToFloat => self.to_float(&v[0], true),
+            B::IntegerToFloat => self.float_of(&v[0], false),
+            B::DecimalToFloat => self.float_of(&v[0], true),
             B::IntegerToDecimal => self.integer_to_decimal(&v[0], e.span),
             B::FloatToInteger => self.float_to_integer(&v[0], e.span),
             B::DecimalToInteger => self.body.value(format!("sdiv i64 {}, 1000000", v[0])),

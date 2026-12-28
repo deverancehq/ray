@@ -13,7 +13,9 @@ pub fn convert(analysis: &Analysis, d: &rose_source::Diagnostic) -> Diagnostic {
     let related = d
         .secondary
         .iter()
-        .filter_map(|l| Some(DiagnosticRelatedInformation { location: analysis.location(l.span)?, message: l.text.clone() }))
+        .filter_map(|l| {
+            Some(DiagnosticRelatedInformation { location: analysis.location(l.span)?, message: l.text.clone() })
+        })
         .collect::<Vec<_>>();
     Diagnostic {
         range: analysis.range(d.span),

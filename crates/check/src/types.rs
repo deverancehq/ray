@@ -43,9 +43,7 @@ fn keyable(env: &Env, ty: &Type, seen: &mut Vec<usize>) -> bool {
                 TypeKind::Handle => false,
                 TypeKind::Newtype(inner) => keyable(env, inner, seen),
                 TypeKind::Record(fields) => fields.iter().all(|f| keyable(env, &f.ty, seen)),
-                TypeKind::Union(variants) => {
-                    variants.iter().flat_map(|v| &v.fields).all(|f| keyable(env, &f.ty, seen))
-                }
+                TypeKind::Union(variants) => variants.iter().flat_map(|v| &v.fields).all(|f| keyable(env, &f.ty, seen)),
             }
         }
         _ => true,
@@ -58,7 +56,8 @@ pub fn readable(env: &Env, ty: &Type, seen: &mut Vec<usize>) -> bool {
         Type::Function(..) => false,
         Type::List(item) | Type::Optional(item) => readable(env, item, seen),
         Type::Map(key, value) => {
-            let simple = matches!(**value, Type::Never) || matches!(plain(env, key), Type::Text | Type::Integer | Type::Unknown);
+            let simple =
+                matches!(**value, Type::Never) || matches!(plain(env, key), Type::Text | Type::Integer | Type::Unknown);
             simple && readable(env, key, seen) && readable(env, value, seen)
         }
         Type::Named(id) => {
@@ -74,7 +73,9 @@ pub fn readable(env: &Env, ty: &Type, seen: &mut Vec<usize>) -> bool {
                 TypeKind::Handle => false,
                 TypeKind::Newtype(inner) => readable(env, inner, seen),
                 TypeKind::Record(fields) => fields.iter().all(|f| readable(env, &f.ty, seen)),
-                TypeKind::Union(variants) => variants.iter().flat_map(|v| &v.fields).all(|f| readable(env, &f.ty, seen)),
+                TypeKind::Union(variants) => {
+                    variants.iter().flat_map(|v| &v.fields).all(|f| readable(env, &f.ty, seen))
+                }
             }
         }
         _ => true,
@@ -259,9 +260,10 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
                 let builtins = ["Text", "Integer", "Decimal", "Float", "Boolean", "List", "Map", "Set"];
                 let known: Vec<&str> =
                     scope.types.keys().chain(env.prelude.types.keys()).map(String::as_str).chain(builtins).collect();
-                let library = expr.path.first().filter(|first| {
-                    expr.path.len() == 2 && env.library_names().contains(&first.as_str())
-                });
+                let library = expr
+                    .path
+                    .first()
+                    .filter(|first| expr.path.len() == 2 && env.library_names().contains(&first.as_str()));
                 let mut d = Diagnostic::error("type", expr.span, format!("the type `{name}` does not exist"));
                 d = match library {
                     Some(library) => d.help(format!("add `import {library}`")),

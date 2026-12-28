@@ -172,7 +172,10 @@ impl Lowering<'_, '_> {
         let map = self.call("rose_map_new", &[("ptr", &key)]);
         let descriptor = self.emitter.descriptor(ty);
         for pair in values.chunks(2) {
-            self.call_void("rose_map_set", &[("i64", &map), ("i64", &pair[0]), ("i64", &pair[1]), ("ptr", &descriptor)]);
+            self.call_void(
+                "rose_map_set",
+                &[("i64", &map), ("i64", &pair[0]), ("i64", &pair[1]), ("ptr", &descriptor)],
+            );
         }
         map
     }

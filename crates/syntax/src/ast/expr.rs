@@ -98,17 +98,45 @@ pub enum ExprKind {
     Boolean(bool),
     None,
     Name(String),
-    Field { base: Box<Expr>, name: String, name_span: Span },
-    Call { callee: Box<Expr>, type_args: Vec<TypeExpr>, args: Vec<Arg> },
-    Index { base: Box<Expr>, index: Box<Expr> },
+    Field {
+        base: Box<Expr>,
+        name: String,
+        name_span: Span,
+    },
+    Call {
+        callee: Box<Expr>,
+        type_args: Vec<TypeExpr>,
+        args: Vec<Arg>,
+    },
+    Index {
+        base: Box<Expr>,
+        index: Box<Expr>,
+    },
     List(Vec<Expr>),
     /// `{key: value, ...}`; also the empty map `{}`.
     Map(Vec<(Expr, Expr)>),
-    Unary { op: UnaryOp, value: Box<Expr> },
-    Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> },
-    Try { value: Box<Expr>, or_fail: Option<OrFail> },
+    Unary {
+        op: UnaryOp,
+        value: Box<Expr>,
+    },
+    Binary {
+        op: BinaryOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    Try {
+        value: Box<Expr>,
+        or_fail: Option<OrFail>,
+    },
     Group(Box<Expr>),
-    Match { subject: Box<Expr>, arms: Vec<Arm> },
+    Match {
+        subject: Box<Expr>,
+        arms: Vec<Arm>,
+    },
     /// `x => value` or `(a, b) => { ... }`.
-    Lambda { params: Vec<LambdaParam>, body: Block, braced: bool },
+    Lambda {
+        params: Vec<LambdaParam>,
+        body: Block,
+        braced: bool,
+    },
 }

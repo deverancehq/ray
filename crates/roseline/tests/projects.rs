@@ -40,8 +40,14 @@ fn a_package_from_a_monorepo_is_locked_and_limited() {
     let sandbox = Sandbox::new("monorepo");
     sandbox.write("mono/roseline.toml", "[workspace]\nmembers = [\"util\", \"billing\"]\n");
     sandbox.write("mono/util/roseline.toml", "[package]\nname = \"util\"\n");
-    sandbox.write("mono/util/source/index.rose", "public function shout(text: Text): Text {\n  return text.toUpperCase()\n}\n");
-    sandbox.write("mono/billing/roseline.toml", "[package]\nname = \"billing\"\n\n[dependencies]\nutil = { path = \"../util\" }\n");
+    sandbox.write(
+        "mono/util/source/index.rose",
+        "public function shout(text: Text): Text {\n  return text.toUpperCase()\n}\n",
+    );
+    sandbox.write(
+        "mono/billing/roseline.toml",
+        "[package]\nname = \"billing\"\n\n[dependencies]\nutil = { path = \"../util\" }\n",
+    );
     sandbox.write(
         "mono/billing/source/index.rose",
         "import util\nimport time\n\n/// ```\n/// line = invoice(3)\n/// ```\npublic function invoice(total: Integer): Text {\n  return util.shout(\"total {total}\")\n}\n\npublic function stamp(): Integer uses clock {\n  return Integer(time.now())\n}\n",
@@ -56,13 +62,19 @@ fn a_package_from_a_monorepo_is_locked_and_limited() {
     let repository = sandbox.path.join("mono").display().to_string();
     let added = ok(&sandbox, "shop", &["add", &format!("{repository}#billing@1.0.0")]);
     assert!(added.contains("asks for: clock"), "{added}");
-    sandbox.write("shop/source/main.rose", "import billing\n\nfunction main() uses console {\n  print(billing.invoice(5))\n}\n");
+    sandbox.write(
+        "shop/source/main.rose",
+        "import billing\n\nfunction main() uses console {\n  print(billing.invoice(5))\n}\n",
+    );
 
     let refused = sandbox.roseline("shop", &["check"]);
     assert!(!refused.status.success() && text(&refused).contains("is not allowed"), "{}", text(&refused));
 
     let manifest = std::fs::read_to_string(sandbox.path.join("shop/roseline.toml")).expect("manifest");
-    sandbox.write("shop/roseline.toml", &manifest.replace("version = \"1.0.0\" }", "version = \"1.0.0\", allow = [\"clock\"] }"));
+    sandbox.write(
+        "shop/roseline.toml",
+        &manifest.replace("version = \"1.0.0\" }", "version = \"1.0.0\", allow = [\"clock\"] }"),
+    );
     assert!(ok(&sandbox, "shop", &["run"]).contains("TOTAL 5"));
     assert!(ok(&sandbox, "shop", &["doc", "billing"]).contains("public function invoice(total: Integer): Text"));
     let lock = std::fs::read_to_string(sandbox.path.join("shop/roseline.lock")).expect("lock");
@@ -195,9 +207,7 @@ function main() uses console, listen {{
 fn check_only_rechecks_what_a_change_reaches() {
     let sandbox = Sandbox::new("incremental");
     ok(&sandbox, ".", &["new", "inc"]);
-    let library = |body: &str, ret: &str| {
-        format!("public function answer(): {ret} {{\n  return {body}\n}}\n")
-    };
+    let library = |body: &str, ret: &str| format!("public function answer(): {ret} {{\n  return {body}\n}}\n");
     sandbox.write("inc/source/values.rose", &library("1", "Integer"));
     sandbox.write("inc/source/other.rose", "public function two(): Integer {\n  return 2\n}\n");
     sandbox.write(
@@ -267,7 +277,10 @@ fn the_old_app_prefix_is_rewritten() {
     let sandbox = Sandbox::new("old-prefix");
     sandbox.write("roseline.toml", "[package]\nname = \"old\"\n");
     sandbox.write("source/values.rose", "public function answer(): Integer {\n  return 42\n}\n");
-    sandbox.write("source/main.rose", "import app.values\n\nfunction main() uses console {\n  print(values.answer())\n}\n");
+    sandbox.write(
+        "source/main.rose",
+        "import app.values\n\nfunction main() uses console {\n  print(values.answer())\n}\n",
+    );
     let fixed = sandbox.roseline(".", &["check", "--fix"]);
     let main = std::fs::read_to_string(sandbox.path.join("source/main.rose")).expect("main");
     assert!(main.starts_with("import source.values\n"), "{main}\n{fixed:?}");
@@ -299,4 +312,111 @@ fn names_can_be_imported_one_by_one() {
     sandbox.roseline(".", &["check", "--fix"]);
     let main = std::fs::read_to_string(sandbox.path.join("source/main.rose")).expect("main");
     assert!(main.starts_with("import source.users { greet, User }\n"), "{main}");
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0").expect("port").local_addr().expect("address").port()
+}
+
+fn wait_for(port: u16) {
+    for attempt in 0.. {
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            return;
+        }
+        assert!(attempt < 100, "nothing listens on {port}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn tls_is_served_and_checked_on_both_sides() {
+    let sandbox = Sandbox::new("tls");
+    let port = free_port();
+    let made = Command::new("openssl")
+        .args(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost"])
+        .args(["-addext", "subjectAltName=DNS:localhost", "-keyout", "key.pem", "-out", "cert.pem"])
+        .current_dir(&sandbox.path)
+        .output()
+        .expect("openssl");
+    assert!(made.status.success(), "{}", text(&made));
+    sandbox.write(
+        "server.rose",
+        &format!(
+            "import http {{ Error, Reply, Request, reply, serveSecure }}\n\n\
+             function handle(request: Request): Reply {{\n  return reply(status: 200, body: \"over {{request.path}}\")\n}}\n\n\
+             function main() fails Error uses listen, files {{\n  \
+             try serveSecure(address: \"127.0.0.1\", port: {port}, certificate: \"cert.pem\", key: \"key.pem\", handler: handle)\n}}\n"
+        ),
+    );
+    sandbox.write(
+        "client.rose",
+        &format!(
+            "import net {{ Connection, Error, secure }}\nimport bytes\n\n\
+             function ask(connection: Connection) fails Error uses console {{\n  \
+             try connection.send(bytes.of(\"GET /tls HTTP/1.1\\r\\nConnection: close\\r\\n\\r\\n\"))\n  \
+             answer = try connection.receive(4096)\n  print(bytes.toText(answer))\n}}\n\n\
+             function main() uses console, network(\"localhost\") {{\n  \
+             match secure(host: \"localhost\", port: {port}, timeout: 5000) {{\n    \
+             connection: Connection => match ask(connection) {{\n      value: Unit => {{}}\n      error: Error => print(error.message)\n    }}\n    \
+             error: Error => print(error.message)\n  }}\n}}\n"
+        ),
+    );
+    ok(&sandbox, ".", &["build", "server.rose", "-o", "server"]);
+    ok(&sandbox, ".", &["build", "client.rose", "-o", "client"]);
+    let _server =
+        Running(Command::new(sandbox.path.join("server")).current_dir(&sandbox.path).spawn().expect("server"));
+    wait_for(port);
+    let run = |trusted: bool| {
+        let mut client = Command::new(sandbox.path.join("client"));
+        if trusted {
+            client.env("SSL_CERT_FILE", sandbox.path.join("cert.pem"));
+        }
+        text(&client.output().expect("client"))
+    };
+    let answer = run(true);
+    assert!(answer.contains("200 OK") && answer.contains("over /tls"), "{answer}");
+    // A certificate nobody vouches for is refused.
+    let refused = run(false);
+    assert!(refused.contains("TLS handshake failed"), "{refused}");
+}
+
+/// Runs only with a server to talk to: `ROSELINE_TEST_POSTGRES=<port>`, user,
+/// password and database all `rose`.
+#[test]
+fn postgres_round_trips_values() {
+    let Ok(port) = std::env::var("ROSELINE_TEST_POSTGRES") else { return };
+    let sandbox = Sandbox::new("postgres");
+    sandbox.write(
+        "p.rose",
+        &format!(
+            r#"import postgres {{ Error, connect }}
+
+type Row {{ id: Integer, name: Text, amount: Decimal, note: Text? }}
+
+function run(password: Text) fails Error uses console, network("127.0.0.1") {{
+  db = try connect(host: "127.0.0.1", port: {port}, database: "rose", user: "rose", password: password, secure: false)
+  _ = try db.execute("create temporary table t (id int, name text, amount numeric(20,6), note text)")
+  _ = try db.executeWith("insert into t values (:id, :name, :amount, :note)", Row(id: 1, name: "a'b", amount: 9.5, note: none))
+  rows: List<Row> = try db.query("select * from t")
+  total: List<Float> = try db.query("select sum(amount) from t")
+  print("{{rows}} {{total}}")
+}}
+
+function attempt(password: Text) uses console, network("127.0.0.1") {{
+  match run(password) {{
+    value: Unit => print("done")
+    error: Error => print(error.message)
+  }}
+}}
+
+function main() uses console, network("127.0.0.1") {{
+  attempt("rose")
+  attempt("wrong")
+}}
+"#
+        ),
+    );
+    let output = ok(&sandbox, ".", &["run", "p.rose"]);
+    assert!(output.contains("Row(id: 1, name: \"a'b\", amount: 9.5, note: none)] [9.5]"), "{output}");
+    assert!(output.contains("password authentication failed"), "{output}");
 }

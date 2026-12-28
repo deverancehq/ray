@@ -24,7 +24,8 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
             cache.save(&failed_modules(&target, &diagnostics));
         }
         let input = &target.loaded.input;
-        let skipped = input.unchanged.iter().filter(|&&m| Some(input.modules[m].package) != input.library_package).count();
+        let skipped =
+            input.unchanged.iter().filter(|&&m| Some(input.modules[m].package) != input.library_package).count();
         if fix && round < ROUNDS && apply(&target, &diagnostics)? {
             continue;
         }

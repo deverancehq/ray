@@ -312,8 +312,16 @@ impl Parser<'_> {
                 TextPart::Code(from, to) => {
                     let (tokens, _) = lex(self.file, self.source, from, to)?;
                     let depth = self.depth;
-                    let mut inner =
-                        Parser { source: self.source, file: self.file, tokens, pos: 0, statement: 0, comments: &[], depth, errors: Vec::new() };
+                    let mut inner = Parser {
+                        source: self.source,
+                        file: self.file,
+                        tokens,
+                        pos: 0,
+                        statement: 0,
+                        comments: &[],
+                        depth,
+                        errors: Vec::new(),
+                    };
                     let expr = inner.expr()?;
                     if !inner.at_end() {
                         return Err(inner.error("unexpected code inside `{}`"));

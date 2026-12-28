@@ -2,7 +2,20 @@
 //! forward would hang an editor, so this fails by never ending.
 
 const BREAKS: &[&str] = &[
-    "\n)", "\n]", "\n}", "\n,", " +\n)", " =\n)", " <\n)}", " &&\n,", ".\n)", "(\n}", " =\n]", " +\n}\n)", " in\n)", " return\n)",
+    "\n)",
+    "\n]",
+    "\n}",
+    "\n,",
+    " +\n)",
+    " =\n)",
+    " <\n)}",
+    " &&\n,",
+    ".\n)",
+    "(\n}",
+    " =\n]",
+    " +\n}\n)",
+    " in\n)",
+    " return\n)",
 ];
 
 #[test]

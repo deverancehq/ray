@@ -1,8 +1,8 @@
 //! Global symbol tables shared by all checking passes.
 use crate::Input;
-use rose_syntax::ast;
 use rose_hir::{Program, Type};
 use rose_source::{Diagnostic, Diagnostics, Span};
+use rose_syntax::ast;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug)]
@@ -210,7 +210,11 @@ impl<'a> Env<'a> {
     pub fn exporter(&self, module: usize, name: &str) -> Option<String> {
         let package = self.input.modules[module].package;
         let has = |scope: &Scope| {
-            scope.functions.get(name).map(|s| s.public).or_else(|| scope.types.get(name).map(|s| s.public))
+            scope
+                .functions
+                .get(name)
+                .map(|s| s.public)
+                .or_else(|| scope.types.get(name).map(|s| s.public))
                 .or_else(|| scope.constants.get(name).map(|s| s.public))
                 .or_else(|| scope.variants.get(name).map(|s| s.public))
                 == Some(true)
@@ -230,7 +234,8 @@ impl<'a> Env<'a> {
     ) -> Option<T> {
         match path {
             [name] => {
-                let found = table(&self.scopes[module]).get(name).or_else(|| table(&self.prelude).get(name)).map(|s| s.item);
+                let found =
+                    table(&self.scopes[module]).get(name).or_else(|| table(&self.prelude).get(name)).map(|s| s.item);
                 if found.is_some() {
                     if let Some(imported) = self.imported.get_mut(&(module, name.clone())) {
                         imported.used = true;

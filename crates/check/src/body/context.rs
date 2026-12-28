@@ -106,7 +106,14 @@ impl<'e, 'a> FnContext<'e, 'a> {
         result
     }
 
-    pub fn new(env: &'e mut Env<'a>, module: usize, ret: Type, fails: Option<Type>, uses: Vec<Perm>, f: &ast::Function) -> Self {
+    pub fn new(
+        env: &'e mut Env<'a>,
+        module: usize,
+        ret: Type,
+        fails: Option<Type>,
+        uses: Vec<Perm>,
+        f: &ast::Function,
+    ) -> Self {
         FnContext {
             yielding: None,
             hint: None,
@@ -232,9 +239,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
         let frames = std::iter::once(&self.frame).chain(&self.outer);
         frames
             .flat_map(|f| {
-                f.scopes
-                    .iter()
-                    .flat_map(move |s| s.0.iter().map(move |(n, id)| (n.clone(), f.locals[*id].ty.clone())))
+                f.scopes.iter().flat_map(move |s| s.0.iter().map(move |(n, id)| (n.clone(), f.locals[*id].ty.clone())))
             })
             .collect()
     }
@@ -260,8 +265,14 @@ impl<'e, 'a> FnContext<'e, 'a> {
             self.env.report(d);
         }
         let id = self.hidden(name, ty, mutable);
-        self.frame.usage[id] =
-            Usage { span, read: false, written: false, must_use: must_use && name != "_", statement: None, symbol: None };
+        self.frame.usage[id] = Usage {
+            span,
+            read: false,
+            written: false,
+            must_use: must_use && name != "_",
+            statement: None,
+            symbol: None,
+        };
         if name != "_" {
             self.index_local(id, name, span, crate::index::SymbolKind::Local);
         }
@@ -324,7 +335,8 @@ impl<'e, 'a> FnContext<'e, 'a> {
         self.missing.push(need.clone());
         let shown = perms::show(&need);
         let at = Span { file: self.file, start: self.signature_end, end: self.signature_end };
-        let insert = if self.has_uses || self.missing.len() > 1 { format!(", {shown}") } else { format!("\n  uses {shown}") };
+        let insert =
+            if self.has_uses || self.missing.len() > 1 { format!(", {shown}") } else { format!("\n  uses {shown}") };
         self.env.report(
             Diagnostic::error("permission", span, format!("missing permission `{shown}`"))
                 .label(format!("this needs `{shown}`"))

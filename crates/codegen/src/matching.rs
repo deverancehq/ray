@@ -78,7 +78,8 @@ impl Lowering<'_, '_> {
     pub fn match_result(&mut self, call: &Expr, ok: Option<LocalId>, success: &Block, arms: &[UnionArm]) {
         let (result, error) = self.fallible(call);
         let ty = call.fails.clone().unwrap_or(Type::Unknown);
-        let (failed, passed, done) = (self.body.label("failed"), self.body.label("passed"), self.body.label("endmatch"));
+        let (failed, passed, done) =
+            (self.body.label("failed"), self.body.label("passed"), self.body.label("endmatch"));
         self.body.branch_nonzero(&error, &failed, &passed);
 
         self.body.start(&passed);

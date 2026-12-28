@@ -52,7 +52,11 @@ fn unclosed(line: &str) -> Vec<char> {
             '(' => open.push(')'),
             '[' => open.push(']'),
             // `List<`, not `a < b`: a type name right before it.
-            '<' if line[..at].rsplit(|c: char| !text::is_word(c)).next().is_some_and(|w| w.starts_with(char::is_uppercase)) => {
+            '<' if line[..at]
+                .rsplit(|c: char| !text::is_word(c))
+                .next()
+                .is_some_and(|w| w.starts_with(char::is_uppercase)) =>
+            {
                 open.push('>')
             }
             ')' | ']' | '}' | '>' if open.last() == Some(&c) => {
@@ -194,7 +198,8 @@ fn convert(item: &Item, source: &str) -> CompletionItem {
     out.sort_text = Some(format!("{rank}{}", item.label));
     if let Some(library) = &item.import {
         out.additional_text_edits = Some(vec![add_import(source, library)]);
-        out.label_details = Some(CompletionItemLabelDetails { detail: None, description: Some(format!("import {library}")) });
+        out.label_details =
+            Some(CompletionItemLabelDetails { detail: None, description: Some(format!("import {library}")) });
     }
     out
 }
@@ -323,8 +328,7 @@ pub fn complete(workspace: &mut Workspace, params: CompletionParams) -> Result<V
         }
     }
     let analysis = analysis.ok_or("nothing to complete")?;
-    let mut items: Vec<CompletionItem> =
-        analysis.index.completions.iter().map(|item| convert(item, &source)).collect();
+    let mut items: Vec<CompletionItem> = analysis.index.completions.iter().map(|item| convert(item, &source)).collect();
     // The parentheses are already there.
     if source[word_end..].starts_with('(') {
         for item in items.iter_mut().filter(|i| i.insert_text.as_deref().is_some_and(|t| t.contains('('))) {

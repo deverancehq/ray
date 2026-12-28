@@ -1,6 +1,6 @@
-use crate::features::member_docs;
 use crate::builtins;
 use crate::features::completion::patched;
+use crate::features::member_docs;
 use crate::text;
 use crate::workspace::Workspace;
 use lsp_types::*;
@@ -46,7 +46,8 @@ pub fn help(workspace: &mut Workspace, params: SignatureHelpParams) -> Result<Op
                     .iter()
                     .map(|p| {
                         let name = p.split(':').next().unwrap_or_default();
-                        let documentation = members.iter().find(|m| m.0 == name).map(|m| crate::features::documented(m.1));
+                        let documentation =
+                            members.iter().find(|m| m.0 == name).map(|m| crate::features::documented(m.1));
                         ParameterInformation { label: ParameterLabel::Simple(p.clone()), documentation }
                     })
                     .collect(),

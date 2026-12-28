@@ -10,8 +10,10 @@ impl Parser<'_> {
         }
         let kind = if self.eat("none") {
             PatternKind::None
-        } else if matches!(self.peek(), TokenKind::Integer(_) | TokenKind::Text(_) | TokenKind::Keyword("true" | "false"))
-            || self.is("-")
+        } else if matches!(
+            self.peek(),
+            TokenKind::Integer(_) | TokenKind::Text(_) | TokenKind::Keyword("true" | "false")
+        ) || self.is("-")
         {
             PatternKind::Literal(self.expr()?)
         } else {

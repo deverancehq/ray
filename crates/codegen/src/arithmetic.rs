@@ -140,7 +140,7 @@ impl Lowering<'_, '_> {
         self.body.value(format!("fptosi double {a} to i64"))
     }
 
-    pub fn to_float(&mut self, v: &str, decimal: bool) -> String {
+    pub fn float_of(&mut self, v: &str, decimal: bool) -> String {
         let mut out = self.body.value(format!("sitofp i64 {v} to double"));
         if decimal {
             out = self.body.value(format!("fdiv double {out}, 1.0e6"));

@@ -1,9 +1,9 @@
 //! Calls of functions and constructors.
 use super::context::FnContext;
-use crate::generics::{self, Bindings};
-use crate::index::{Call, Item, SymbolKind, CURSOR};
 use super::expr::{node, unknown};
 use crate::env::{Bound, ModuleRef, Native, Perm, Signature};
+use crate::generics::{self, Bindings};
+use crate::index::{Call, Item, SymbolKind, CURSOR};
 use crate::perms;
 use crate::types::repr;
 use rose_hir::{Builtin, Expr, ExprKind, Type, TypeKind};
@@ -97,12 +97,8 @@ impl FnContext<'_, '_> {
         let Some(at) = self.callee else { return };
         self.env.record_builtin_at(at, SymbolKind::Function, detail, None);
         let parameters: Vec<String> = parameters.iter().map(|p| p.to_string()).collect();
-        let arguments = args
-            .iter()
-            .enumerate()
-            .take(parameters.len())
-            .map(|(i, a)| (a.value.span, i, a.name.is_some()))
-            .collect();
+        let arguments =
+            args.iter().enumerate().take(parameters.len()).map(|(i, a)| (a.value.span, i, a.name.is_some())).collect();
         let name = detail.trim_start_matches("function ").split('(').next().unwrap_or_default();
         let label = format!("{name}({})", parameters.join(", "));
         self.env.record_call(Call { span, label, parameters, arguments, documentation: None });
@@ -126,7 +122,7 @@ impl FnContext<'_, '_> {
                     .iter()
                     .map(|a| {
                         let v = self.expr(&a.value, None);
-                        self.to_text(v)
+                        self.as_text(v)
                     })
                     .collect::<Vec<_>>();
                 if values.len() != 1 {
@@ -143,7 +139,9 @@ impl FnContext<'_, '_> {
             "Text" | "Integer" | "Decimal" | "Float" => self.conversion(name, args, span),
             "Map" => {
                 self.env.report(
-                    Diagnostic::error("syntax", span, "an empty map is written `{}`").help("write `{}`").fix(span, "{}"),
+                    Diagnostic::error("syntax", span, "an empty map is written `{}`")
+                        .help("write `{}`")
+                        .fix(span, "{}"),
                 );
                 match expected {
                     Some(t) => node(ExprKind::Map(Vec::new()), t.clone(), span),
@@ -162,7 +160,9 @@ impl FnContext<'_, '_> {
         let value = self.expr(&arg.value, None);
         let from = repr(self.env, &value.ty);
         let builtin = match (target, &from) {
-            ("Text", Type::Text) | ("Integer", Type::Integer) | ("Decimal", Type::Decimal) | ("Float", Type::Float) => None,
+            ("Text", Type::Text) | ("Integer", Type::Integer) | ("Decimal", Type::Decimal) | ("Float", Type::Float) => {
+                None
+            }
             ("Text", _) => Some(Builtin::ToText),
             ("Integer", Type::Float) => Some(Builtin::FloatToInteger),
             ("Integer", Type::Decimal) => Some(Builtin::DecimalToInteger),
@@ -422,7 +422,11 @@ impl FnContext<'_, '_> {
                     return Expr { ty: Type::Named(id), span, ..value };
                 }
                 TypeKind::Handle => {
-                    self.error("type", name_span, format!("`{shown}` cannot be built: a function of its library opens it"));
+                    self.error(
+                        "type",
+                        name_span,
+                        format!("`{shown}` cannot be built: a function of its library opens it"),
+                    );
                     return unknown(span);
                 }
                 TypeKind::Union(_) => {
@@ -432,12 +436,12 @@ impl FnContext<'_, '_> {
             }
         }
         let known = self.known_names();
-        let mut d = Diagnostic::error("name", name_span, format!("`{shown}` does not exist"))
-            .label("not found")
-            .help(match self.env.exporter(self.module, &shown) {
+        let mut d = Diagnostic::error("name", name_span, format!("`{shown}` does not exist")).label("not found").help(
+            match self.env.exporter(self.module, &shown) {
                 Some(import) => format!("write `{import}`"),
                 None => "check the name; if it lives in another module, import it and mark it `public`".into(),
-            });
+            },
+        );
         if path.len() == 1 && name_span.end - name_span.start > shown.len() as u32 {
             let at = Span { end: name_span.start + shown.len() as u32, ..name_span };
             d = d.did_you_mean(at, &shown, known.iter().map(String::as_str));
@@ -628,7 +632,8 @@ impl FnContext<'_, '_> {
             }
             slots[index] = Some(arg);
         }
-        let missing: Vec<&str> = params.iter().zip(&slots).filter(|(_, s)| s.is_none()).map(|(p, _)| p.0.as_str()).collect();
+        let missing: Vec<&str> =
+            params.iter().zip(&slots).filter(|(_, s)| s.is_none()).map(|(p, _)| p.0.as_str()).collect();
         if !missing.is_empty() {
             self.error("type", span, format!("`{callee}` is missing: {}", missing.join(", ")));
         }
@@ -660,16 +665,20 @@ impl FnContext<'_, '_> {
 
     /// For signature help, parameter hints and the names that can be written
     /// at the cursor.
-    fn describe_call(&mut self, callee: &str, params: &[(String, Type)], args: &[ast::Arg], slots: &[Option<&ast::Arg>], span: Span) {
+    fn describe_call(
+        &mut self,
+        callee: &str,
+        params: &[(String, Type)],
+        args: &[ast::Arg],
+        slots: &[Option<&ast::Arg>],
+        span: Span,
+    ) {
         if self.env.index.is_none() {
             return;
         }
         let shown: Vec<String> = params.iter().map(|(n, t)| format!("{n}: {}", self.env.type_name(t))).collect();
-        let arguments = slots
-            .iter()
-            .enumerate()
-            .filter_map(|(i, arg)| arg.map(|a| (a.value.span, i, a.name.is_some())))
-            .collect();
+        let arguments =
+            slots.iter().enumerate().filter_map(|(i, arg)| arg.map(|a| (a.value.span, i, a.name.is_some()))).collect();
         let label = format!("{callee}({})", shown.join(", "));
         self.env.record_call(Call { span, label, parameters: shown.clone(), arguments, documentation: None });
         let typing = args.iter().any(|a| {

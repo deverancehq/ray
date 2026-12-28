@@ -34,7 +34,9 @@ pub fn legend() -> SemanticTokensLegend {
 }
 
 /// Start offset to (end, type, modifiers), without overlaps.
-fn collect(workspace: &mut Workspace, uri: &Url) -> Result<(String, BTreeMap<usize, (usize, u32, u32)>), String> {
+type Tokens = BTreeMap<usize, (usize, u32, u32)>;
+
+fn collect(workspace: &mut Workspace, uri: &Url) -> Result<(String, Tokens), String> {
     let (analysis, file, source) = workspace.at(uri)?;
     let mut found = BTreeMap::new();
     for o in analysis.index.occurrences.iter().filter(|o| o.span.file == file) {
@@ -56,7 +58,7 @@ fn collect(workspace: &mut Workspace, uri: &Url) -> Result<(String, BTreeMap<usi
         };
         // Only types are marked: themes give library functions another colour,
         // and TypeScript does not tell them apart.
-        let library = symbol.kind == SymbolKind::Type && symbol.definition.map_or(true, |d| !analysis.editable(d.file));
+        let library = symbol.kind == SymbolKind::Type && symbol.definition.is_none_or(|d| !analysis.editable(d.file));
         let mutable = symbol.detail.starts_with("mutable ");
         let modifiers = u32::from(o.is_definition) | (u32::from(library) << 1) | (u32::from(mutable) << 2);
         let (start, end) = (o.span.start as usize, o.span.end as usize);

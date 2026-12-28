@@ -34,8 +34,14 @@ fn missing_arms(source: &str, d: &rose_source::Diagnostic) -> Option<TextEdit> {
         return None;
     }
     // The help lists the patterns between backticks.
-    let arms: Vec<&str> =
-        d.help.as_ref()?.split('`').skip(1).step_by(2).filter(|a| a.ends_with("=> ...") && !a.starts_with('_')).collect();
+    let arms: Vec<&str> = d
+        .help
+        .as_ref()?
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|a| a.ends_with("=> ...") && !a.starts_with('_'))
+        .collect();
     let open = d.span.start as usize + source[d.span.start as usize..].find('{')?;
     let mut depth = 0;
     let close = source[open..].char_indices().find_map(|(i, c)| {
@@ -105,7 +111,8 @@ fn fix_all(analysis: &Analysis, file: u32, source: &str, uri: &Url) -> Option<Co
         keep
     });
     let edits: Vec<TextEdit> = fixes.iter().map(|&(s, e, new)| replace(source, s, e, new)).collect();
-    (!edits.is_empty()).then(|| action("Fix all problems with a sure solution", CodeActionKind::SOURCE_FIX_ALL, uri, edits))
+    (!edits.is_empty())
+        .then(|| action("Fix all problems with a sure solution", CodeActionKind::SOURCE_FIX_ALL, uri, edits))
 }
 
 /// Sorted, without the unused ones: libraries, then this project.
@@ -156,14 +163,14 @@ pub fn actions(workspace: &mut Workspace, params: CodeActionParams) -> Result<Ve
     }
     let only = params.context.only.clone();
     let wanted = |kind: &CodeActionKind| {
-        only.as_ref().map_or(true, |list| list.iter().any(|k| kind.as_str().starts_with(k.as_str())))
+        only.as_ref().is_none_or(|list| list.iter().any(|k| kind.as_str().starts_with(k.as_str())))
     };
     let mut out = quick_fixes(&analysis, file, &source, &uri, params.range);
     out.extend(fix_all(&analysis, file, &source, &uri));
     out.extend(organise_imports(&analysis, file, &source, &uri));
-    if only.as_ref().map_or(true, |list| list.iter().any(|k| k.as_str().starts_with("refactor"))) {
+    if only.as_ref().is_none_or(|list| list.iter().any(|k| k.as_str().starts_with("refactor"))) {
         out.extend(refactor::all(workspace, &analysis, file, &source, &uri, params.range));
     }
-    out.retain(|a| a.kind.as_ref().is_some_and(&wanted));
+    out.retain(|a| a.kind.as_ref().is_some_and(wanted));
     Ok(out)
 }

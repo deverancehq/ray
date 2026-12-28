@@ -30,12 +30,18 @@ impl Printer<'_> {
                     self.list(("<", ">"), type_args, false, |a| a.span, Self::type_expr);
                 }
                 let multiline = args.first().is_some_and(|a| self.broken(callee.span.end, a.value.span.start));
-                self.list(("(", ")"), args, multiline, |a| a.value.span, |p, a| {
-                    if let Some(name) = &a.name {
-                        p.push(&format!("{name}: "));
-                    }
-                    p.expr(&a.value);
-                });
+                self.list(
+                    ("(", ")"),
+                    args,
+                    multiline,
+                    |a| a.value.span,
+                    |p, a| {
+                        if let Some(name) = &a.name {
+                            p.push(&format!("{name}: "));
+                        }
+                        p.expr(&a.value);
+                    },
+                );
             }
             ExprKind::Index { base, index } => {
                 self.expr(base);
@@ -50,11 +56,17 @@ impl Printer<'_> {
             ExprKind::Map(entries) if entries.is_empty() => self.push("{}"),
             ExprKind::Map(entries) => {
                 let multiline = entries.first().is_some_and(|(k, _)| self.broken(e.span.start, k.span.start));
-                self.list(("{", "}"), entries, multiline, |(k, v)| k.span.to(v.span), |p, (key, value)| {
-                    p.expr(key);
-                    p.push(": ");
-                    p.expr(value);
-                });
+                self.list(
+                    ("{", "}"),
+                    entries,
+                    multiline,
+                    |(k, v)| k.span.to(v.span),
+                    |p, (key, value)| {
+                        p.expr(key);
+                        p.push(": ");
+                        p.expr(value);
+                    },
+                );
             }
             ExprKind::Unary { op, value } => {
                 self.push(if *op == UnaryOp::Not { "!" } else { "-" });

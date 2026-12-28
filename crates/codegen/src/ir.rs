@@ -43,7 +43,12 @@ impl Module {
         }
         let name = self.global("text");
         let len = value.len();
-        let body = format!("{{ i64, i64, [{} x i8] }} {{ i64 -1, i64 {len}, [{} x i8] c\"{}\\00\" }}, align 8", len + 1, len + 1, escape(value.as_bytes()));
+        let body = format!(
+            "{{ i64, i64, [{} x i8] }} {{ i64 -1, i64 {len}, [{} x i8] c\"{}\\00\" }}, align 8",
+            len + 1,
+            len + 1,
+            escape(value.as_bytes())
+        );
         self.define_global(&name, &body);
         let constant = format!("ptrtoint (ptr {name} to i64)");
         self.texts.insert(value.to_string(), constant.clone());

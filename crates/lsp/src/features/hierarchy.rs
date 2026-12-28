@@ -102,6 +102,8 @@ pub fn outgoing(
     }
     Ok(found
         .into_iter()
-        .filter_map(|(callee, from_ranges)| Some(CallHierarchyOutgoingCall { to: item(&analysis, callee)?, from_ranges }))
+        .filter_map(|(callee, from_ranges)| {
+            Some(CallHierarchyOutgoingCall { to: item(&analysis, callee)?, from_ranges })
+        })
         .collect())
 }

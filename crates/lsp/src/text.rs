@@ -41,9 +41,9 @@ pub fn is_word(c: char) -> bool {
 
 /// The identifier around an offset.
 pub fn word_at(text: &str, offset: usize) -> (usize, usize) {
-    let start = text[..offset].rfind(|c: char| !is_word(c)).map_or(0, |i| {
-        i + text[i..].chars().next().map_or(1, char::len_utf8)
-    });
+    let start = text[..offset]
+        .rfind(|c: char| !is_word(c))
+        .map_or(0, |i| i + text[i..].chars().next().map_or(1, char::len_utf8));
     let end = text[offset..].find(|c: char| !is_word(c)).map_or(text.len(), |i| offset + i);
     (start, end)
 }

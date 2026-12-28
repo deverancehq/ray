@@ -63,12 +63,20 @@ impl Parser<'_> {
     /// Error for code written by TypeScript habit.
     fn foreign_keyword(&self) -> Diagnostic {
         let help = match self.peek() {
-            TokenKind::Ident(w) if w == "class" => "Rose has no classes: declare data with `type` and behaviour with `function`",
-            TokenKind::Ident(w) if w == "struct" || w == "enum" => "use `type Name { field: Type }` or `type Name = A | B`",
+            TokenKind::Ident(w) if w == "class" => {
+                "Rose has no classes: declare data with `type` and behaviour with `function`"
+            }
+            TokenKind::Ident(w) if w == "struct" || w == "enum" => {
+                "use `type Name { field: Type }` or `type Name = A | B`"
+            }
             TokenKind::Ident(w) if w == "implements" || w == "impl" => "write `type Name { .. } is Interface`",
-            TokenKind::Ident(w) if w == "const" || w == "let" || w == "var" => "there are no global variables: `name = value` declares a constant",
+            TokenKind::Ident(w) if w == "const" || w == "let" || w == "var" => {
+                "there are no global variables: `name = value` declares a constant"
+            }
             TokenKind::Ident(w) if w == "export" => "it is written `public`",
-            TokenKind::Ident(w) if w == "fn" || w == "func" || w == "def" || w == "async" => "it is written `function`, without `async`",
+            TokenKind::Ident(w) if w == "fn" || w == "func" || w == "def" || w == "async" => {
+                "it is written `function`, without `async`"
+            }
             _ => "only `import`, `type`, `function` or `test` can go here",
         };
         self.error("invalid declaration").help(help)
@@ -99,7 +107,13 @@ impl Parser<'_> {
         } else if let Err(error) = self.expect("=") {
             self.errors.push(error);
             let at = self.previous_span();
-            TypeDef::Alias(TypeExpr { path: vec![MISSING.into()], args: Vec::new(), fails: None, optional: false, span: at })
+            TypeDef::Alias(TypeExpr {
+                path: vec![MISSING.into()],
+                args: Vec::new(),
+                fails: None,
+                optional: false,
+                span: at,
+            })
         } else {
             // A leading `|` declares a single variant without fields.
             let leading = self.eat("|");
@@ -118,7 +132,8 @@ impl Parser<'_> {
             } else {
                 let ty = self.type_expr();
                 let at = self.previous_span();
-                let unwritten = TypeExpr { path: vec![MISSING.into()], args: Vec::new(), fails: None, optional: false, span: at };
+                let unwritten =
+                    TypeExpr { path: vec![MISSING.into()], args: Vec::new(), fails: None, optional: false, span: at };
                 TypeDef::Alias(self.soft(ty).unwrap_or(unwritten))
             }
         };
@@ -158,7 +173,9 @@ impl Parser<'_> {
         let (name, name_span) = self.ident("the method name")?;
         self.expect("(")?;
         if !matches!(self.peek(), TokenKind::Ident(w) if w == "self") {
-            return Err(self.error("the first parameter of a method is `self`").help("write `name(self, other: Type)`"));
+            return Err(self
+                .error("the first parameter of a method is `self`")
+                .help("write `name(self, other: Type)`"));
         }
         self.advance();
         let mut params = Vec::new();
@@ -278,7 +295,9 @@ impl Parser<'_> {
             Vec::new()
         });
         if self.is("fails") {
-            return Err(self.error("`fails` goes before `uses`").help("write `function name(): Result fails Error uses console`"));
+            return Err(self
+                .error("`fails` goes before `uses`")
+                .help("write `function name(): Result fails Error uses console`"));
         }
         let empty = Block { stmts: Vec::new(), span: self.previous_span() };
         let body = if native {
@@ -290,7 +309,20 @@ impl Parser<'_> {
             self.errors.push(missing);
             empty
         };
-        Ok(Function { name, name_span, type_params, params, ret, fails, uses, fails_at, signature_end, bounds, native, body })
+        Ok(Function {
+            name,
+            name_span,
+            type_params,
+            params,
+            ret,
+            fails,
+            uses,
+            fails_at,
+            signature_end,
+            bounds,
+            native,
+            body,
+        })
     }
 
     fn test(&mut self) -> Result<Function> {
@@ -306,7 +338,20 @@ impl Parser<'_> {
         let mut signature_end = name_span.end;
         let uses = self.uses(&mut signature_end)?;
         let body = self.block()?;
-        Ok(Function { name, name_span, type_params: Vec::new(), params: Vec::new(), ret: None, fails: None, uses, fails_at: signature_end, signature_end, bounds: Vec::new(), native: false, body })
+        Ok(Function {
+            name,
+            name_span,
+            type_params: Vec::new(),
+            params: Vec::new(),
+            ret: None,
+            fails: None,
+            uses,
+            fails_at: signature_end,
+            signature_end,
+            bounds: Vec::new(),
+            native: false,
+            body,
+        })
     }
 
     fn uses(&mut self, signature_end: &mut u32) -> Result<Vec<Permission>> {

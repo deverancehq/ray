@@ -23,10 +23,14 @@ pub(super) fn text(file: u32, src: &str, pos: &mut usize) -> Result<TokenKind, D
             }
             '{' if after_dollar.is_some() => {
                 let at = after_dollar.unwrap_or(i);
-                return Err(Diagnostic::error("syntax", Span::new(file, at, i + 1), "interpolation is `{value}`, without `$`")
-                    .note("`${value}` would print a `$` before the value")
-                    .help("write `{value}`; for a real dollar sign, write `\\${value}`")
-                    .suggest(Span::new(file, at, at + 1), ""));
+                return Err(Diagnostic::error(
+                    "syntax",
+                    Span::new(file, at, i + 1),
+                    "interpolation is `{value}`, without `$`",
+                )
+                .note("`${value}` would print a `$` before the value")
+                .help("write `{value}`; for a real dollar sign, write `\\${value}`")
+                .suggest(Span::new(file, at, at + 1), ""));
             }
             '"' => {
                 *pos = i + 1;

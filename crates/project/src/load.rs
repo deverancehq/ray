@@ -40,7 +40,13 @@ pub fn load(graph: &Graph) -> Result<Loaded> {
 
 pub fn load_with(graph: &Graph, overlay: &Overlay) -> Result<Loaded> {
     let mut loaded = Loaded {
-        input: Input { packages: Vec::new(), modules: Vec::new(), prelude: None, library_package: None, unchanged: Default::default() },
+        input: Input {
+            packages: Vec::new(),
+            modules: Vec::new(),
+            prelude: None,
+            library_package: None,
+            unchanged: Default::default(),
+        },
         map: SourceMap::default(),
         diagnostics: Vec::new(),
     };
@@ -110,7 +116,12 @@ fn parse(id: u32, source: &str) -> Parsed {
 /// The libraries written in Rose.
 fn standard_library(loaded: &mut Loaded) {
     let package = loaded.input.packages.len();
-    loaded.input.packages.push(PackageInput { name: "rose".into(), dependencies: Vec::new(), allow: None, tests: false });
+    loaded.input.packages.push(PackageInput {
+        name: "rose".into(),
+        dependencies: Vec::new(),
+        allow: None,
+        tests: false,
+    });
     loaded.input.library_package = Some(package);
     loaded.input.prelude = Some(loaded.input.modules.len());
     for (name, source) in LIBRARIES {

@@ -4,11 +4,11 @@ mod collect;
 mod env;
 mod generics;
 mod imports;
-mod interfaces;
 pub mod index;
-mod record;
 mod input;
+mod interfaces;
 mod perms;
+mod record;
 mod types;
 
 pub use body::EXAMPLE;

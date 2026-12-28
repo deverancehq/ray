@@ -263,7 +263,8 @@ fn explains_and_navigates() {
     assert_eq!(outgoing[0]["to"]["name"], "area", "{outgoing}");
 
     let lenses = server.request("textDocument/codeLens", document.clone());
-    let titles: Vec<&str> = lenses.as_array().expect("lenses").iter().filter_map(|l| l["command"]["title"].as_str()).collect();
+    let titles: Vec<&str> =
+        lenses.as_array().expect("lenses").iter().filter_map(|l| l["command"]["title"].as_str()).collect();
     assert_eq!(titles, ["2 references", "$(play) Run", "$(beaker) Run test"]);
 }
 
@@ -343,12 +344,16 @@ fn renames_refactors_and_formats() {
             "context": { "diagnostics": [], "only": ["refactor"] } });
         server.request("textDocument/codeAction", params).as_array().expect("actions").clone()
     };
-    let titles = |actions: &[Value]| actions.iter().map(|a| a["title"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>();
+    let titles =
+        |actions: &[Value]| actions.iter().map(|a| a["title"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>();
     let found = refactor(&mut server, select("print(total([figure]) + ", "+ origin.x"));
     assert!(titles(&found).contains(&"Extract into variable".to_string()), "{found:?}");
     let found = refactor(&mut server, select("figure = shapes.Circle(radius: ", "figure = shapes.Circle(radius: 2"));
     assert!(titles(&found).contains(&"Extract into constant".to_string()), "{found:?}");
-    let found = refactor(&mut server, select("  return sum\n}\n\nfunction main() uses console {\n  ", "  print(total([figure]) + origin.x)"));
+    let found = refactor(
+        &mut server,
+        select("  return sum\n}\n\nfunction main() uses console {\n  ", "  print(total([figure]) + origin.x)"),
+    );
     assert!(titles(&found).contains(&"Extract into function".to_string()), "{:?}", titles(&found));
     let found = refactor(&mut server, select("  fig", "  fig"));
     assert!(titles(&found).contains(&"Inline `figure`".to_string()), "{:?}", titles(&found));
@@ -365,7 +370,10 @@ fn renames_refactors_and_formats() {
 
     let messy = MAIN.replace("  mutable sum = 0", "  mutable   sum=0");
     server.change(M, &messy);
-    let edits = server.request("textDocument/formatting", json!({ "textDocument": { "uri": uri }, "options": { "tabSize": 2, "insertSpaces": true } }));
+    let edits = server.request(
+        "textDocument/formatting",
+        json!({ "textDocument": { "uri": uri }, "options": { "tabSize": 2, "insertSpaces": true } }),
+    );
     assert_eq!(edits[0]["newText"], "  mutable sum = 0\n", "{edits}");
 }
 
@@ -390,7 +398,10 @@ fn colours_folds_and_hints() {
     let whole = json!({ "start": { "line": 0, "character": 0 }, "end": { "line": 30, "character": 0 } });
     let hints = server.request("textDocument/inlayHint", json!({ "textDocument": { "uri": uri }, "range": whole }));
     let shown: Vec<&str> = hints.as_array().expect("hints").iter().filter_map(|h| h["label"].as_str()).collect();
-    assert!(shown.contains(&": Integer") && shown.contains(&": shapes.Shape") || shown.contains(&": Shape"), "{shown:?}");
+    assert!(
+        shown.contains(&": Integer") && shown.contains(&": shapes.Shape") || shown.contains(&": Shape"),
+        "{shown:?}"
+    );
 }
 
 #[test]
@@ -398,12 +409,9 @@ fn every_mention_leads_to_its_declaration() {
     let (_sandbox, mut server) = project("lsp-mentions");
     let line = |result: &Value| result["range"]["start"]["line"].as_u64();
     // A type in a signature, its module prefix, a variant field and an import.
-    for (before, expected) in [
-        ("items: List<shapes.Sha", 1),
-        ("items: List<sha", 0),
-        ("shapes.Circle(rad", 1),
-        ("import source.sha", 0),
-    ] {
+    for (before, expected) in
+        [("items: List<shapes.Sha", 1), ("items: List<sha", 0), ("shapes.Circle(rad", 1), ("import source.sha", 0)]
+    {
         let found = server.at("textDocument/definition", M, MAIN, before, json!({}));
         assert_eq!(line(&found), Some(expected), "{before}: {found}");
     }
@@ -429,7 +437,7 @@ fn a_bundled_library_opens_without_problems() {
     for _ in 0..2 {
         server.request("textDocument/foldingRange", json!({ "textDocument": { "uri": uri } }));
     }
-    assert!(server.diagnostics.get(&uri).map_or(true, Vec::is_empty), "{:?}", server.diagnostics.get(&uri));
+    assert!(server.diagnostics.get(&uri).is_none_or(Vec::is_empty), "{:?}", server.diagnostics.get(&uri));
     let at = position(&source, "function now(): Inst");
     let found = server.request("textDocument/definition", json!({ "textDocument": { "uri": uri }, "position": at }));
     assert_eq!(found["uri"].as_str(), Some(uri.as_str()), "{found}");
@@ -456,10 +464,8 @@ fn applies_the_edits_the_editor_sends() {
 fn writes_what_is_already_known() {
     let (sandbox, mut server) = project("lsp-writes");
     let _ = &sandbox;
-    let text = MAIN.replace(
-        "  print(",
-        "  half = 2\n  p = shapes.Point(x: 1)\n  _ = missing(half, \"a\")\n  figure.\n  print(",
-    );
+    let text = MAIN
+        .replace("  print(", "  half = 2\n  p = shapes.Point(x: 1)\n  _ = missing(half, \"a\")\n  figure.\n  print(");
     server.change(M, &text);
     let uri = server.uri(M);
     let titles = |server: &mut Server, before: &str| {
@@ -496,7 +502,11 @@ fn built_ins_have_somewhere_to_go() {
         (".trim().leng", "Text.length"),
     ] {
         let found = server.at("textDocument/definition", M, &text, before, json!({}));
-        let path = found["uri"].as_str().unwrap_or_else(|| panic!("{before}: {found}")).trim_start_matches("file://").to_string();
+        let path = found["uri"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{before}: {found}"))
+            .trim_start_matches("file://")
+            .to_string();
         let source = std::fs::read_to_string(path).expect("builtins");
         let line = found["range"]["start"]["line"].as_u64().expect("line") as usize;
         let line = source.lines().nth(line).expect("line");
@@ -507,7 +517,8 @@ fn built_ins_have_somewhere_to_go() {
 #[test]
 fn completes_a_name_that_already_has_parentheses() {
     let (_sandbox, mut server) = project("lsp-callee");
-    for (typed, wanted) in [("  pri(1)", "print"), ("  print(tot([figure]))", "total"), ("  _ = figure.are()", "area")] {
+    for (typed, wanted) in [("  pri(1)", "print"), ("  print(tot([figure]))", "total"), ("  _ = figure.are()", "area")]
+    {
         let before = &typed[..typed.rfind("(").expect("call")];
         let before = if wanted == "total" { "  print(tot" } else { before };
         let text = MAIN.replace("  print(total([figure]) + origin.x)", typed);
@@ -597,13 +608,15 @@ fn every_name_can_be_explained_followed_and_completed() {
             for (column, word) in code_words(line) {
                 let before = &line[..column];
                 let declares = ["function", "type", "for", "mutable"].contains(&previous)
-                    || (before.trim().is_empty() || before == "public ") && line[column + word.len()..].starts_with(" = ");
+                    || (before.trim().is_empty() || before == "public ")
+                        && line[column + word.len()..].starts_with(" = ");
                 previous = word;
                 if KEYWORDS.split(' ').any(|k| k == word) || before.trim_end() == "test" {
                     continue;
                 }
                 let place = format!("{file}:{}:{} `{word}` in `{}`", number + 1, column + 1, line.trim());
-                let params = json!({ "textDocument": { "uri": uri }, "position": { "line": number, "character": column + 1 } });
+                let params =
+                    json!({ "textDocument": { "uri": uri }, "position": { "line": number, "character": column + 1 } });
                 let definition = server.request("textDocument/definition", params.clone());
                 if server.request("textDocument/hover", params).is_null() {
                     missing.push(format!("hover {place}"));
@@ -613,7 +626,8 @@ fn every_name_can_be_explained_followed_and_completed() {
                     continue;
                 }
                 let start = &definition["range"]["start"];
-                let itself = definition["uri"] == uri.as_str() && start["line"] == number && start["character"] == column;
+                let itself =
+                    definition["uri"] == uri.as_str() && start["line"] == number && start["character"] == column;
                 if itself || declares || word.len() < 2 || before.starts_with("import ") {
                     continue;
                 }

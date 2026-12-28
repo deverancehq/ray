@@ -8,7 +8,14 @@ use rose_source::Span;
 use rose_syntax::ast::{ItemKind, TypeDef};
 
 #[allow(deprecated)] // the protocol still requires the field
-fn outline(analysis: &Analysis, name: &str, kind: SymbolKind, whole: Span, at: Span, children: Vec<DocumentSymbol>) -> DocumentSymbol {
+fn outline(
+    analysis: &Analysis,
+    name: &str,
+    kind: SymbolKind,
+    whole: Span,
+    at: Span,
+    children: Vec<DocumentSymbol>,
+) -> DocumentSymbol {
     DocumentSymbol {
         name: name.to_string(),
         detail: None,
@@ -45,7 +52,10 @@ pub fn document_symbols(
                     let (kind, children) = match &t.def {
                         TypeDef::Record(fields) => (
                             SymbolKind::STRUCT,
-                            fields.iter().map(|f| outline(a, &f.name, SymbolKind::FIELD, f.span, f.span, Vec::new())).collect(),
+                            fields
+                                .iter()
+                                .map(|f| outline(a, &f.name, SymbolKind::FIELD, f.span, f.span, Vec::new()))
+                                .collect(),
                         ),
                         TypeDef::Union(variants) => (
                             SymbolKind::ENUM,
@@ -201,7 +211,7 @@ pub fn selection(workspace: &mut Workspace, params: SelectionRangeParams) -> Res
             spans.sort_by_key(|&(s, e)| e - s);
             let mut chain: Vec<(usize, usize)> = Vec::new();
             for (s, e) in spans {
-                if chain.last().map_or(true, |&(cs, ce)| s <= cs && e >= ce && (s, e) != (cs, ce)) && s <= at && at <= e {
+                if chain.last().is_none_or(|&(cs, ce)| s <= cs && e >= ce && (s, e) != (cs, ce)) && s <= at && at <= e {
                     chain.push((s, e));
                 }
             }

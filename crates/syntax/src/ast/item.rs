@@ -30,7 +30,12 @@ pub struct Item {
 #[derive(Clone, Debug)]
 pub enum ItemKind {
     /// `name = value` outside every function.
-    Constant { name: String, name_span: Span, ty: Option<TypeExpr>, value: super::Expr },
+    Constant {
+        name: String,
+        name_span: Span,
+        ty: Option<TypeExpr>,
+        value: super::Expr,
+    },
     Type(TypeDecl),
     Function(Function),
     Test(Function),

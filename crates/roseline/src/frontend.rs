@@ -27,7 +27,8 @@ pub fn open(file: Option<&Path>) -> Result<Target, String> {
 
 pub fn project() -> Result<PathBuf, String> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-    rose_project::find_root(&cwd).ok_or_else(|| "there is no `roseline.toml` here; create one with `roseline new`".into())
+    rose_project::find_root(&cwd)
+        .ok_or_else(|| "there is no `roseline.toml` here; create one with `roseline new`".into())
 }
 
 /// Diagnostics on standard error, in colour on a terminal unless `NO_COLOR`.

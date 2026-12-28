@@ -34,7 +34,16 @@ pub fn parse(file: u32, source: &str) -> Parsed {
             }
         }
     };
-    let mut parser = Parser { source: &readable, file, tokens, pos: 0, statement: 0, comments: &comments, depth: 0, errors: Vec::new() };
+    let mut parser = Parser {
+        source: &readable,
+        file,
+        tokens,
+        pos: 0,
+        statement: 0,
+        comments: &comments,
+        depth: 0,
+        errors: Vec::new(),
+    };
     let mut module = empty;
     let mut diagnostics = Vec::new();
     while !parser.at_end() {
@@ -145,7 +154,9 @@ impl Parser<'_> {
     fn ident(&mut self, what: &str) -> Result<(String, Span)> {
         match self.peek().clone() {
             TokenKind::Ident(name) => Ok((name, self.advance().span)),
-            TokenKind::Keyword(k) => Err(self.error(format!("`{k}` is a reserved word")).help(format!("use another name for {what}"))),
+            TokenKind::Keyword(k) => {
+                Err(self.error(format!("`{k}` is a reserved word")).help(format!("use another name for {what}")))
+            }
             _ => Err(self.error(format!("expected {what}"))),
         }
     }

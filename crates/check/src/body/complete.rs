@@ -1,9 +1,9 @@
 //! What can be written where the editor put the cursor.
 use super::context::FnContext;
 use crate::env::ModuleRef;
-use crate::OWN_PREFIX;
 use crate::index::{Item, SymbolKind};
 use crate::types::repr;
+use crate::OWN_PREFIX;
 use rose_hir::{Type, TypeKind};
 
 fn item(label: impl Into<String>, kind: SymbolKind, detail: impl Into<String>) -> Item {
@@ -19,7 +19,27 @@ fn call(mut item: Item, parameters: &[(String, Type)]) -> Item {
 
 /// Methods of the built-in types that the compiler implements itself.
 const METHODS: &[(&str, &[&str])] = &[
-    ("Text", &["length", "contains(part)", "indexOf(part)", "startsWith(prefix)", "endsWith(suffix)", "split(separator)", "trim()", "repeat(times)", "toUpperCase()", "toLowerCase()", "replace(from, to)", "slice(from, to)", "toInteger()", "toDecimal()", "toFloat()", "json<Type>()"]),
+    (
+        "Text",
+        &[
+            "length",
+            "contains(part)",
+            "indexOf(part)",
+            "startsWith(prefix)",
+            "endsWith(suffix)",
+            "split(separator)",
+            "trim()",
+            "repeat(times)",
+            "toUpperCase()",
+            "toLowerCase()",
+            "replace(from, to)",
+            "slice(from, to)",
+            "toInteger()",
+            "toDecimal()",
+            "toFloat()",
+            "json<Type>()",
+        ],
+    ),
     ("List", &["length", "push(item)", "pop()", "get(index)", "contains(item)", "join(separator)", "sort()"]),
     ("Map", &["length", "get(key)", "has(key)", "keys()", "values()", "remove(key)"]),
     ("Set", &["length", "add(item)", "has(item)", "remove(item)", "items()"]),
@@ -143,10 +163,8 @@ impl FnContext<'_, '_> {
 
     fn offer_function(&mut self, name: &str, id: usize, import: Option<&str>) {
         let signature = self.env.signatures[id].clone();
-        let mut offered = call(
-            item(name, SymbolKind::Function, crate::record::signature(self.env, id, name)),
-            &signature.params,
-        );
+        let mut offered =
+            call(item(name, SymbolKind::Function, crate::record::signature(self.env, id, name)), &signature.params);
         offered.import = import.map(str::to_string);
         offered.documentation = self.env.function_documentation(id);
         self.env.offer(offered);
@@ -242,7 +260,10 @@ impl FnContext<'_, '_> {
                 let number = matches!(base, Type::Integer | Type::Decimal | Type::Float);
                 let fits = number && self.takes_first(id, &base)
                     || signature.params.first().is_some_and(|(_, t)| {
-                        matches!((t, &base), (Type::Text, Type::Text) | (Type::Bytes, Type::Bytes) | (Type::List(_), Type::List(_)))
+                        matches!(
+                            (t, &base),
+                            (Type::Text, Type::Text) | (Type::Bytes, Type::Bytes) | (Type::List(_), Type::List(_))
+                        )
                     });
                 if fits {
                     let mut offered = item(&name, SymbolKind::Method, crate::record::signature(self.env, id, &name));
@@ -313,11 +334,8 @@ impl FnContext<'_, '_> {
         let TypeKind::Union(variants) = self.env.program.types[union].kind.clone() else { return };
         for variant in &variants {
             let names: Vec<&str> = variant.fields.iter().map(|f| f.name.as_str()).collect();
-            let pattern = if names.is_empty() {
-                variant.name.clone()
-            } else {
-                format!("{}({})", variant.name, names.join(", "))
-            };
+            let pattern =
+                if names.is_empty() { variant.name.clone() } else { format!("{}({})", variant.name, names.join(", ")) };
             let mut offered = item(&variant.name, SymbolKind::Variant, format!("{pattern} => ..."));
             offered.insert = Some(format!("{pattern} => $0"));
             self.env.offer(offered);

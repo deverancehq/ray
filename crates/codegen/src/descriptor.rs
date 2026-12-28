@@ -2,8 +2,10 @@
 use crate::function::Emitter;
 use rose_hir::{Field, Type, TypeKind};
 
-const KINDS: [&str; 14] =
-    ["unit", "integer", "decimal", "float", "boolean", "text", "list", "map", "optional", "record", "union", "function", "bytes", "handle"];
+const KINDS: [&str; 14] = [
+    "unit", "integer", "decimal", "float", "boolean", "text", "list", "map", "optional", "record", "union", "function",
+    "bytes", "handle",
+];
 
 fn kind(name: &str) -> usize {
     KINDS.iter().position(|k| *k == name).unwrap_or(0)
@@ -24,7 +26,13 @@ impl Emitter<'_> {
     pub fn heap(&self, ty: &Type) -> bool {
         matches!(
             self.repr(ty),
-            Type::Text | Type::Bytes | Type::List(_) | Type::Map(..) | Type::Optional(_) | Type::Named(_) | Type::Function(..)
+            Type::Text
+                | Type::Bytes
+                | Type::List(_)
+                | Type::Map(..)
+                | Type::Optional(_)
+                | Type::Named(_)
+                | Type::Function(..)
         )
     }
 
@@ -87,15 +95,12 @@ impl Emitter<'_> {
 
     /// The record of values a closure holds.
     pub fn captures(&mut self, types: &[Type]) -> String {
-        let fields: Vec<Field> =
-            types.iter().map(|ty| Field { name: "capture".into(), ty: ty.clone() }).collect();
+        let fields: Vec<Field> = types.iter().map(|ty| Field { name: "capture".into(), ty: ty.clone() }).collect();
         let variants = self.variants(&[("captures".into(), fields)]);
         let name = self.module.global("captures");
         let shown = self.module.cstring("captures");
-        let body = format!(
-            "%RoseType {{ i64 {}, ptr {shown}, ptr null, ptr null, i64 1, ptr {variants} }}",
-            kind("record")
-        );
+        let body =
+            format!("%RoseType {{ i64 {}, ptr {shown}, ptr null, ptr null, i64 1, ptr {variants} }}", kind("record"));
         self.module.define_global(&name, &body);
         name
     }

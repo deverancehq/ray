@@ -23,7 +23,9 @@ impl FnContext<'_, '_> {
             ast::UnaryOp::Negate => {
                 let value = self.expr(value, None);
                 let value = match expected {
-                    Some(e) if is_number_literal(&value) && matches!(repr(self.env, e), Type::Decimal | Type::Float) => {
+                    Some(e)
+                        if is_number_literal(&value) && matches!(repr(self.env, e), Type::Decimal | Type::Float) =>
+                    {
                         widen(value, repr(self.env, e))
                     }
                     _ => value,
@@ -153,8 +155,6 @@ fn interpolation(left: &ast::Expr, right: &ast::Expr) -> Option<(Span, String)> 
         (true, true) => Some((Span { end: inside_start, ..inside_end }, String::new())),
         (true, false) => Some((Span { end: right.span.end, ..inside_end }, format!("{{{}}}\"", path(right)?))),
         (false, true) => Some((Span { end: inside_start, ..left.span }, format!("\"{{{}}}", path(left)?))),
-        (false, false) => {
-            Some((left.span.to(right.span), format!("\"{{{}}}{{{}}}\"", path(left)?, path(right)?)))
-        }
+        (false, false) => Some((left.span.to(right.span), format!("\"{{{}}}{{{}}}\"", path(left)?, path(right)?))),
     }
 }

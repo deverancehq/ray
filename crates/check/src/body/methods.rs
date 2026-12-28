@@ -6,7 +6,10 @@ use rose_hir::{Builtin, Expr, ExprKind, Type};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast;
 
-fn signature(receiver: &Type, name: &str) -> Option<(Builtin, Vec<(&'static str, Type)>, Type)> {
+/// What runs, the parameters it takes after the receiver, and what it gives.
+type Method = (Builtin, Vec<(&'static str, Type)>, Type);
+
+fn signature(receiver: &Type, name: &str) -> Option<Method> {
     use Builtin as B;
     use Type::{Boolean, Integer, Text};
     let optional = |t: Type| Type::Optional(Box::new(t));
@@ -35,7 +38,9 @@ fn signature(receiver: &Type, name: &str) -> Option<(Builtin, Vec<(&'static str,
         (Type::List(item), "contains") => (B::ListContains, vec![("item", (**item).clone())], Boolean),
         (Type::List(item), "join") if **item == Text => (B::ListJoin, vec![("separator", Text)], Text),
         (Type::Map(key, value), "items") if **value == Type::Never => (B::MapKeys, vec![], Type::List(key.clone())),
-        (Type::Map(key, value), "has") if **value == Type::Never => (B::MapHas, vec![("item", (**key).clone())], Boolean),
+        (Type::Map(key, value), "has") if **value == Type::Never => {
+            (B::MapHas, vec![("item", (**key).clone())], Boolean)
+        }
         (Type::Map(_, value), "get" | "keys" | "values") if **value == Type::Never => return None,
         (Type::Map(key, value), "get") => (B::MapGet, vec![("key", (**key).clone())], optional((**value).clone())),
         (Type::Map(key, _), "has") => (B::MapHas, vec![("key", (**key).clone())], Boolean),
@@ -48,13 +53,39 @@ fn signature(receiver: &Type, name: &str) -> Option<(Builtin, Vec<(&'static str,
 impl FnContext<'_, '_> {
     fn method_names(&self, receiver: &Type) -> Vec<String> {
         let builtin = [
-            "contains", "startsWith", "endsWith", "split", "trim", "toUpperCase", "toLowerCase", "replace", "slice",
-            "toInteger", "toDecimal", "toFloat", "repeat", "indexOf", "get", "join", "sort", "push", "pop", "has",
-            "keys", "values", "remove", "length", "toString", "add", "items",
+            "contains",
+            "startsWith",
+            "endsWith",
+            "split",
+            "trim",
+            "toUpperCase",
+            "toLowerCase",
+            "replace",
+            "slice",
+            "toInteger",
+            "toDecimal",
+            "toFloat",
+            "repeat",
+            "indexOf",
+            "get",
+            "join",
+            "sort",
+            "push",
+            "pop",
+            "has",
+            "keys",
+            "values",
+            "remove",
+            "length",
+            "toString",
+            "add",
+            "items",
         ];
         let listed = builtin.into_iter().map(String::from);
         match (receiver, self.env.input.prelude) {
-            (Type::List(_), Some(library)) => listed.chain(self.env.scopes[library].functions.keys().cloned()).collect(),
+            (Type::List(_), Some(library)) => {
+                listed.chain(self.env.scopes[library].functions.keys().cloned()).collect()
+            }
             _ => listed.collect(),
         }
     }

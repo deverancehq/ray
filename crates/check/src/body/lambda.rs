@@ -75,7 +75,7 @@ impl FnContext<'_, '_> {
             ret: ret.clone(),
             fails: fails.clone(),
             body: block,
-                span,
+            span,
         };
         rose_hir::mark_moves(&mut function);
         let index = self.env.program.functions.len();
@@ -87,7 +87,11 @@ impl FnContext<'_, '_> {
                 node(ExprKind::Local { id: outer, moved: false }, ty, span)
             })
             .collect();
-        node(ExprKind::Closure { function: index, captures }, Type::Function(types, Box::new(ret), fails.map(Box::new)), span)
+        node(
+            ExprKind::Closure { function: index, captures },
+            Type::Function(types, Box::new(ret), fails.map(Box::new)),
+            span,
+        )
     }
 
     /// The body and the type it returns.

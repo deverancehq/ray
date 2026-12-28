@@ -50,7 +50,9 @@ pub(super) fn operator(file: u32, src: &str, pos: usize) -> Option<Diagnostic> {
         return Some(error(2, "Rose has no block comments").help("start each line with `//`"));
     }
     if rest.starts_with("->") {
-        return Some(error(2, "Rose has no `->`").help("the result of a function goes after `:`; a `match` arm uses `=>`"));
+        return Some(
+            error(2, "Rose has no `->`").help("the result of a function goes after `:`; a `match` arm uses `=>`"),
+        );
     }
     None
 }

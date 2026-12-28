@@ -97,7 +97,7 @@ fn render(out: &mut String, map: &SourceMap, d: &Diagnostic, style: &Style) {
         previous = Some(*number);
         let text = map.line_text(d.span.file, *number);
         marks.sort_by_key(|m| m.column);
-        let (text, skipped) = clip(&text, marks.first().map_or(0, |m| m.column));
+        let (text, skipped) = clip(text, marks.first().map_or(0, |m| m.column));
         for mark in marks.iter_mut() {
             mark.column = mark.column.saturating_sub(skipped);
             mark.width = mark.width.min(SHOWN);

@@ -49,29 +49,81 @@ pub struct Task {
 
 #[derive(Clone, Debug)]
 pub enum Stmt {
-    Let { local: LocalId, value: Expr },
-    Assign { place: Place, value: Expr },
+    Let {
+        local: LocalId,
+        value: Expr,
+    },
+    Assign {
+        place: Place,
+        value: Expr,
+    },
     /// `list.push(v)`.
-    Push { place: Place, value: Expr },
+    Push {
+        place: Place,
+        value: Expr,
+    },
     /// `map.remove(k)`.
-    Remove { place: Place, key: Expr },
+    Remove {
+        place: Place,
+        key: Expr,
+    },
     Expr(Expr),
     Return(Option<Expr>),
     Fail(Expr),
-    If { cond: Expr, then: Block, otherwise: Block },
-    While { cond: Expr, body: Block },
-    ForList { var: LocalId, list: Expr, body: Block },
-    ForRange { var: LocalId, start: Expr, end: Expr, body: Block },
+    If {
+        cond: Expr,
+        then: Block,
+        otherwise: Block,
+    },
+    While {
+        cond: Expr,
+        body: Block,
+    },
+    ForList {
+        var: LocalId,
+        list: Expr,
+        body: Block,
+    },
+    ForRange {
+        var: LocalId,
+        start: Expr,
+        end: Expr,
+        body: Block,
+    },
     Break,
     Continue,
-    MatchUnion { subject: Expr, arms: Vec<UnionArm> },
-    MatchOptional { subject: Expr, binding: Option<LocalId>, some: Block, none: Block },
+    MatchUnion {
+        subject: Expr,
+        arms: Vec<UnionArm>,
+    },
+    MatchOptional {
+        subject: Expr,
+        binding: Option<LocalId>,
+        some: Block,
+        none: Block,
+    },
     /// `match try call`.
-    MatchResult { call: Expr, ok: Option<LocalId>, success: Block, arms: Vec<UnionArm> },
-    MatchLiteral { subject: Expr, arms: Vec<(Expr, Block)>, default: Block },
+    MatchResult {
+        call: Expr,
+        ok: Option<LocalId>,
+        success: Block,
+        arms: Vec<UnionArm>,
+    },
+    MatchLiteral {
+        subject: Expr,
+        arms: Vec<(Expr, Block)>,
+        default: Block,
+    },
     Parallel(Vec<Task>),
-    Expect { cond: Expr, span: Span },
-    ExpectFails { call: Expr, variant: usize, span: Span },
+    Expect {
+        cond: Expr,
+        span: Span,
+    },
+    ExpectFails {
+        call: Expr,
+        variant: usize,
+        span: Span,
+    },
 }
 
 #[derive(Clone, Debug)]

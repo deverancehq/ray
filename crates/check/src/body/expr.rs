@@ -1,7 +1,7 @@
 //! Expressions and implicit conversions.
 use super::context::FnContext;
-use crate::index::{SymbolKind, CURSOR};
 use crate::env::ModuleRef;
+use crate::index::{SymbolKind, CURSOR};
 use crate::types::repr;
 use rose_hir::{Builtin, Expr, ExprKind, OnError, Type, TypeKind};
 use rose_source::{Diagnostic, Span};
@@ -162,7 +162,9 @@ impl FnContext<'_, '_> {
     }
 
     fn integer(&mut self, digits: &str, expected: Option<&Type>, span: Span) -> Expr {
-        if let Some(Type::Decimal | Type::Float) = self.numeric_target(expected) { return self.number(digits, expected, span) }
+        if let Some(Type::Decimal | Type::Float) = self.numeric_target(expected) {
+            return self.number(digits, expected, span);
+        }
         let value = digits.parse().unwrap_or_else(|_| {
             self.error("type", span, "the number does not fit in `Integer`");
             0
@@ -189,7 +191,7 @@ impl FnContext<'_, '_> {
                 ast::TextSegment::Literal(s) => node(ExprKind::Text(s.clone()), Type::Text, span),
                 ast::TextSegment::Expr(e) => {
                     let value = self.expr(e, None);
-                    self.to_text(value)
+                    self.as_text(value)
                 }
             });
         }
@@ -200,7 +202,7 @@ impl FnContext<'_, '_> {
         self.literal(kind, Type::Text, expected, span)
     }
 
-    pub fn to_text(&mut self, value: Expr) -> Expr {
+    pub fn as_text(&mut self, value: Expr) -> Expr {
         if value.ty == Type::Text {
             return value;
         }
@@ -364,7 +366,8 @@ impl FnContext<'_, '_> {
                     }
                     if matches!(base.ty, Type::Optional(_)) {
                         d = d.help("first check with `match` that it is not `none`");
-                    } else if matches!(&base.ty, Type::Named(id) if matches!(self.env.program.types[*id].kind, TypeKind::Union(_))) {
+                    } else if matches!(&base.ty, Type::Named(id) if matches!(self.env.program.types[*id].kind, TypeKind::Union(_)))
+                    {
                         d = d.help("it is a union: use `match` to see which variant it is");
                     }
                     self.env.report(d);
@@ -477,7 +480,12 @@ impl FnContext<'_, '_> {
     }
 
     /// `{ name: value }` with names that are not variables is a TypeScript object.
-    fn object_literal(&mut self, entries: &[(ast::Expr, ast::Expr)], wanted: Option<&Type>, span: Span) -> Option<Diagnostic> {
+    fn object_literal(
+        &mut self,
+        entries: &[(ast::Expr, ast::Expr)],
+        wanted: Option<&Type>,
+        span: Span,
+    ) -> Option<Diagnostic> {
         let names: Vec<String> = entries
             .iter()
             .filter_map(|(key, _)| match &key.kind {
@@ -506,7 +514,13 @@ impl FnContext<'_, '_> {
         )
     }
 
-    fn try_expr(&mut self, value: &ast::Expr, or_fail: Option<&ast::OrFail>, expected: Option<&Type>, span: Span) -> Expr {
+    fn try_expr(
+        &mut self,
+        value: &ast::Expr,
+        or_fail: Option<&ast::OrFail>,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Expr {
         let call = self.expr_raw(value, expected);
         self.propagate(call, or_fail, value.span, span)
     }
@@ -547,18 +561,20 @@ impl FnContext<'_, '_> {
                     let have = self.env.type_name(&error_type);
                     let want = self.env.type_name(&own);
                     self.env.report(
-                        Diagnostic::error("error", span, format!("the error is `{have}` but the function fails with `{want}`"))
-                            .help("convert it: `try ... or fail Variant(...)`"),
+                        Diagnostic::error(
+                            "error",
+                            span,
+                            format!("the error is `{have}` but the function fails with `{want}`"),
+                        )
+                        .help("convert it: `try ... or fail Variant(...)`"),
                     );
                 }
                 None
             }
             Some(or_fail) => {
                 self.open();
-                let binding = or_fail
-                    .binding
-                    .as_ref()
-                    .map(|(name, at)| self.declare(name, *at, error_type.clone(), false, true));
+                let binding =
+                    or_fail.binding.as_ref().map(|(name, at)| self.declare(name, *at, error_type.clone(), false, true));
                 let expected = (!matches!(own, Type::Unknown | Type::Never)).then_some(&own);
                 let error = self.expr(&or_fail.error, expected);
                 if own == Type::Never {

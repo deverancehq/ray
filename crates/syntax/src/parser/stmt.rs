@@ -138,7 +138,9 @@ impl Parser<'_> {
         }
         if self.eat("for") {
             if self.is("(") {
-                return Err(self.error("`for` takes no parentheses").help("write `for item in list` or `for i in range(0, n)`"));
+                return Err(self
+                    .error("`for` takes no parentheses")
+                    .help("write `for item in list` or `for i in range(0, n)`"));
             }
             let (name, name_span) = self.ident("the variable name")?;
             if let Err(error) = self.expect("in") {
@@ -147,7 +149,12 @@ impl Parser<'_> {
                 }
                 self.errors.push(error);
                 let iterable = Expr { kind: ExprKind::Name(MISSING.into()), span: name_span };
-                return Ok(StmtKind::For { name, name_span, iterable, body: Block { stmts: Vec::new(), span: name_span } });
+                return Ok(StmtKind::For {
+                    name,
+                    name_span,
+                    iterable,
+                    body: Block { stmts: Vec::new(), span: name_span },
+                });
             }
             let iterable = self.expr()?;
             return Ok(StmtKind::For { name, name_span, iterable, body: self.body()? });

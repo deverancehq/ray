@@ -1,5 +1,5 @@
-use crate::builtins;
 use crate::analysis::Analysis;
+use crate::builtins;
 use crate::text;
 use crate::workspace::Workspace;
 use lsp_types::*;

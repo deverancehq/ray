@@ -16,6 +16,18 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # For the test of the `postgres` library.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: rose
+          POSTGRES_PASSWORD: rose
+          POSTGRES_DB: rose
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rose" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v5
 
@@ -34,10 +46,16 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
 
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
       - name: Build
         run: cargo build --locked --release
 
       - name: Test
+        env:
+          ROSELINE_TEST_POSTGRES: 5432
         run: cargo test --locked
 
       - name: Check the examples and benchmarks

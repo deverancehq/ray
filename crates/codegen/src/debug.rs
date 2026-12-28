@@ -34,7 +34,8 @@ impl Debug {
         let absolute = std::env::current_dir().map_or_else(|_| path.into(), |d| d.join(path));
         let name = absolute.file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
         let directory = absolute.parent().unwrap_or(Path::new(".")).to_string_lossy().into_owned();
-        let found = self.node(format!("!DIFile(filename: \"{}\", directory: \"{}\")", quoted(&name), quoted(&directory)));
+        let found =
+            self.node(format!("!DIFile(filename: \"{}\", directory: \"{}\")", quoted(&name), quoted(&directory)));
         self.files.insert(path.to_string(), found);
         found
     }
@@ -87,9 +88,8 @@ impl Debug {
             return found;
         }
         let byte = self.node("!DIBasicType(name: \"char\", size: 8, encoding: DW_ATE_signed_char)".into());
-        let pointer = self.node(format!(
-            "!DIDerivedType(tag: DW_TAG_pointer_type, name: \"Text\", baseType: !{byte}, size: 64)"
-        ));
+        let pointer =
+            self.node(format!("!DIDerivedType(tag: DW_TAG_pointer_type, name: \"Text\", baseType: !{byte}, size: 64)"));
         self.types.insert("Text", pointer);
         pointer
     }

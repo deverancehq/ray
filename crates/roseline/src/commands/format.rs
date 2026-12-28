@@ -33,7 +33,10 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
                 failed = true;
             }
             Err(Error::Unsafe) => {
-                eprintln!("error: {} was left untouched: the formatter would have changed the code (Roseline bug)", file.display());
+                eprintln!(
+                    "error: {} was left untouched: the formatter would have changed the code (Roseline bug)",
+                    file.display()
+                );
                 failed = true;
             }
         }

@@ -71,7 +71,11 @@ impl FnContext<'_, '_> {
                 if self.loop_depth == 0 {
                     self.error("syntax", s.span, "only inside a loop");
                 }
-                if matches!(s.kind, StmtKind::Break) { Stmt::Break } else { Stmt::Continue }
+                if matches!(s.kind, StmtKind::Break) {
+                    Stmt::Break
+                } else {
+                    Stmt::Continue
+                }
             }
             StmtKind::Match { subject, arms } => return self.match_stmt(subject, arms, s.span),
             StmtKind::Parallel(block) => self.parallel(block),

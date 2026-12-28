@@ -55,7 +55,8 @@ pub fn collect(env: &mut Env) {
                     decl.name.clone()
                 };
                 env.program.types.push(TypeDef { name: shown, kind: TypeKind::Record(Vec::new()) });
-                if env.scopes[index].types.insert(decl.name.clone(), Symbol { item: id, public: item.public }).is_some() {
+                if env.scopes[index].types.insert(decl.name.clone(), Symbol { item: id, public: item.public }).is_some()
+                {
                     env.report(duplicate(decl.name_span, &decl.name));
                 }
                 if !decl.type_params.is_empty() {
@@ -86,7 +87,12 @@ pub fn collect(env: &mut Env) {
         for item in &module.ast.items {
             if let ItemKind::Constant { name, name_span, ty, value } = &item.kind {
                 let id = env.constants.len();
-                env.constants.push(crate::env::Constant { module: index, name_span: *name_span, ty: ty.as_ref(), value });
+                env.constants.push(crate::env::Constant {
+                    module: index,
+                    name_span: *name_span,
+                    ty: ty.as_ref(),
+                    value,
+                });
                 let symbol = Symbol { item: id, public: item.public };
                 if env.scopes[index].constants.insert(name.clone(), symbol).is_some()
                     || env.scopes[index].variants.contains_key(name)
@@ -148,10 +154,7 @@ fn import_names(env: &mut Env, kind: Kind) {
 
 /// Copies one public name into the scope of `module`, not to be passed on.
 fn import_name(env: &mut Env, kind: Kind, module: usize, target: usize, name: &str, span: Span, removal: Span) {
-    fn take<T: Copy>(
-        from: &std::collections::HashMap<String, Symbol<T>>,
-        name: &str,
-    ) -> Option<(T, bool)> {
+    fn take<T: Copy>(from: &std::collections::HashMap<String, Symbol<T>>, name: &str) -> Option<(T, bool)> {
         from.get(name).map(|s| (s.item, s.public))
     }
     let scope = &env.scopes[target];
@@ -171,7 +174,8 @@ fn import_name(env: &mut Env, kind: Kind, module: usize, target: usize, name: &s
         .concat();
         let path = env.input.modules[target].path.join(".");
         let diagnostic = if public.contains(&Some(false)) {
-            Diagnostic::error("import", span, format!("`{name}` is not public in `{path}`")).help("mark it `public` there")
+            Diagnostic::error("import", span, format!("`{name}` is not public in `{path}`"))
+                .help("mark it `public` there")
         } else {
             Diagnostic::error("import", span, format!("`{path}` has no `{name}`"))
                 .help("import a name it declares as `public`")
@@ -190,7 +194,9 @@ fn import_name(env: &mut Env, kind: Kind, module: usize, target: usize, name: &s
     let already = env.imported.contains_key(&(module, name.to_string()));
     let mine = &mut env.scopes[module];
     let added = match kind {
-        Kind::Types => ty.filter(|t| t.1).map(|(item, _)| mine.types.insert(name.into(), Symbol { item, public: false })).is_some(),
+        Kind::Types => {
+            ty.filter(|t| t.1).map(|(item, _)| mine.types.insert(name.into(), Symbol { item, public: false })).is_some()
+        }
         Kind::Values => {
             if let Some((item, true)) = function {
                 mine.functions.insert(name.into(), Symbol { item, public: false });
@@ -212,7 +218,12 @@ fn import_name(env: &mut Env, kind: Kind, module: usize, target: usize, name: &s
     if taken && !type_again || already && !type_again {
         env.report(duplicate(span, name).help("import the module and use its prefix for one of the two"));
     }
-    env.imported.entry((module, name.to_string())).or_insert(crate::env::Imported { target, span, removal, used: false });
+    env.imported.entry((module, name.to_string())).or_insert(crate::env::Imported {
+        target,
+        span,
+        removal,
+        used: false,
+    });
 }
 
 /// A name may be shared by methods of different types of the same file.
@@ -280,7 +291,8 @@ fn declare_imports(env: &mut Env, index: usize) {
                 }
             }
             let own = env.input.modules.iter().filter(|m| m.package == module.package);
-            let known: Vec<String> = standard.chain(own.map(|m| format!("{OWN_PREFIX}.{}", m.path.join(".")))).collect();
+            let known: Vec<String> =
+                standard.chain(own.map(|m| format!("{OWN_PREFIX}.{}", m.path.join(".")))).collect();
             let at = Span { start: import.span.start + "import ".len() as u32, ..import.span };
             env.report(
                 Diagnostic::error("import", import.span, format!("there is no module `{path}`"))
@@ -292,7 +304,8 @@ fn declare_imports(env: &mut Env, index: usize) {
         let prefix = import.path.last().cloned().unwrap_or_default();
         let ModuleRef::User(found) = target;
         let top = Span { file: input.modules[found].file, start: 0, end: 0 };
-        let symbol = env.declare_symbol(&prefix, crate::index::SymbolKind::Module, Some(top), format!("module {prefix}"));
+        let symbol =
+            env.declare_symbol(&prefix, crate::index::SymbolKind::Module, Some(top), format!("module {prefix}"));
         // The path alone: the braces after it hold other names.
         let start = import.span.start + "import ".len() as u32;
         let written = Span { start, end: start + import.path.join(".").len() as u32, ..import.span };
@@ -307,9 +320,10 @@ pub fn resolve_import(input: &Input, package: usize, path: &[String]) -> Option<
     let (first, rest) = path.split_first()?;
     // A bundled library is imported by its bare name.
     if rest.is_empty() {
-        let library = input.modules.iter().position(|m| {
-            Some(m.package) == input.library_package && m.path.len() == 1 && m.path[0] == *first
-        });
+        let library = input
+            .modules
+            .iter()
+            .position(|m| Some(m.package) == input.library_package && m.path.len() == 1 && m.path[0] == *first);
         if let Some(found) = library.filter(|i| Some(*i) != input.prelude) {
             return Some(ModuleRef::User(found));
         }
@@ -388,7 +402,11 @@ fn check_type_cycles(env: &mut Env) {
             _ => None,
         });
         env.program.types[id].kind = TypeKind::Newtype(Type::Unknown);
-        env.report(Diagnostic::error("type", span.unwrap_or_default(), format!("`{name}` is defined in terms of itself")));
+        env.report(Diagnostic::error(
+            "type",
+            span.unwrap_or_default(),
+            format!("`{name}` is defined in terms of itself"),
+        ));
     }
 }
 
@@ -478,8 +496,12 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         Some((first, public)) if can_overload(env, module, first, id) => {
             if public != symbol.public {
                 env.report(
-                    Diagnostic::error("name", f.name_span, format!("every `{}` must be as public as the first", f.name))
-                        .help("mark them all `public`, or none"),
+                    Diagnostic::error(
+                        "name",
+                        f.name_span,
+                        format!("every `{}` must be as public as the first", f.name),
+                    )
+                    .help("mark them all `public`, or none"),
                 );
             }
             env.overloads.entry(first).or_insert_with(|| vec![first]).push(id);

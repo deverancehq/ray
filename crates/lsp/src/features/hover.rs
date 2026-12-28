@@ -1,10 +1,10 @@
-use crate::features::member_docs;
-use rose_check::index::SymbolKind;
 use crate::builtins;
 use crate::features::markdown;
+use crate::features::member_docs;
 use crate::text;
 use crate::workspace::Workspace;
 use lsp_types::*;
+use rose_check::index::SymbolKind;
 
 pub fn hover(workspace: &mut Workspace, params: HoverParams) -> Result<Option<Hover>, String> {
     let position = params.text_document_position_params;

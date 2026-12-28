@@ -114,10 +114,7 @@ impl Analysis {
     /// Whether the file belongs to the package being worked on, so that it
     /// may be changed.
     pub fn editable(&self, file: u32) -> bool {
-        self.paths
-            .get(file as usize)
-            .and_then(|p| p.as_ref())
-            .is_some_and(|p| p.starts_with(&self.root))
+        self.paths.get(file as usize).and_then(|p| p.as_ref()).is_some_and(|p| p.starts_with(&self.root))
     }
 
     pub fn module_of(&self, file: u32) -> Option<&rose_check::ModuleInput> {

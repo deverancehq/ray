@@ -124,7 +124,7 @@ shapes: List<Shape> = [Square(side: 2)]
 
 A type says what it is with `is`, after its declaration; several go separated by commas. Each method is a function in the file of the type, whose first parameter is that type and whose others, result and error match the method's. It may fail less and use fewer permissions, never more: a caller through the interface only sees what the interface says.
 
-A value of an interface is one of the types that declare it, and `value.method()` calls the right one, directly and without tables. `<T: Shape>` bounds a type parameter the same way. Generic types cannot declare an interface.
+In text and JSON a value of an interface is the value inside it, and it cannot be read back from JSON. A value of an interface is one of the types that declare it, and `value.method()` calls the right one, directly and without tables. `<T: Shape>` bounds a type parameter the same way. Generic types cannot declare an interface.
 
 ## Records and variants
 
@@ -275,7 +275,7 @@ parallel {
 }
 ```
 
-A task waiting on a channel is woken when another task of its group fails. Sending on a closed channel, or waiting when nothing else is running, stops the program.
+A task waiting on a channel is woken when another task of its group fails. Sending on a closed channel, or every task waiting at once, stops the program. A value cannot hold a channel that could receive it: that cycle would never be freed.
 
 ## Functions that fail, and running at once
 
@@ -492,6 +492,7 @@ names: List<Text> = try database.queryWith("select name from users where id = ?"
 - Values are never pasted into the statement. A record or a map fills `:name`; a list fills `?` in SQLite and `$1`, `$2` in PostgreSQL.
 - A record row takes the columns named like its fields; any other `T` takes the only column. `T?` accepts `NULL`, a variant without fields is stored as its name, and a `Decimal` travels as text, without loss.
 - `postgres.connect(host:, port:, database:, user:, password:, secure:)` needs `network` for the host. It speaks SCRAM-SHA-256, and TLS with `secure`. A connection is used by one call at a time.
+- A SQLite database reaches only the file it was opened on: `attach` and `vacuum into` are refused. A `numeric` column that SQLite keeps as floating point is read into `Decimal` only when exact to six places.
 - SQLite is the system's `libsqlite3`. There is no connection pool and no transaction helper: write `begin` and `commit`.
 
 ## Time

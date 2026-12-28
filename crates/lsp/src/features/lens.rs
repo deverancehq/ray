@@ -23,7 +23,12 @@ pub fn lenses(workspace: &mut Workspace, params: CodeLensParams) -> Result<Vec<C
                 out.push(lens(range, "$(beaker) Run test".into(), "roseline.test", vec![argument.clone(), name]));
             }
             ItemKind::Function(f) if f.name == "main" => {
-                out.push(lens(analysis.range(f.name_span), "$(play) Run".into(), "roseline.run", vec![argument.clone()]));
+                out.push(lens(
+                    analysis.range(f.name_span),
+                    "$(play) Run".into(),
+                    "roseline.run",
+                    vec![argument.clone()],
+                ));
             }
             ItemKind::Function(f) => {
                 let Some(symbol) = analysis.index.find(f.name_span, SymbolKind::Function) else { continue };

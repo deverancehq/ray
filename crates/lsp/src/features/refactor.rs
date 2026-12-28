@@ -142,7 +142,9 @@ fn create_function(ctx: &mut Ctx, start: usize, _end: usize) -> Option<(String, 
         let known = ctx.analysis.index.symbols.iter().find_map(|s| {
             let local = matches!(s.kind, SymbolKind::Local | SymbolKind::Parameter);
             let at = s.definition.filter(|d| d.file == ctx.file && local && s.name == argument)?;
-            (body..from).contains(&(at.start as usize)).then(|| s.detail.split_once(": ").map(|(_, t)| t.to_string()))?
+            (body..from)
+                .contains(&(at.start as usize))
+                .then(|| s.detail.split_once(": ").map(|(_, t)| t.to_string()))?
         });
         let ty = match argument {
             _ if argument.starts_with('"') => "Text".to_string(),
@@ -177,10 +179,7 @@ fn extract_variable(ctx: &mut Ctx, start: usize, end: usize) -> Option<(String, 
     }
     let name = ctx.fresh("extracted");
     let at = line_start(ctx.source, start);
-    let edits = vec![
-        (at, at, format!("{}{name} = {selected}\n", indent_of(ctx.source, start))),
-        (start, end, name),
-    ];
+    let edits = vec![(at, at, format!("{}{name} = {selected}\n", indent_of(ctx.source, start))), (start, end, name)];
     ctx.still_checks(&edits).then(|| ("Extract into variable".to_string(), edits))
 }
 
@@ -243,7 +242,8 @@ fn extract_function(ctx: &mut Ctx, start: usize, end: usize) -> Option<(String, 
     };
     let result = match outputs.first() {
         Some(output) => {
-            let detail = index.symbols.iter().find(|s| s.name == *output && s.definition.is_some_and(|d| inside(d.start)))?;
+            let detail =
+                index.symbols.iter().find(|s| s.name == *output && s.definition.is_some_and(|d| inside(d.start)))?;
             format!(": {}", detail.detail.split_once(": ")?.1)
         }
         None => String::new(),
@@ -256,10 +256,7 @@ fn extract_function(ctx: &mut Ctx, start: usize, end: usize) -> Option<(String, 
         Some(output) => format!("{indent}{output} = {attempt}{name}({passed})"),
         None => format!("{indent}{attempt}{name}({passed})"),
     };
-    let new = format!(
-        "\n\nfunction {name}({}){result}{failure}{uses} {{\n{body}{returned}}}",
-        inputs.join(", ")
-    );
+    let new = format!("\n\nfunction {name}({}){result}{failure}{uses} {{\n{body}{returned}}}", inputs.join(", "));
     let edits = vec![(from, to, call), (item_end, item_end, new)];
     ctx.still_checks(&edits).then(|| ("Extract into function".to_string(), edits))
 }
@@ -356,7 +353,11 @@ fn move_to_file(ctx: &mut Ctx, at: usize, uri: &Url) -> Option<CodeAction> {
     }
     let created = Url::from_file_path(&target).ok()?;
     let operations = vec![
-        DocumentChangeOperation::Op(ResourceOp::Create(CreateFile { uri: created.clone(), options: None, annotation_id: None })),
+        DocumentChangeOperation::Op(ResourceOp::Create(CreateFile {
+            uri: created.clone(),
+            options: None,
+            annotation_id: None,
+        })),
         DocumentChangeOperation::Edit(TextDocumentEdit {
             text_document: OptionalVersionedTextDocumentIdentifier { uri: created, version: None },
             edits: vec![OneOf::Left(TextEdit { range: Range::default(), new_text: new_file })],

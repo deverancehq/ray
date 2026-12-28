@@ -7,7 +7,14 @@ use rose_source::{Diagnostic, Span};
 use rose_syntax::ast;
 
 impl FnContext<'_, '_> {
-    pub fn declare_stmt(&mut self, name: &str, name_span: Span, mutable: bool, ty: Option<&ast::TypeExpr>, value: &ast::Expr) -> Stmt {
+    pub fn declare_stmt(
+        &mut self,
+        name: &str,
+        name_span: Span,
+        mutable: bool,
+        ty: Option<&ast::TypeExpr>,
+        value: &ast::Expr,
+    ) -> Stmt {
         let annotated = ty.map(|t| crate::types::resolve(self.env, self.module, t));
         let written = annotated.is_some();
         let value = self.expr(value, annotated.as_ref());
@@ -48,8 +55,11 @@ impl FnContext<'_, '_> {
                 let Some(local) = self.find(name) else {
                     let known = self.known_names();
                     self.env.report(
-                        Diagnostic::error("name", e.span, format!("`{name}` does not exist"))
-                            .did_you_mean(e.span, name, known.iter().map(String::as_str)),
+                        Diagnostic::error("name", e.span, format!("`{name}` does not exist")).did_you_mean(
+                            e.span,
+                            name,
+                            known.iter().map(String::as_str),
+                        ),
                     );
                     return None;
                 };

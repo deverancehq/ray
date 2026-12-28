@@ -121,15 +121,16 @@ impl Resolver {
                 self.visit(&target, entry.cloned(), stack)
             }
             (None, Some(git)) => {
-                let version = dependency
-                    .version
-                    .as_deref()
-                    .ok_or_else(|| format!("dependency `{name}`: missing `version`"))?;
+                let version =
+                    dependency.version.as_deref().ok_or_else(|| format!("dependency `{name}`: missing `version`"))?;
                 let request = Request { git, member: dependency.package.as_deref(), version };
                 let source = request.source();
                 let previous = self.versions.insert(source.clone(), version.to_string());
                 if previous.as_deref().is_some_and(|p| p != version) {
-                    return Err(format!("two versions of {source} are requested: {} and {version}", previous.unwrap_or_default()));
+                    return Err(format!(
+                        "two versions of {source} are requested: {} and {version}",
+                        previous.unwrap_or_default()
+                    ));
                 }
                 let key = (source, version.to_string());
                 let fetched = fetch(&request, self.old.0.get(&key).map(String::as_str))?;

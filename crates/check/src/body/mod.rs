@@ -9,8 +9,8 @@ mod lambda;
 mod matching;
 mod methods;
 mod operators;
-mod value;
 mod stmt;
+mod value;
 
 use crate::env::{Env, Signature};
 use context::FnContext;
@@ -112,7 +112,8 @@ fn native(env: &mut Env, id: usize, f: &ast::Function, signature: Signature) {
         .map(|(id, local)| node(ExprKind::Local { id, moved: false }, local.ty.clone()))
         .collect();
     // Generic natives receive what they need to know about each type.
-    let describe: Vec<Type> = if f.type_params.is_empty() { Vec::new() } else { args.iter().map(|a| a.ty.clone()).collect() };
+    let describe: Vec<Type> =
+        if f.type_params.is_empty() { Vec::new() } else { args.iter().map(|a| a.ty.clone()).collect() };
     let hosts = native.host.map(|_| Vec::new());
     let mut call = node(ExprKind::Native { symbol: native.symbol, args, describe, hosts }, signature.ret.clone());
     call.fails = signature.fails.clone();
@@ -150,8 +151,9 @@ fn function(env: &mut Env, module: usize, id: usize, f: &ast::Function, signatur
     body.locals.extend(ctx.close());
     if signature.ret != Type::Unit && !stmt::diverges(&body) {
         let ty = ctx.env.type_name(&signature.ret);
-        let mut d = Diagnostic::error("type", f.name_span, format!("`{}` does not return `{ty}` on every path", f.name))
-            .help("add a `return` at the end");
+        let mut d =
+            Diagnostic::error("type", f.name_span, format!("`{}` does not return `{ty}` on every path", f.name))
+                .help("add a `return` at the end");
         if let Some(ast::Stmt { kind: ast::StmtKind::Expr(value), .. }) = f.body.stmts.last() {
             // That line was meant as the result: one error says it all.
             ctx.env.diagnostics.retain(|other| !(other.code == "unused" && other.span == value.span));

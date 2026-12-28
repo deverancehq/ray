@@ -1,0 +1,2 @@
+# A diagnostic is large on purpose, and errors are the rare path.
+large-error-threshold = 512

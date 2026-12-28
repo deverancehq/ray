@@ -73,7 +73,9 @@ fn stmt(s: &mut Stmt, live: &mut Live) {
             place(p, live);
             expr(key, live);
         }
-        Stmt::Expr(e) | Stmt::Fail(e) | Stmt::Expect { cond: e, .. } | Stmt::ExpectFails { call: e, .. } => expr(e, live),
+        Stmt::Expr(e) | Stmt::Fail(e) | Stmt::Expect { cond: e, .. } | Stmt::ExpectFails { call: e, .. } => {
+            expr(e, live)
+        }
         Stmt::Return(e) => {
             live.clear();
             if let Some(e) = e {

@@ -1,8 +1,8 @@
 //! Interfaces. A value of one is a union of the types that declare it `is`
 //! that interface, and each method is a function that matches over them: the
 //! backend sees nothing new, and calls stay direct.
-use crate::env::{Env, Perm, Signature};
 use crate::env::Bound;
+use crate::env::{Env, Perm, Signature};
 use crate::{perms, types};
 use rose_hir::{Block, Expr, ExprKind, Field, Function, Local, Stmt, Type, TypeKind, UnionArm, Variant};
 use rose_source::{Diagnostic, Span};
@@ -41,7 +41,11 @@ pub fn declare(env: &mut Env) {
             let mut found: Vec<Method> = Vec::new();
             for method in methods {
                 if found.iter().any(|f| f.name == method.name) {
-                    env.report(Diagnostic::error("name", method.name_span, format!("`{}` is already declared", method.name)));
+                    env.report(Diagnostic::error(
+                        "name",
+                        method.name_span,
+                        format!("`{}` is already declared", method.name),
+                    ));
                     continue;
                 }
                 found.push(signature(env, module, method));
@@ -170,7 +174,8 @@ fn body_of(env: &mut Env, interface: usize, index: usize) -> Function {
     let mut locals: Vec<Local> =
         signature.params.iter().map(|(n, t)| Local { name: n.clone(), ty: t.clone(), mutable: false }).collect();
     let params: Vec<usize> = (0..locals.len()).collect();
-    let read = |id: usize, ty: &Type| Expr { kind: ExprKind::Local { id, moved: false }, ty: ty.clone(), fails: None, span };
+    let read =
+        |id: usize, ty: &Type| Expr { kind: ExprKind::Local { id, moved: false }, ty: ty.clone(), fails: None, span };
     let mut arms = Vec::new();
     for (variant, &implementer) in implementers.iter().enumerate() {
         let Some(function) = concrete(env, interface, index, implementer) else { continue };
@@ -194,7 +199,11 @@ fn body_of(env: &mut Env, interface: usize, index: usize) -> Function {
         } else {
             vec![Stmt::Return(Some(call))]
         };
-        arms.push(UnionArm { variant: Some(variant), bindings: vec![Some(value)], body: Block { stmts, locals: vec![value] } });
+        arms.push(UnionArm {
+            variant: Some(variant),
+            bindings: vec![Some(value)],
+            body: Block { stmts, locals: vec![value] },
+        });
     }
     let subject = read(0, &Type::Named(interface));
     let mut function = Function {
@@ -261,9 +270,13 @@ fn concrete(env: &mut Env, interface: usize, index: usize, implementer: usize) -
     if let Some(more) = signature.uses.iter().find(|need| !perms::covers(&uses, need)) {
         let shown = perms::show(more);
         env.report(
-            Diagnostic::error("permission", span, format!("`{name}` uses `{shown}`, which `{interface_name}.{name}` does not allow"))
-                .note("whoever calls through the interface only sees its permissions")
-                .help(format!("add `uses {shown}` to the method in the interface")),
+            Diagnostic::error(
+                "permission",
+                span,
+                format!("`{name}` uses `{shown}`, which `{interface_name}.{name}` does not allow"),
+            )
+            .note("whoever calls through the interface only sees its permissions")
+            .help(format!("add `uses {shown}` to the method in the interface")),
         );
         return None;
     }

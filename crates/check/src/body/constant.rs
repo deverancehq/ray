@@ -52,7 +52,11 @@ fn plain(e: &Expr) -> bool {
             use Builtin as B;
             matches!(
                 builtin,
-                B::ToText | B::IntegerToFloat | B::IntegerToDecimal | B::FloatToInteger | B::DecimalToInteger
+                B::ToText
+                    | B::IntegerToFloat
+                    | B::IntegerToDecimal
+                    | B::FloatToInteger
+                    | B::DecimalToInteger
                     | B::DecimalToFloat
             ) && args.iter().all(plain)
         }

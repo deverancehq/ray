@@ -12,7 +12,13 @@ pub enum Profile {
 
 /// Compiles `target` into `output`. Prints diagnostics and returns `false` on errors.
 /// `only` keeps the one test with that name.
-pub fn compile(target: &Target, entry: Entry, profile: Profile, output: &Path, only: Option<&str>) -> Result<bool, String> {
+pub fn compile(
+    target: &Target,
+    entry: Entry,
+    profile: Profile,
+    output: &Path,
+    only: Option<&str>,
+) -> Result<bool, String> {
     let (program, diagnostics) = frontend::check(&target.loaded);
     let Some(mut program) = program else {
         frontend::report(&target.loaded.map, &diagnostics);
