@@ -51,6 +51,13 @@ impl FnContext<'_, '_> {
                 let span = value.span;
                 return node(ExprKind::Some(Box::new(value)), expected.clone(), span);
             }
+            if let Type::Named(interface) = &**inner {
+                if crate::interfaces::satisfies(self.env, &value.ty, *interface) {
+                    let span = value.span;
+                    let value = self.coerce(value, inner);
+                    return node(ExprKind::Some(Box::new(value)), expected.clone(), span);
+                }
+            }
         }
         if let Type::Named(interface) = expected {
             if let Some(found) = self.env.interfaces.get(interface) {

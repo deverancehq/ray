@@ -43,7 +43,7 @@ pub fn declared(env: &mut Env, list: &[Permission]) -> Vec<Perm> {
         } else if p.host.is_some() && p.name != "network" {
             env.report(Diagnostic::error("permission", p.span, "only `network` takes a host"));
         }
-        out.push(Perm { name: p.name.clone(), host: p.host.clone() });
+        out.push(Perm { name: p.name.clone(), host: p.host.as_deref().map(str::to_lowercase) });
     }
     out
 }
@@ -68,7 +68,12 @@ pub fn literal_host(prefix: &str, complete: bool) -> Option<String> {
         None => return None,
     };
     let host = authority.rsplit('@').next().unwrap_or(authority);
-    Some(host.split(':').next().unwrap_or(host).to_lowercase())
+    // `[::1]:80` keeps its colons; only what follows the bracket is the port.
+    let name = match host.strip_prefix('[') {
+        Some(inside) => inside.split(']').next().unwrap_or(inside),
+        None => host.split(':').next().unwrap_or(host),
+    };
+    Some(name.to_lowercase())
 }
 
 pub fn check_allow(env: &mut Env) {

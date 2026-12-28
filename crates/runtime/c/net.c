@@ -276,7 +276,10 @@ static struct {
     int (*key)(void *, const char *, int);
     int (*check)(const void *);
     int (*accept)(void *);
+    int (*error)(const void *, int);
 } server_side;
+
+#define HANDSHAKE_SECONDS 10
 
 static pthread_once_t server_once = PTHREAD_ONCE_INIT;
 
@@ -289,6 +292,7 @@ static void load_server(void) {
     *(void **)&server_side.key = dlsym(lib, "SSL_CTX_use_PrivateKey_file");
     *(void **)&server_side.check = dlsym(lib, "SSL_CTX_check_private_key");
     *(void **)&server_side.accept = dlsym(lib, "SSL_accept");
+    *(void **)&server_side.error = dlsym(lib, "SSL_get_error");
 }
 
 void *rose_tls_server(const char *certificate, const char *key, const char **why) {
@@ -308,7 +312,20 @@ void *rose_tls_accept(void *server, int socket) {
     void *session = ssl.session(server);
     if (!session) return 0;
     ssl.descriptor(session, socket);
-    if (server_side.accept(session) != 1) return ssl.free(session), (void *)0;
+    int flags = fcntl(socket, F_GETFL);
+    fcntl(socket, F_SETFL, flags | O_NONBLOCK);
+    struct timespec started, now;
+    clock_gettime(CLOCK_MONOTONIC, &started);
+    int done;
+    while ((done = server_side.accept(session)) != 1) {
+        int wants = server_side.error(session, done);
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if ((wants != 2 /* read */ && wants != 3 /* write */) || now.tv_sec - started.tv_sec >= HANDSHAKE_SECONDS) break;
+        struct pollfd ready = { socket, wants == 2 ? POLLIN : POLLOUT, 0 };
+        poll(&ready, 1, 200);
+    }
+    fcntl(socket, F_SETFL, flags);
+    if (done != 1) return ssl.free(session), (void *)0;
     return session;
 }
 

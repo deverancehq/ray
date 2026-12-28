@@ -103,7 +103,8 @@ fn implement(env: &mut Env, module: usize, id: usize, decl: &ast::TypeDecl, writ
     found.implementers.push(id);
     let variant = Variant {
         name: decl.name.clone(),
-        fields: vec![Field { name: "value".into(), ty: Type::Named(id) }],
+        // Unnamed: the runtime shows and encodes what is inside.
+        fields: vec![Field { name: String::new(), ty: Type::Named(id) }],
     };
     if let TypeKind::Union(variants) = &mut env.program.types[interface].kind {
         variants.push(variant);
@@ -272,6 +273,7 @@ fn concrete(env: &mut Env, interface: usize, index: usize, implementer: usize) -
 /// Whether a value of `ty` can be used as `interface`.
 pub fn satisfies(env: &Env, ty: &Type, interface: usize) -> bool {
     let Type::Named(id) = ty else { return false };
-    env.implements.get(id).is_some_and(|all| all.contains(&interface))
+    *id == interface
+        || env.implements.get(id).is_some_and(|all| all.contains(&interface))
         || env.bounds.get(id) == Some(&Bound::Interface(interface))
 }

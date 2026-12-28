@@ -17,6 +17,7 @@ static struct {
     const char *(*message)(void *);
     int (*changes)(void *);
     int (*busy)(void *, int);
+    int (*authorizer)(void *, int (*)(void *, int, const char *, const char *, const char *, const char *), void *);
     int (*parameters)(void *);
     int (*parameter)(void *, const char *);
     int (*bind_int)(void *, int, long long);
@@ -42,7 +43,7 @@ static void load(void) {
     if (!lib) return;
 #define SYMBOL(field, name) if (!(*(void **)&sql.field = dlsym(lib, "sqlite3_" name))) return
     SYMBOL(open, "open"); SYMBOL(close, "close_v2"); SYMBOL(prepare, "prepare_v2"); SYMBOL(step, "step");
-    SYMBOL(finalize, "finalize"); SYMBOL(message, "errmsg"); SYMBOL(changes, "changes"); SYMBOL(busy, "busy_timeout");
+    SYMBOL(finalize, "finalize"); SYMBOL(message, "errmsg"); SYMBOL(changes, "changes"); SYMBOL(busy, "busy_timeout"); SYMBOL(authorizer, "set_authorizer");
     SYMBOL(parameters, "bind_parameter_count"); SYMBOL(parameter, "bind_parameter_index");
     SYMBOL(bind_int, "bind_int64"); SYMBOL(bind_double, "bind_double"); SYMBOL(bind_text, "bind_text");
     SYMBOL(bind_blob, "bind_blob"); SYMBOL(bind_null, "bind_null");
@@ -55,16 +56,28 @@ static void load(void) {
 typedef struct {
     Handle handle;
     void *database;
+    /* The count of changes and the last message belong to the connection. */
+    pthread_mutex_t lock;
 } Database;
 
 static void destroy(Handle *h) {
     sql.close(((Database *)h)->database);
+    pthread_mutex_destroy(&((Database *)h)->lock);
+}
+
+/* Another file is only reached by opening it, which needs `uses files`: not by
+ * `attach` or `vacuum into`. */
+static int authorize(void *unused, int action, const char *file, const char *b, const char *c, const char *d) {
+    (void)unused; (void)b; (void)c; (void)d;
+    return action == 24 /* attach */ && file && *file && strcmp(file, ":memory:") ? 1 /* deny */ : OK;
 }
 
 Val rose_sqlite_open(Val path, Val *error) {
     pthread_once(&once, load);
     if (!loaded) return rose_database_error("could not load libsqlite3.so.0", error);
     void *opened = 0;
+    if (strlen(PTR(Text, path)->data) != (size_t)PTR(Text, path)->len)
+        return rose_database_error("the path holds a NUL character", error);
     if (sql.open(PTR(Text, path)->data, &opened) != OK) {
         char why[256];
         snprintf(why, sizeof why, "%s", opened ? sql.message(opened) : "out of memory");
@@ -72,8 +85,10 @@ Val rose_sqlite_open(Val path, Val *error) {
         return rose_database_error(why, error);
     }
     sql.busy(opened, 5000);
+    sql.authorizer(opened, authorize, 0);
     Database *d = rose_alloc(sizeof *d);
-    *d = (Database){ { 1, destroy, -1 }, opened };
+    *d = (Database){ .handle = { 1, destroy, -1 }, .database = opened };
+    pthread_mutex_init(&d->lock, 0);
     return VAL(d);
 }
 
@@ -83,12 +98,21 @@ static void *ready(void *database, Val query, Val values, const RoseType *type, 
     void *statement = 0;
     if (sql.prepare(database, source, -1, &statement, &rest) != OK)
         return rose_database_error(sql.message(database), error), (void *)0;
-    while (rest && (*rest == ' ' || *rest == '\n' || *rest == ';')) rest++;
     const char *why = 0;
+    /* Comments and semicolons after it are fine; a second statement is not. */
+    while (statement && rest && *rest) {
+        void *more = 0;
+        const char *after = 0;
+        int code = sql.prepare(database, rest, -1, &more, &after);
+        if (more) sql.finalize(more);
+        if (code != OK || more) why = "give one statement at a time";
+        if (code != OK || more || after == rest) break;
+        rest = after;
+    }
     size_t count = 0;
     Parameter *parameters = 0;
-    if (!statement || (rest && *rest)) why = "give one statement at a time";
-    else parameters = rose_parameters(values, type, &count, &why);
+    if (!statement && !why) why = "give one statement at a time";
+    else if (!why) parameters = rose_parameters(values, type, &count, &why);
     if (parameters && (int)count != sql.parameters(statement)) why = "the statement takes another number of parameters";
     for (size_t i = 0; !why && i < count; i++) {
         int at = (int)i + 1;
@@ -126,14 +150,17 @@ int64_t rose_sqlite_executeWith(Val database, Val query, Val values, const RoseT
                                 const RoseType *query_type, const RoseType *type, Val *error) {
     (void)database_type;
     (void)query_type;
-    void *d = PTR(Database, database)->database;
+    Database *held = PTR(Database, database);
+    void *d = held->database;
+    pthread_mutex_lock(&held->lock);
     void *statement = ready(d, query, values, type, error);
-    if (!statement) return 0;
+    if (!statement) return pthread_mutex_unlock(&held->lock), 0;
     int step;
     while ((step = sql.step(statement)) == ROW) {}
     int64_t changed = sql.changes(d);
     if (step != DONE) rose_database_error(sql.message(d), error);
     sql.finalize(statement);
+    pthread_mutex_unlock(&held->lock);
     return changed;
 }
 
@@ -164,9 +191,11 @@ Val rose_sqlite_fill(Val database, Val query, Val values, Val into, const RoseTy
     (void)into;
     (void)database_type;
     (void)query_type;
-    void *d = PTR(Database, database)->database;
+    Database *held = PTR(Database, database);
+    void *d = held->database;
+    pthread_mutex_lock(&held->lock);
     void *statement = ready(d, query, values, type, error);
-    if (!statement) return 0;
+    if (!statement) return pthread_mutex_unlock(&held->lock), (Val)0;
     const RoseType *row = list->a;
     int64_t wanted = rose_row_columns(row);
     int *places = rose_alloc((size_t)wanted * sizeof *places + 1);
@@ -192,6 +221,7 @@ Val rose_sqlite_fill(Val database, Val query, Val values, Val into, const RoseTy
     rose_free(cells);
     rose_free(places);
     sql.finalize(statement);
+    pthread_mutex_unlock(&held->lock);
     if (!why[0]) return out;
     rose_release(out, list);
     return rose_database_error(why, error);

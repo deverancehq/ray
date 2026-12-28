@@ -109,7 +109,8 @@ static void *header_list(Val headers, bool *valid) {
     *valid = true;
     if (!headers) return 0;
     Map *m = PTR(Map, headers);
-    for (int64_t i = 0; i < m->len && *valid; i++) {
+    for (int64_t i = 0; i < m->used && *valid; i++) {
+        if (!rose_entry(m, i)) continue;
         const Text *name = PTR(Text, m->keys[i]), *value = PTR(Text, m->values[i]);
         if (!rose_header_valid(name, value)) { *valid = false; break; }
         Buffer line = {0};

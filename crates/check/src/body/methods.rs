@@ -78,6 +78,13 @@ impl FnContext<'_, '_> {
             return unknown(span);
         };
         let ty = types::resolve(self.env, self.module, target);
+        if !types::readable(self.env, &ty, &mut Vec::new()) {
+            let name = self.env.type_name(&ty);
+            self.env.report(
+                Diagnostic::error("type", target.span, format!("`{name}` cannot be read from JSON"))
+                    .help("functions, resources and interfaces have no written form; map keys are texts or integers"),
+            );
+        }
         if !args.is_empty() {
             self.error("type", span, "`json<T>()` takes no arguments");
         }

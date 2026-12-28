@@ -33,7 +33,12 @@ typedef struct {
     Val *keys; Val *values;
     int64_t buckets; int32_t *index; /* open addressing, entry + 1 */
     const RoseType *key;
+    /* Entries in order, `len` live ones among the first `used` slots. */
+    int64_t used;
+    unsigned char *gone;
 } Map;
+
+static inline bool rose_entry(const Map *m, int64_t slot) { return !m->gone || !m->gone[slot]; }
 typedef struct { int64_t rc; Val fields[]; } Record;
 typedef struct { int64_t rc; int64_t tag; Val fields[]; } Union;
 typedef struct { int64_t rc; Val value; } Box;
@@ -57,6 +62,8 @@ Val rose_box(Val v);
 Val rose_record(int64_t fields);
 void rose_leak_report(void);
 bool rose_heap(const RoseType *t);
+/* A variant that only carries the value of an interface. */
+#define ROSE_WRAPS(variant) ((variant)->count == 1 && !(variant)->fields[0].name[0])
 
 /* text.c */
 Val rose_text(const char *data, int64_t len);

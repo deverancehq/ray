@@ -39,8 +39,9 @@ static uint64_t hash(uint64_t h, Val v, const RoseType *t) {
     }
     case K_MAP: { /* equality ignores the order, so the sum must too */
         uint64_t sum = 0;
-        for (int64_t i = 0; i < PTR(Map, v)->len; i++)
-            sum += hash(hash(h, PTR(Map, v)->keys[i], t->a), PTR(Map, v)->values[i], t->b);
+        const Map *m = PTR(Map, v);
+        for (int64_t i = 0; i < m->used; i++)
+            if (rose_entry(m, i)) sum += hash(hash(h, m->keys[i], t->a), m->values[i], t->b);
         return mix(mix(h, sum), (uint64_t)PTR(Map, v)->len);
     }
     default: return mix(h, (uint64_t)v * 0xff51afd7ed558ccdull);
@@ -67,9 +68,26 @@ static void place(Map *m, int64_t entry) {
 
 static void reindex(Map *m) {
     rose_free(m->index);
-    while (m->buckets < (m->len + 1) * 2) m->buckets = m->buckets ? m->buckets * 2 : 8;
+    while (m->buckets < (m->used + 1) * 2) m->buckets = m->buckets ? m->buckets * 2 : 8;
     m->index = rose_alloc((size_t)m->buckets * sizeof(int32_t));
-    for (int64_t i = 0; i < m->len; i++) place(m, i);
+    for (int64_t i = 0; i < m->used; i++)
+        if (rose_entry(m, i)) place(m, i);
+}
+
+/* Closes the gaps, keeping the order. */
+static void compact(Map *m) {
+    int64_t to = 0;
+    for (int64_t i = 0; i < m->used; i++) {
+        if (!rose_entry(m, i)) continue;
+        m->keys[to] = m->keys[i];
+        m->values[to] = m->values[i];
+        to++;
+    }
+    m->used = to;
+    rose_free(m->gone);
+    m->gone = 0;
+    m->buckets = 0;
+    reindex(m);
 }
 
 int64_t rose_map_find(Val v, Val key) {
@@ -78,7 +96,7 @@ int64_t rose_map_find(Val v, Val key) {
     uint64_t at = bucket(m, key);
     while (m->index[at]) {
         int64_t entry = m->index[at] - 1;
-        if (rose_equals(m->keys[entry], key, m->key)) return entry;
+        if (rose_entry(m, entry) && rose_equals(m->keys[entry], key, m->key)) return entry;
         at = (at + 1) & (uint64_t)(m->buckets - 1);
     }
     return -1;
@@ -94,16 +112,22 @@ void rose_map_set(Val v, Val key, Val value, const RoseType *t) {
         rose_release(key, t->a);
         return;
     }
-    if (m->len == m->cap) {
-        m->cap = m->cap ? m->cap * 2 : 4;
-        m->keys = rose_realloc(m->keys, (size_t)m->cap * sizeof(Val));
-        m->values = rose_realloc(m->values, (size_t)m->cap * sizeof(Val));
+    if (m->used == m->cap) {
+        int64_t cap = m->cap ? m->cap * 2 : 4;
+        m->keys = rose_realloc(m->keys, (size_t)cap * sizeof(Val));
+        m->values = rose_realloc(m->values, (size_t)cap * sizeof(Val));
+        if (m->gone) {
+            m->gone = rose_realloc(m->gone, (size_t)cap);
+            memset(m->gone + m->cap, 0, (size_t)(cap - m->cap));
+        }
+        m->cap = cap;
     }
-    m->keys[m->len] = key;
-    m->values[m->len] = value;
+    m->keys[m->used] = key;
+    m->values[m->used] = value;
+    m->used++;
     m->len++;
-    if (m->buckets < m->len * 2) reindex(m);
-    else place(m, m->len - 1);
+    if (m->buckets < m->used * 2) reindex(m);
+    else place(m, m->used - 1);
 }
 
 /* Address of an existing value; reading a missing key aborts. */
@@ -113,18 +137,16 @@ Val *rose_map_slot(Val v, Val key, const char *at) {
     return &M(v)->values[found];
 }
 
-/* shortcut: removal is O(n) to keep insertion order; use tombstones if it matters. */
 void rose_map_remove(Val v, Val key, const RoseType *t) {
     Map *m = M(v);
     int64_t found = rose_map_find(v, key);
     if (found < 0) return;
     rose_release(m->keys[found], t->a);
     rose_release(m->values[found], t->b);
-    size_t after = (size_t)(m->len - found - 1) * sizeof(Val);
-    memmove(m->keys + found, m->keys + found + 1, after);
-    memmove(m->values + found, m->values + found + 1, after);
+    if (!m->gone) m->gone = rose_alloc((size_t)m->cap);
+    m->gone[found] = 1;
     m->len--;
-    reindex(m);
+    if (m->len * 2 < m->used) compact(m);
 }
 
 Val rose_map_get(Val v, Val key, const RoseType *t) {
@@ -138,7 +160,8 @@ int64_t rose_map_has(Val v, Val key) { return rose_map_find(v, key) >= 0; }
 
 Val rose_map_keys(Val v, const RoseType *t) {
     Val out = rose_list_new(M(v)->len);
-    for (int64_t i = 0; i < M(v)->len; i++) {
+    for (int64_t i = 0; i < M(v)->used; i++) {
+        if (!rose_entry(M(v), i)) continue;
         if (rose_heap(t->a)) rose_retain(M(v)->keys[i]);
         rose_list_push(out, M(v)->keys[i]);
     }
@@ -147,7 +170,8 @@ Val rose_map_keys(Val v, const RoseType *t) {
 
 Val rose_map_values(Val v, const RoseType *t) {
     Val out = rose_list_new(M(v)->len);
-    for (int64_t i = 0; i < M(v)->len; i++) {
+    for (int64_t i = 0; i < M(v)->used; i++) {
+        if (!rose_entry(M(v), i)) continue;
         if (rose_heap(t->b)) rose_retain(M(v)->values[i]);
         rose_list_push(out, M(v)->values[i]);
     }

@@ -91,13 +91,15 @@ static void destroy(Val v, const RoseType *t) {
     }
     case K_MAP: {
         Map *m = PTR(Map, v);
-        for (int64_t i = 0; i < m->len; i++) {
+        for (int64_t i = 0; i < m->used; i++) {
+            if (!rose_entry(m, i)) continue;
             rose_release(m->keys[i], t->a);
             rose_release(m->values[i], t->b);
         }
         rose_free(m->keys);
         rose_free(m->values);
         rose_free(m->index);
+        rose_free(m->gone);
         break;
     }
     case K_OPTIONAL: rose_release(PTR(Box, v)->value, t->a); break;
@@ -158,7 +160,8 @@ static Val clone(Val v, const RoseType *t) {
     case K_MAP: {
         Map *m = PTR(Map, v);
         Val out = rose_map_new(m->key);
-        for (int64_t i = 0; i < m->len; i++) {
+        for (int64_t i = 0; i < m->used; i++) {
+            if (!rose_entry(m, i)) continue;
             retain_if(m->keys[i], t->a);
             retain_if(m->values[i], t->b);
             rose_map_set(out, m->keys[i], m->values[i], t);

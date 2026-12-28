@@ -86,12 +86,36 @@ static bool string_body(Json *j, Buffer *b) {
     return fail(j, "unterminated text", "");
 }
 
+static bool digit(char c) { return c >= '0' && c <= '9'; }
+
+/* The grammar of JSON, no looser: `-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?`. */
+static const char *number_end(const char *p, const char *end) {
+    if (p < end && *p == '-') p++;
+    if (p >= end || !digit(*p)) return 0;
+    if (*p == '0') p++;
+    else while (p < end && digit(*p)) p++;
+    if (p < end && *p == '.') {
+        if (++p >= end || !digit(*p)) return 0;
+        while (p < end && digit(*p)) p++;
+    }
+    if (p < end && (*p == 'e' || *p == 'E')) {
+        p++;
+        if (p < end && (*p == '+' || *p == '-')) p++;
+        if (p >= end || !digit(*p)) return 0;
+        while (p < end && digit(*p)) p++;
+    }
+    return p;
+}
+
 static bool number(Json *j, const char **from, const char **to) {
     space(j);
     *from = j->at;
-    while (j->at < j->end && strchr("+-.eE0123456789", *j->at) && *j->at) j->at++;
-    *to = j->at;
-    return *to > *from || fail(j, "expected a number", "");
+    const char *stop = number_end(j->at, j->end);
+    if (!stop || (stop < j->end && (digit(*stop) || *stop == '.' || *stop == '+' || *stop == '-')))
+        return fail(j, "expected a number", "");
+    j->at = stop;
+    *to = stop;
+    return true;
 }
 
 /* Consumes any value; used for fields the type does not have. */
@@ -266,7 +290,8 @@ static bool value(Json *j, const RoseType *t, Val *out) {
                     char *end;
                     errno = 0;
                     k = key.data ? strtoll(key.data, &end, 10) : 0;
-                    ok = (key.data && !errno && !*end) || fail(j, "invalid numeric key", "");
+                    ok = (key.data && !errno && !*end && number_end(key.data, key.data + key.len) == key.data + key.len) ||
+                         fail(j, "invalid numeric key", "");
                 }
                 ok = ok && value(j, t->b, &v);
                 if (ok && t->a->kind == K_TEXT) k = rose_text(key.data ? key.data : "", (int64_t)key.len);

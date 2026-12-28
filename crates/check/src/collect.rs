@@ -18,6 +18,12 @@ pub fn collect(env: &mut Env) {
                 env.type_module.insert(id, index);
                 env.type_spans.insert(id, decl.name_span);
                 capitalised(env, &decl.name, decl.name_span);
+                if BUILT_IN.contains(&decl.name.as_str()) && Some(module.package) != input.library_package {
+                    env.report(
+                        Diagnostic::error("name", decl.name_span, format!("`{}` is a type of the language", decl.name))
+                            .help("give yours another name"),
+                    );
+                }
                 for (name, span) in &decl.type_params {
                     capitalised(env, name, *span);
                 }
@@ -100,6 +106,18 @@ pub fn collect(env: &mut Env) {
     env.types_complete = true;
     for (ty, span) in std::mem::take(&mut env.key_checks) {
         crate::types::require_key(env, &ty, span);
+    }
+    let mut declared: Vec<(usize, Span)> = env.type_spans.iter().map(|(id, span)| (*id, *span)).collect();
+    declared.sort_unstable_by_key(|d| d.0);
+    for (id, span) in declared {
+        if crate::types::holds_itself(env, id) {
+            let name = env.program.types[id].name.clone();
+            env.report(
+                Diagnostic::error("type", span, format!("`{name}` could be sent into a channel it holds"))
+                    .note("such a cycle would never be freed")
+                    .help("send something that does not hold the channel, such as an id"),
+            );
+        }
     }
 }
 
@@ -207,6 +225,9 @@ fn can_overload(env: &Env, module: usize, first: usize, new: usize) -> bool {
     let Some(ty) = own(new) else { return false };
     env.overloads(first).into_iter().all(|f| own(f).is_some_and(|other| other != ty))
 }
+
+const BUILT_IN: [&str; 11] =
+    ["Text", "Integer", "Decimal", "Float", "Boolean", "Bytes", "List", "Map", "Set", "Unit", "Never"];
 
 /// Types are told from values by their first letter.
 fn capitalised(env: &mut Env, name: &str, span: Span) {
@@ -336,6 +357,13 @@ fn define_type(env: &mut Env, module: usize, id: usize, public: bool, decl: &ast
                     || env.scopes[module].types.contains_key(&v.name)
                 {
                     env.report(duplicate(v.span, &v.name));
+                }
+                if let Some(taken) = v.fields.iter().find(|f| f.name == "kind") {
+                    env.report(
+                        Diagnostic::error("name", taken.span, "a field of a variant cannot be called `kind`")
+                            .note("in JSON, `kind` says which variant it is")
+                            .help("give it another name"),
+                    );
                 }
                 variants.push(Variant { name: v.name.clone(), fields: fields(env, &v.fields) });
             }

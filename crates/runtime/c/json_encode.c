@@ -13,6 +13,10 @@ static void object_fields(Buffer *b, const Val *values, const RoseVariant *varia
 }
 
 static void encode(Buffer *b, Val v, const RoseType *t) {
+    if (t->kind == K_UNION && ROSE_WRAPS(&t->variants[PTR(Union, v)->tag])) {
+        encode(b, PTR(Union, v)->fields[0], t->variants[PTR(Union, v)->tag].fields[0].type);
+        return;
+    }
     switch (t->kind) {
     case K_UNIT:
     case K_HANDLE:
@@ -41,16 +45,18 @@ static void encode(Buffer *b, Val v, const RoseType *t) {
     case K_MAP:
         if (t->b->kind == K_UNIT) { /* a set is an array */
             rose_buffer_str(b, "[");
-            for (int64_t i = 0; i < PTR(Map, v)->len; i++) {
-                if (i) rose_buffer_str(b, ",");
+            for (int64_t i = 0, shown = 0; i < PTR(Map, v)->used; i++) {
+                if (!rose_entry(PTR(Map, v), i)) continue;
+                if (shown++) rose_buffer_str(b, ",");
                 encode(b, PTR(Map, v)->keys[i], t->a);
             }
             rose_buffer_str(b, "]");
             break;
         }
         rose_buffer_str(b, "{");
-        for (int64_t i = 0; i < PTR(Map, v)->len; i++) {
-            if (i) rose_buffer_str(b, ",");
+        for (int64_t i = 0, shown = 0; i < PTR(Map, v)->used; i++) {
+            if (!rose_entry(PTR(Map, v), i)) continue;
+            if (shown++) rose_buffer_str(b, ",");
             Val key = PTR(Map, v)->keys[i];
             if (t->a->kind == K_TEXT) encode(b, key, t->a);
             else if (t->a->kind == K_INTEGER) { rose_buffer_str(b, "\""); rose_buffer_scalar(b, key, K_INTEGER); rose_buffer_str(b, "\""); }

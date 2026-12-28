@@ -23,7 +23,8 @@ int64_t rose_equals(Val a, Val b, const RoseType *t) {
     case K_MAP: {
         Map *x = PTR(Map, a), *y = PTR(Map, b);
         if (x->len != y->len) return 0;
-        for (int64_t i = 0; i < x->len; i++) {
+        for (int64_t i = 0; i < x->used; i++) {
+            if (!rose_entry(x, i)) continue;
             int64_t j = rose_map_find(b, x->keys[i]);
             if (j < 0 || !rose_equals(x->values[i], y->values[j], t->b)) return 0;
         }
@@ -55,6 +56,10 @@ static void show_fields(Buffer *b, const Val *values, const RoseVariant *variant
 }
 
 static void show(Buffer *b, Val v, const RoseType *t, bool nested) {
+    if (t->kind == K_UNION && ROSE_WRAPS(&t->variants[PTR(Union, v)->tag])) {
+        show(b, PTR(Union, v)->fields[0], t->variants[PTR(Union, v)->tag].fields[0].type, nested);
+        return;
+    }
     switch (t->kind) {
     case K_TEXT:
         if (nested) rose_buffer_quoted(b, PTR(Text, v)->data, (size_t)PTR(Text, v)->len);
@@ -70,8 +75,9 @@ static void show(Buffer *b, Val v, const RoseType *t, bool nested) {
         break;
     case K_MAP:
         rose_buffer_str(b, "{");
-        for (int64_t i = 0; i < PTR(Map, v)->len; i++) {
-            if (i) rose_buffer_str(b, ", ");
+        for (int64_t i = 0, shown = 0; i < PTR(Map, v)->used; i++) {
+            if (!rose_entry(PTR(Map, v), i)) continue;
+            if (shown++) rose_buffer_str(b, ", ");
             show(b, PTR(Map, v)->keys[i], t->a, true);
             if (t->b->kind == K_UNIT) continue; /* a set */
             rose_buffer_str(b, ": ");

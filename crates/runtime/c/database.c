@@ -59,7 +59,7 @@ Parameter *rose_parameters(Val values, const RoseType *type, size_t *count, cons
         return 0;
     }
     Parameter *out = rose_alloc(((size_t)n + 1) * sizeof *out);
-    for (int64_t i = 0; i < n; i++) {
+    for (int64_t i = 0, slot = 0; i < n; i++) {
         Val value;
         const RoseType *t;
         if (type->kind == K_RECORD) {
@@ -70,8 +70,9 @@ Parameter *rose_parameters(Val values, const RoseType *type, size_t *count, cons
             value = PTR(List, values)->items[i];
             t = type->a;
         } else {
-            out[i].name = PTR(Text, PTR(Map, values)->keys[i])->data;
-            value = PTR(Map, values)->values[i];
+            while (!rose_entry(PTR(Map, values), slot)) slot++;
+            out[i].name = PTR(Text, PTR(Map, values)->keys[slot])->data;
+            value = PTR(Map, values)->values[slot++];
             t = type->b;
         }
         if (!cell_of(value, t, &out[i].cell)) {

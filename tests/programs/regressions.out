@@ -1,0 +1,10 @@
+{997, 999, 5} 3 true false
+{"a": 1, "c": 3} ["a", "c"] {"a":1,"c":3} true
+Square(side: 3) Square(side: 4) {"side":4} 4
+3
+[1, -2, 0]
+refused [007]
+refused [+1]
+[19.99]
+not authorized
+done

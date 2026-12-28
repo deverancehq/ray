@@ -97,18 +97,15 @@ impl Emitter<'_> {
         let mut code = String::from("  call void @rose_init(i32 %argc, ptr %argv)\n");
         for d in [
             "declare void @rose_init(i32, ptr)",
-            "declare void @rose_test_begin(ptr)",
-            "declare void @rose_test_end()",
+            "declare void @rose_test_run(ptr, ptr)",
             "declare i32 @rose_test_summary()",
         ] {
             self.module.declare(d.into());
         }
-        for (i, test) in self.program.tests.iter().enumerate() {
+        for test in &self.program.tests {
             let name = self.module.cstring(&test.name);
             let function = test.function;
-            code.push_str(&format!(
-                "  call void @rose_test_begin(ptr {name})\n  %r{i} = call i64 @rose.{function}()\n  call void @rose_test_end()\n"
-            ));
+            code.push_str(&format!("  call void @rose_test_run(ptr {name}, ptr @rose.{function})\n"));
         }
         code.push_str("  %status = call i32 @rose_test_summary()\n  ret i32 %status\n");
         self.module.add_function(&format!("define i32 @main(i32 %argc, ptr %argv) {{\n{code}}}\n"));

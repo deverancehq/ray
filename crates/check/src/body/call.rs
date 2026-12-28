@@ -314,6 +314,9 @@ impl FnContext<'_, '_> {
             let library = if receiver.ty == Type::Bytes { "bytes" } else { "text" };
             let Some(module) = self.library(library) else { return Err(receiver) };
             let Some(symbol) = self.env.scopes[module].functions.get(name).copied() else { return Err(receiver) };
+            if !symbol.public && module != self.module {
+                return Err(receiver);
+            }
             return Ok(self.function_call(symbol.item, name, Some(receiver), args, span));
         }
         // Through an interface, or a type parameter bounded by one.
@@ -333,7 +336,7 @@ impl FnContext<'_, '_> {
         if matches!(receiver.ty, Type::Integer | Type::Decimal | Type::Float) {
             let Some(module) = self.library("math") else { return Err(receiver) };
             let Some(symbol) = self.env.scopes[module].functions.get(name).copied() else { return Err(receiver) };
-            if !self.takes_first(symbol.item, &receiver.ty) {
+            if !self.takes_first(symbol.item, &receiver.ty) || (!symbol.public && module != self.module) {
                 return Err(receiver);
             }
             return Ok(self.function_call(symbol.item, name, Some(receiver), args, span));

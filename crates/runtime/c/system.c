@@ -2,6 +2,7 @@
  * Failing operations store an error record in `*error` and return 0. */
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <malloc.h>
 #include <poll.h>
 #include <signal.h>
@@ -88,7 +89,7 @@ Val rose_files_list(Val path, Val *error) {
 }
 
 Val rose_environment_get(Val name) {
-    const char *value = getenv(BYTES(name));
+    const char *value = strlen(BYTES(name)) == (size_t)PTR(Text, name)->len ? getenv(BYTES(name)) : 0;
     return value ? rose_box(rose_cstring(value)) : 0;
 }
 
@@ -167,11 +168,17 @@ Val rose_process_run(Val program, Val arguments, Val *error) {
     if (rose_cancelled()) return process_error(CANCELLED, error);
     List *list = PTR(List, arguments);
     char **argv = rose_alloc((size_t)(list->len + 2) * sizeof *argv);
+    bool cut = strlen(BYTES(program)) != (size_t)PTR(Text, program)->len;
+    for (int64_t i = 0; i < list->len; i++) cut = cut || strlen(BYTES(list->items[i])) != (size_t)PTR(Text, list->items[i])->len;
+    if (cut) {
+        rose_free(argv);
+        return process_error("a program name or argument holds a NUL character", error);
+    }
     argv[0] = BYTES(program);
     for (int64_t i = 0; i < list->len; i++) argv[i + 1] = BYTES(list->items[i]);
     int out[2], err[2];
-    if (pipe(out)) { rose_free(argv); return process_error(strerror(errno), error); }
-    if (pipe(err)) { close(out[0]); close(out[1]); rose_free(argv); return process_error(strerror(errno), error); }
+    if (pipe2(out, O_CLOEXEC)) { rose_free(argv); return process_error(strerror(errno), error); }
+    if (pipe2(err, O_CLOEXEC)) { close(out[0]); close(out[1]); rose_free(argv); return process_error(strerror(errno), error); }
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_adddup2(&actions, out[1], 1);

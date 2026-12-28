@@ -60,9 +60,25 @@ static bool send_all(const Connection *c, const char *data, size_t n) {
     return true;
 }
 
+static const char *reason(int status) {
+    static const struct { int status; const char *reason; } known[] = {
+        { 200, "OK" }, { 201, "Created" }, { 202, "Accepted" }, { 204, "No Content" }, { 301, "Moved Permanently" },
+        { 302, "Found" }, { 303, "See Other" }, { 304, "Not Modified" }, { 307, "Temporary Redirect" },
+        { 308, "Permanent Redirect" }, { 400, "Bad Request" }, { 401, "Unauthorized" }, { 403, "Forbidden" },
+        { 404, "Not Found" }, { 405, "Method Not Allowed" }, { 409, "Conflict" }, { 413, "Content Too Large" },
+        { 415, "Unsupported Media Type" }, { 422, "Unprocessable Content" }, { 429, "Too Many Requests" },
+        { 431, "Request Header Fields Too Large" }, { 500, "Internal Server Error" }, { 501, "Not Implemented" },
+        { 502, "Bad Gateway" }, { 503, "Service Unavailable" }, { 504, "Gateway Timeout" },
+    };
+    for (size_t i = 0; i < sizeof known / sizeof *known; i++)
+        if (known[i].status == status) return known[i].reason;
+    return "";
+}
+
 static void respond_status(const Connection *c, int status) {
-    char out[128];
-    int n = snprintf(out, sizeof out, "HTTP/1.1 %d Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", status);
+    char out[160];
+    int n = snprintf(out, sizeof out, "HTTP/1.1 %d %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", status,
+                     reason(status));
     send_all(c, out, (size_t)n);
 }
 
@@ -74,6 +90,13 @@ static bool more(const Connection *c, Buffer *input, time_t deadline) {
     if (n <= 0) return false;
     rose_buffer_add(input, chunk, (size_t)n);
     return true;
+}
+
+static bool mentions(const char *value, size_t n, const char *token) {
+    size_t length = strlen(token);
+    for (size_t i = 0; i + length <= n; i++)
+        if (!strncasecmp(value + i, token, length)) return true;
+    return false;
 }
 
 /* Builds the HttpRequest record from the start of `input`, which keeps what
@@ -124,7 +147,10 @@ static int read_request(const Connection *c, Buffer *pending, Val *out, bool *ke
             }
         }
         if (!strncasecmp(line, "transfer-encoding:", 18)) { status = 501; goto rejected; }
-        if (!strncasecmp(line, "connection:", 11) && memmem(line, n, "close", 5)) *keep = false;
+        if (!strncasecmp(line, "connection:", 11)) {
+            if (mentions(line + 11, n - 11, "close")) *keep = false;
+            else if (mentions(line + 11, n - 11, "keep-alive")) *keep = true;
+        }
         if (!rose_header_add(headers, line, n)) goto rejected;
         line = end + 2;
     }
@@ -161,9 +187,10 @@ static bool send_reply(const Connection *c, Val reply, bool keep, bool head_only
     const Text *body = PTR(Text, f[2]);
     Buffer out = {0};
     char line[96];
-    snprintf(line, sizeof line, "HTTP/1.1 %d OK\r\n", (int)status);
+    snprintf(line, sizeof line, "HTTP/1.1 %d %s\r\n", (int)status, reason((int)status));
     rose_buffer_str(&out, line);
-    for (int64_t i = 0; i < headers->len; i++) {
+    for (int64_t i = 0; i < headers->used; i++) {
+        if (!rose_entry(headers, i)) continue;
         const Text *name = PTR(Text, headers->keys[i]), *value = PTR(Text, headers->values[i]);
         /* Framing is ours; anything that could split the response is dropped. */
         if (!rose_header_valid(name, value) || !strcasecmp(name->data, "content-length") ||
@@ -254,7 +281,7 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, Val *err
     struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM, .ai_flags = AI_PASSIVE }, *found;
     int code = getaddrinfo(PTR(Text, address)->data, service, &hints, &found);
     if (code) return failure(gai_strerror(code), error);
-    int listener = socket(found->ai_family, found->ai_socktype, found->ai_protocol);
+    int listener = socket(found->ai_family, found->ai_socktype | SOCK_CLOEXEC, found->ai_protocol);
     int yes = 1;
     if (listener >= 0) setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
     if (listener < 0 || bind(listener, found->ai_addr, found->ai_addrlen) || listen(listener, 128)) {
@@ -273,12 +300,22 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, Val *err
     while (!rose_cancelled()) {
         struct pollfd ready = { listener, POLLIN, 0 };
         if (poll(&ready, 1, 200) <= 0) continue;
-        int socket = accept(listener, 0, 0);
+        int socket = accept4(listener, 0, 0, SOCK_CLOEXEC);
         if (socket < 0) continue;
         struct timeval idle = { 10, 0 };
         setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &idle, sizeof idle);
         setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &idle, sizeof idle);
-        sem_wait(&server.slots);
+        bool free_slot = false;
+        while (!free_slot && !rose_cancelled()) {
+            struct timespec until;
+            clock_gettime(CLOCK_REALTIME, &until);
+            until.tv_sec++;
+            free_slot = !sem_timedwait(&server.slots, &until);
+        }
+        if (!free_slot) {
+            close(socket);
+            break;
+        }
         Connection *c = malloc(sizeof *c);
         if (!c) { close(socket); sem_post(&server.slots); continue; }
         *c = (Connection){ socket, 0, &server };

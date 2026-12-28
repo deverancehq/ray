@@ -61,6 +61,22 @@ void rose_test_error(Val error, const RoseType *t, const char *at) {
     rose_release(error, t);
 }
 
+void rose_test_end(void);
+
+void rose_test_run(const char *name, int64_t (*run)(void)) {
+    rose_test_begin(name);
+    jmp_buf back;
+    if (setjmp(back)) {
+        fail_header("test");
+        puts("panicked");
+    } else {
+        rose_recovery = &back;
+        run();
+    }
+    rose_recovery = 0;
+    rose_test_end();
+}
+
 void rose_test_end(void) {
     if (current_failed) failed++;
     else { passed++; printf("ok     %s\n", current); }

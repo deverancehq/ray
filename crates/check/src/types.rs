@@ -52,6 +52,84 @@ fn keyable(env: &Env, ty: &Type, seen: &mut Vec<usize>) -> bool {
     }
 }
 
+/// Whether a value of `ty` can be rebuilt from JSON.
+pub fn readable(env: &Env, ty: &Type, seen: &mut Vec<usize>) -> bool {
+    match ty {
+        Type::Function(..) => false,
+        Type::List(item) | Type::Optional(item) => readable(env, item, seen),
+        Type::Map(key, value) => {
+            let simple = matches!(**value, Type::Never) || matches!(plain(env, key), Type::Text | Type::Integer | Type::Unknown);
+            simple && readable(env, key, seen) && readable(env, value, seen)
+        }
+        Type::Named(id) => {
+            if seen.contains(id) {
+                return true;
+            }
+            seen.push(*id);
+            let declared = env.instance_of.get(id).map_or(*id, |i| i.0);
+            if env.interfaces.contains_key(&declared) {
+                return false;
+            }
+            match &env.program.types[*id].kind {
+                TypeKind::Handle => false,
+                TypeKind::Newtype(inner) => readable(env, inner, seen),
+                TypeKind::Record(fields) => fields.iter().all(|f| readable(env, &f.ty, seen)),
+                TypeKind::Union(variants) => variants.iter().flat_map(|v| &v.fields).all(|f| readable(env, &f.ty, seen)),
+            }
+        }
+        _ => true,
+    }
+}
+
+/// The type behind the names given to it.
+fn plain(env: &Env, ty: &Type) -> Type {
+    match ty {
+        Type::Named(id) => match &env.program.types[*id].kind {
+            TypeKind::Newtype(inner) => plain(env, inner),
+            _ => ty.clone(),
+        },
+        other => other.clone(),
+    }
+}
+
+/// M15: a channel that could be sent into itself would never be freed.
+pub fn holds_itself(env: &Env, start: usize) -> bool {
+    let mut stack = vec![(Type::Named(start), false)];
+    let mut seen = Vec::new();
+    while let Some((ty, sent)) = stack.pop() {
+        match ty {
+            Type::Named(id) => {
+                if id == start && sent {
+                    return true;
+                }
+                if seen.contains(&(id, sent)) {
+                    continue;
+                }
+                seen.push((id, sent));
+                match &env.program.types[id].kind {
+                    TypeKind::Handle => {
+                        // What a `Channel<T>` carries.
+                        let carried = env.instance_of.get(&id).map(|i| i.1.clone()).unwrap_or_default();
+                        stack.extend(carried.into_iter().map(|t| (t, true)));
+                    }
+                    TypeKind::Newtype(inner) => stack.push((inner.clone(), sent)),
+                    TypeKind::Record(fields) => stack.extend(fields.iter().map(|f| (f.ty.clone(), sent))),
+                    TypeKind::Union(variants) => {
+                        stack.extend(variants.iter().flat_map(|v| &v.fields).map(|f| (f.ty.clone(), sent)));
+                    }
+                }
+            }
+            Type::List(item) | Type::Optional(item) => stack.push((*item, sent)),
+            Type::Map(key, value) => {
+                stack.push((*key, sent));
+                stack.push((*value, sent));
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The last name of a type expression, where its declaration is mentioned.
 fn written(expr: &TypeExpr) -> Span {
     let before: usize = expr.path[..expr.path.len() - 1].iter().map(|p| p.len() + 1).sum();
