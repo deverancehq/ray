@@ -187,7 +187,11 @@ impl FnContext<'_, '_> {
         };
         arms.iter().any(|arm| match &arm.pattern.kind {
             P::Variant { path, .. } => path.last().is_some_and(|name| variants.contains(name)),
-            P::Typed { ty, .. } => error != call.ty && types::resolve(self.env, self.module, ty) == error,
+            // Binding the success value by its own type only makes sense here too.
+            P::Typed { ty, .. } => {
+                let ty = types::resolve(self.env, self.module, ty);
+                ty == error || ty == call.ty
+            }
             _ => false,
         })
     }
