@@ -3,7 +3,7 @@ use super::context::FnContext;
 use super::expr::unknown;
 use crate::types::repr;
 use rose_hir::{Block, Builtin, Expr, ExprKind, Stmt, Task, Type, TypeKind};
-use rose_source::{Diagnostic, Span};
+use rose_source::{Diagnostic, Label, Span};
 use rose_syntax::ast::{self, StmtKind};
 
 impl FnContext<'_, '_> {
@@ -16,9 +16,15 @@ impl FnContext<'_, '_> {
     pub(super) fn stmt(&mut self, s: &ast::Stmt) -> Option<Stmt> {
         Some(match &s.kind {
             StmtKind::Declare { mutable, name, name_span, ty, value } => {
-                self.declare_stmt(name, *name_span, *mutable, ty.as_ref(), value)
+                let stmt = self.declare_stmt(name, *name_span, *mutable, ty.as_ref(), value);
+                self.note_declaration(&stmt, s.span.start);
+                stmt
             }
-            StmtKind::Assign { target, value } => self.assign_stmt(target, value),
+            StmtKind::Assign { target, value } => {
+                let stmt = self.assign_stmt(target, value);
+                self.note_declaration(&stmt, s.span.start);
+                stmt
+            }
             StmtKind::Expr(e) => return self.expr_stmt(e),
             StmtKind::Return(value) => self.return_stmt(value.as_ref(), s.span),
             StmtKind::Fail(e) => {
@@ -69,6 +75,12 @@ impl FnContext<'_, '_> {
         })
     }
 
+    fn note_declaration(&mut self, stmt: &Stmt, start: u32) {
+        if let Stmt::Let { local, .. } = stmt {
+            self.declared_by(*local, start);
+        }
+    }
+
     fn expr_stmt(&mut self, e: &ast::Expr) -> Option<Stmt> {
         if let Some(stmt) = self.mutation(e) {
             return Some(stmt);
@@ -108,7 +120,16 @@ impl FnContext<'_, '_> {
                     );
                     return Stmt::Return(Some(self.expr(e, None)));
                 }
-                Stmt::Return(Some(self.expr(e, Some(&ret))))
+                let before = self.env.diagnostics.len();
+                let value = self.expr(e, Some(&ret));
+                if let Some(at) = self.ret_span {
+                    for d in &mut self.env.diagnostics[before..] {
+                        if d.code == "type" && d.span == e.span {
+                            d.secondary.push(Label { span: at, text: "because of this result type".into() });
+                        }
+                    }
+                }
+                Stmt::Return(Some(value))
             }
             None => {
                 if ret != Type::Unit {

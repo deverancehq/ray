@@ -8,6 +8,11 @@ impl Parser<'_> {
             return self.binary(1);
         }
         let start = self.advance().span;
+        if self.is("{") {
+            return Err(self
+                .error("Rose has no `try { } catch`")
+                .help("`try call()` propagates an error; `match call() { ... }` handles it"));
+        }
         let value = self.binary(1)?;
         let mut or_fail = None;
         if self.eat("or") {
@@ -116,6 +121,11 @@ impl Parser<'_> {
         if self.at_lambda() {
             return self.lambda();
         }
+        if matches!(self.peek(), TokenKind::Ident(w) if w == "new" || w == "await") {
+            if let Some(error) = self.habit() {
+                return Err(error);
+            }
+        }
         let token = self.peek().clone();
         let kind = match token {
             TokenKind::Integer(digits) => {
@@ -174,7 +184,11 @@ impl Parser<'_> {
                 let (subject, arms) = self.match_parts()?;
                 ExprKind::Match { subject: Box::new(subject), arms }
             }
-            _ => return Err(self.error("expected an expression")),
+            _ => {
+                return Err(self
+                    .habit()
+                    .unwrap_or_else(|| self.error("expected an expression").label("nothing that has a value")))
+            }
         };
         Ok(Expr { kind, span: start.to(self.previous_span()) })
     }

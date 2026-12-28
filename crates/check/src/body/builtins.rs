@@ -8,6 +8,10 @@ use rose_hir::{Builtin, Expr, ExprKind, Type};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast;
 
+fn entry_exists(module: &str, name: &str) -> bool {
+    entry(module, name).is_some() || matches!((module, name), ("json", "encode") | ("math", "absolute" | "minimum" | "maximum"))
+}
+
 struct Entry {
     builtin: Builtin,
     params: Vec<(String, Type)>,
@@ -116,7 +120,16 @@ impl FnContext<'_, '_> {
             return self.numeric(name, args, span);
         }
         let Some(entry) = entry(module, name) else {
-            self.env.report(Diagnostic::error("name", name_span, format!("`std.{module}` has no `{name}`")));
+            let known = [
+                "get", "post", "request", "reply", "serve", "encode", "read", "write", "exists", "remove", "list",
+                "run", "arguments", "exit", "readLine", "now", "sleep", "integer", "absolute", "minimum", "maximum",
+                "squareRoot", "power", "floor", "ceiling", "round",
+            ];
+            let exists = known.into_iter().filter(|n| entry_exists(module, n));
+            self.env.report(
+                Diagnostic::error("name", name_span, format!("`std.{module}` has no `{name}`"))
+                    .did_you_mean(name_span, name, exists),
+            );
             return unknown(span);
         };
         let mut hosts = Vec::new();

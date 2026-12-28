@@ -2,7 +2,7 @@
 use crate::env::Env;
 use crate::generics;
 use rose_hir::{Type, TypeKind};
-use rose_source::Diagnostic;
+use rose_source::{Diagnostic, Span};
 use rose_syntax::ast::TypeExpr;
 
 pub fn resolve(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
@@ -70,7 +70,15 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
                     "Array" => "it is written `List<T>`",
                     _ => "declare it with `type`, or import it and use its prefix; it must be `public`",
                 };
-                env.report(Diagnostic::error("type", expr.span, format!("the type `{name}` does not exist")).help(help));
+                let written = Span { end: expr.span.start + name.len() as u32, ..expr.span };
+                let scope = &env.scopes[module];
+                let builtins = ["Text", "Integer", "Decimal", "Float", "Boolean", "List", "Map"];
+                let known: Vec<&str> =
+                    scope.types.keys().chain(env.prelude.types.keys()).map(String::as_str).chain(builtins).collect();
+                let d = Diagnostic::error("type", expr.span, format!("the type `{name}` does not exist"))
+                    .help(help)
+                    .did_you_mean(written, &name, known);
+                env.report(d);
                 Type::Unknown
             }
         },

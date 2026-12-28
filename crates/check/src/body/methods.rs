@@ -38,6 +38,19 @@ fn signature(receiver: &Type, name: &str) -> Option<(Builtin, Vec<(&'static str,
 }
 
 impl FnContext<'_, '_> {
+    fn method_names(&self, receiver: &Type) -> Vec<String> {
+        let builtin = [
+            "contains", "startsWith", "endsWith", "split", "trim", "toUpperCase", "toLowerCase", "replace", "slice",
+            "toInteger", "toDecimal", "toFloat", "repeat", "indexOf", "get", "join", "sort", "push", "pop", "has",
+            "keys", "values", "remove", "length",
+        ];
+        let listed = builtin.into_iter().map(String::from);
+        match (receiver, self.env.input.prelude) {
+            (Type::List(_), Some(library)) => listed.chain(self.env.scopes[library].functions.keys().cloned()).collect(),
+            _ => listed.collect(),
+        }
+    }
+
     fn require_ordered(&mut self, ty: &Type, span: Span) {
         if !matches!(repr(self.env, ty), Type::Integer | Type::Decimal | Type::Float | Type::Text | Type::Unknown) {
             let name = self.env.type_name(ty);
@@ -117,13 +130,15 @@ impl FnContext<'_, '_> {
         let Some((builtin, params, ret)) = signature(&base, name) else {
             let ty = self.env.type_name(&receiver.ty);
             let mut d = Diagnostic::error("type", name_span, format!("`{ty}` has no method `{name}`"));
+            let known = self.method_names(&base);
             d = d.help(match name {
                 "push" | "pop" | "remove" => "it changes a variable, so it goes on its own line",
                 "length" => "it is a property: no parentheses",
                 "forEach" => "use `for item in list`",
                 "toString" => "use `Text(value)`",
-                _ => "run `roseline doc` to see the methods",
+                _ => "the reference lists the methods of each type",
             });
+            d = d.did_you_mean(name_span, name, known.iter().map(String::as_str));
             self.env.report(d);
             return unknown(span);
         };

@@ -1,0 +1,11 @@
+error[syntax]: Rose has no `new`
+ --> constructor.rose:4:10
+  |
+4 |   user = new User(name: "a")
+  |          ^^^
+  = help: call the type: `User(name: "Ann")`
+  |
+4 |   user = User(name: "a")
+
+1 error; `roseline check --fix` solves 1
+for more about an error: `roseline explain syntax`

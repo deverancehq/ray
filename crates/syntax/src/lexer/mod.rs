@@ -1,3 +1,4 @@
+mod habits;
 mod text;
 
 use crate::token::{Token, TokenKind, KEYWORDS, PUNCT};
@@ -43,6 +44,9 @@ pub fn lex(file: u32, source: &str, from: usize, to: usize) -> Result<(Vec<Token
             });
             pos += len;
             continue;
+        }
+        if let Some(error) = habits::operator(file, src, pos) {
+            return Err(error);
         }
         let start = pos;
         let kind = if c.is_alphabetic() || c == '_' {

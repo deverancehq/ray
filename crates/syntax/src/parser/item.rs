@@ -115,6 +115,7 @@ impl Parser<'_> {
         if self.is("=>") {
             return Err(self.error("the return type goes after `:`"));
         }
+        let fails_at = self.previous_span().end;
         let fails = if self.eat("fails") { Some(self.type_expr()?) } else { None };
         let mut signature_end = self.previous_span().end;
         let uses = self.uses(&mut signature_end)?;
@@ -122,7 +123,7 @@ impl Parser<'_> {
             return Err(self.error("`fails` goes before `uses`").help("write `function name(): Result fails Error uses console`"));
         }
         let body = self.block()?;
-        Ok(Function { name, name_span, type_params, params, ret, fails, uses, signature_end, body })
+        Ok(Function { name, name_span, type_params, params, ret, fails, uses, fails_at, signature_end, body })
     }
 
     fn test(&mut self) -> Result<Function> {
@@ -138,7 +139,7 @@ impl Parser<'_> {
         let mut signature_end = name_span.end;
         let uses = self.uses(&mut signature_end)?;
         let body = self.block()?;
-        Ok(Function { name, name_span, type_params: Vec::new(), params: Vec::new(), ret: None, fails: None, uses, signature_end, body })
+        Ok(Function { name, name_span, type_params: Vec::new(), params: Vec::new(), ret: None, fails: None, uses, fails_at: signature_end, signature_end, body })
     }
 
     fn uses(&mut self, signature_end: &mut u32) -> Result<Vec<Permission>> {

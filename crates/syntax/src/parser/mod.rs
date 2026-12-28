@@ -1,4 +1,5 @@
 mod expr;
+mod habits;
 mod item;
 mod pattern;
 mod stmt;

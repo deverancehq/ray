@@ -39,7 +39,11 @@ impl FnContext<'_, '_> {
         match &e.kind {
             ast::ExprKind::Name(name) => {
                 let Some(local) = self.find(name) else {
-                    self.error("name", e.span, format!("`{name}` does not exist"));
+                    let known = self.known_names();
+                    self.env.report(
+                        Diagnostic::error("name", e.span, format!("`{name}` does not exist"))
+                            .did_you_mean(e.span, name, known.iter().map(String::as_str)),
+                    );
                     return None;
                 };
                 let info = self.local(local).clone();
@@ -49,10 +53,23 @@ impl FnContext<'_, '_> {
                             .help("return the new value from the anonymous function instead"),
                     );
                 } else if !info.mutable {
-                    self.env.report(
-                        Diagnostic::error("mutability", e.span, format!("`{name}` is not mutable"))
-                            .help(format!("declare it with `mutable {name} = ...`; for a parameter, `mutable copy = {name}`")),
-                    );
+                    let mut d = Diagnostic::error("mutability", e.span, format!("`{name}` is not mutable"))
+                        .label("changed here");
+                    match self.declaration(local) {
+                        Some((at, Some(statement))) => {
+                            d = d
+                                .secondary(at, "declared here without `mutable`")
+                                .help(format!("declare it with `mutable {name} = ...`"))
+                                .suggest(Span { start: statement, end: statement, ..at }, "mutable ");
+                        }
+                        Some((at, None)) => {
+                            d = d
+                                .secondary(at, "parameters and loop variables never change")
+                                .help(format!("work on a copy: `mutable copy = {name}`"));
+                        }
+                        None => {}
+                    }
+                    self.env.report(d);
                 }
                 self.mark_written(local);
                 Some(Place { local, path: Vec::new(), types: Vec::new(), ty: info.ty })

@@ -63,10 +63,14 @@ fn declare_imports(env: &mut Env, index: usize) {
     for import in &module.ast.imports {
         let Some(target) = resolve_import(env.input, module.package, &import.path) else {
             let path = import.path.join(".");
+            let standard = STD_MODULES.iter().map(|m| format!("std.{m}"));
+            let own = env.input.modules.iter().filter(|m| m.package == module.package);
+            let known: Vec<String> = standard.chain(own.map(|m| format!("app.{}", m.path.join(".")))).collect();
+            let at = Span { start: import.span.start + "import ".len() as u32, ..import.span };
             env.report(
-                Diagnostic::error("import", import.span, format!("there is no module `{path}`")).help(
-                    "use `std.<module>`, `app.<file under source/>` or a dependency name from roseline.toml",
-                ),
+                Diagnostic::error("import", import.span, format!("there is no module `{path}`"))
+                    .help("use `std.<module>`, `app.<file under source/>` or a dependency name from roseline.toml")
+                    .did_you_mean(at, &path, known.iter().map(String::as_str)),
             );
             continue;
         };

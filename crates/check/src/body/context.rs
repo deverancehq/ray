@@ -12,6 +12,9 @@ struct Usage {
     written: bool,
     /// Parameters and match bindings may go unused.
     must_use: bool,
+    /// Offset of the statement that declares it, when `mutable` can be added
+    /// or removed there.
+    statement: Option<u32>,
 }
 
 /// The `match` expression whose arms are being checked.
@@ -52,6 +55,10 @@ pub struct FnContext<'e, 'a> {
     outer: Vec<Frame>,
     pub loop_depth: usize,
     signature_end: u32,
+    /// Where `fails` would be written.
+    fails_at: u32,
+    /// The declared result, to point at it.
+    pub ret_span: Option<Span>,
     file: u32,
     missing: Vec<Perm>,
     has_uses: bool,
@@ -71,10 +78,43 @@ impl<'e, 'a> FnContext<'e, 'a> {
             outer: Vec::new(),
             loop_depth: 0,
             signature_end: f.signature_end,
+            // `fails` goes before `uses`, which starts on its own word.
+            fails_at: f.fails_at,
+            ret_span: f.ret.as_ref().map(|r| r.span),
             file: f.name_span.file,
             missing: Vec::new(),
             has_uses: !f.uses.is_empty(),
         }
+    }
+
+    fn declared_at(&self, name: &str) -> Option<Span> {
+        let frames = std::iter::once(&self.frame).chain(self.outer.iter().rev());
+        frames.into_iter().find_map(|f| Some(f.usage[Self::lookup(f, name)?].span)).filter(|s| *s != Span::default())
+    }
+
+    /// Where a local of this function was declared.
+    pub fn declaration(&self, id: LocalId) -> Option<(Span, Option<u32>)> {
+        let usage = &self.frame.usage[id];
+        (usage.span != Span::default()).then_some((usage.span, usage.statement))
+    }
+
+    pub fn declared_by(&mut self, id: LocalId, statement: u32) {
+        self.frame.usage[id].statement = Some(statement);
+    }
+
+    /// Every name that can be written here, to guess what was meant.
+    pub fn known_names(&self) -> Vec<String> {
+        let frames = std::iter::once(&self.frame).chain(&self.outer);
+        let locals = frames.flat_map(|f| f.scopes.iter().flat_map(|s| s.0.keys().cloned()));
+        let scope = &self.env.scopes[self.module];
+        let globals = scope.functions.keys().chain(scope.variants.keys()).chain(scope.types.keys()).cloned();
+        let imports = self.env.imports[self.module].keys().cloned();
+        let builtins = ["print", "range", "true", "false", "none"].map(String::from);
+        locals.chain(globals).chain(imports).chain(builtins).collect()
+    }
+
+    pub fn fails_position(&self) -> Span {
+        Span { file: self.file, start: self.fails_at, end: self.fails_at }
     }
 
     pub fn open(&mut self) {
@@ -120,13 +160,18 @@ impl<'e, 'a> FnContext<'e, 'a> {
 
     pub fn declare(&mut self, name: &str, span: Span, ty: Type, mutable: bool, must_use: bool) -> LocalId {
         if name != "_" && (self.visible(name) || self.env.imports[self.module].contains_key(name)) {
-            self.env.report(
-                Diagnostic::error("name", span, format!("`{name}` already exists in this scope"))
-                    .help("use another name: Rose does not allow redeclaring"),
-            );
+            let mut d = Diagnostic::error("name", span, format!("`{name}` already exists in this scope"))
+                .label("declared again")
+                .note("a name always means one thing: Rose does not allow shadowing")
+                .help("use another name");
+            if let Some(first) = self.declared_at(name) {
+                d = d.secondary(first, "first declared here");
+            }
+            self.env.report(d);
         }
         let id = self.hidden(name, ty, mutable);
-        self.frame.usage[id] = Usage { span, read: false, written: false, must_use: must_use && name != "_" };
+        self.frame.usage[id] =
+            Usage { span, read: false, written: false, must_use: must_use && name != "_", statement: None };
         if let Some(scope) = self.frame.scopes.last_mut() {
             scope.0.insert(name.to_string(), id);
         }
@@ -189,6 +234,8 @@ impl<'e, 'a> FnContext<'e, 'a> {
         let insert = if self.has_uses || self.missing.len() > 1 { format!(", {shown}") } else { format!("\n  uses {shown}") };
         self.env.report(
             Diagnostic::error("permission", span, format!("missing permission `{shown}`"))
+                .label(format!("this needs `{shown}`"))
+                .note("a function declares everything it can touch")
                 .help(format!("add `uses {shown}` to the signature"))
                 .fix(at, insert),
         );
@@ -207,15 +254,21 @@ impl<'e, 'a> FnContext<'e, 'a> {
     fn report_unused(&mut self, locals: Vec<Local>, usage: &[Usage]) -> Vec<Local> {
         for (local, usage) in locals.iter().zip(usage) {
             if usage.must_use && !usage.read {
-                self.env.report(
-                    Diagnostic::error("unused", usage.span, format!("`{}` is never used", local.name))
-                        .help("delete it, or write `_ = ...` if you only want the effect"),
-                );
+                let mut d = Diagnostic::error("unused", usage.span, format!("`{}` is never used", local.name))
+                    .label("declared and never read")
+                    .help("delete it, or write `_ = ...` if you only want the effect");
+                if usage.statement == Some(usage.span.start) {
+                    d = d.suggest(usage.span, "_");
+                }
+                self.env.report(d);
             } else if usage.must_use && local.mutable && !usage.written {
-                self.env.report(
+                let mut d =
                     Diagnostic::error("unused", usage.span, format!("`{}` is `mutable` but never changes", local.name))
-                        .help("remove `mutable`"),
-                );
+                        .help("remove `mutable`");
+                if let Some(start) = usage.statement.filter(|s| *s < usage.span.start) {
+                    d = d.fix(Span { start, end: usage.span.start, ..usage.span }, "");
+                }
+                self.env.report(d);
             }
         }
         locals
@@ -224,7 +277,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
 
 fn push_local(frame: &mut Frame, name: &str, ty: Type, mutable: bool) -> LocalId {
     frame.locals.push(Local { name: name.to_string(), ty, mutable });
-    frame.usage.push(Usage { span: Span::default(), read: false, written: false, must_use: false });
+    frame.usage.push(Usage { span: Span::default(), read: false, written: false, must_use: false, statement: None });
     frame.locals.len() - 1
 }
 

@@ -75,3 +75,16 @@ fn arithmetic_and_bounds_abort() {
         assert!(text(&output).contains(message), "{}", text(&output));
     }
 }
+
+/// The wording of the messages is part of the language.
+#[test]
+fn diagnostics_read_as_recorded() {
+    let sandbox = Sandbox::new("diagnostics");
+    for file in rose_files(&corpus().join("diagnostics")) {
+        let name = file.file_name().expect("name").to_string_lossy().into_owned();
+        sandbox.write(&name, &std::fs::read_to_string(&file).expect("source"));
+        let output = sandbox.roseline(".", &["check", &name]);
+        let expected = std::fs::read_to_string(file.with_extension("err")).expect("expected messages");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), expected, "{name}");
+    }
+}

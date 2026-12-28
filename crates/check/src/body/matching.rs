@@ -126,12 +126,22 @@ impl FnContext<'_, '_> {
                     self.env.used_imports.insert((self.module, path[0].clone()));
                 }
                 let Some(index) = variants.iter().position(|v| v.name == name) else {
-                    let names = variants.iter().map(|v| v.name.as_str()).collect::<Vec<_>>().join(", ");
+                    let names: Vec<&str> = variants.iter().map(|v| v.name.as_str()).collect();
+                    let at = Span { end: arm.pattern.span.start + name.len() as u32, ..arm.pattern.span };
                     self.env.report(
                         Diagnostic::error("match", arm.pattern.span, format!("there is no variant `{name}`"))
-                            .help(format!("the variants are: {names}")),
+                            .note(format!("the variants are: {}", names.join(", ")))
+                            .did_you_mean(at, name, names.iter().copied()),
                     );
+                    // Its names still exist, so the body is not reported as well.
+                    self.open();
+                    for (binding, at) in bindings {
+                        if binding != "_" {
+                            self.declare(binding, *at, Type::Unknown, false, false);
+                        }
+                    }
                     self.arm_block(&arm.body);
+                    self.close();
                     return true;
                 };
                 (Some(index), bindings)
@@ -167,12 +177,24 @@ impl FnContext<'_, '_> {
             return;
         }
         let TypeKind::Union(variants) = &self.env.program.types[id].kind else { return };
-        let missing: Vec<&str> =
-            variants.iter().zip(&seen.covered).filter(|(_, c)| !**c).map(|(v, _)| v.name.as_str()).collect();
-        if !missing.is_empty() {
-            let message = format!("incomplete `match`: missing {}", missing.join(", "));
-            self.env.report(Diagnostic::error("match", span, message).help("add those cases or `_ => ...`"));
+        let missing: Vec<_> = variants.iter().zip(&seen.covered).filter(|(_, c)| !**c).map(|(v, _)| v).collect();
+        if missing.is_empty() {
+            return;
         }
+        let names = missing.iter().map(|v| v.name.as_str()).collect::<Vec<_>>().join(", ");
+        // The arms to write, ready to paste.
+        let arms = missing.iter().map(|v| {
+            let fields = v.fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>().join(", ");
+            let fields = if fields.is_empty() { fields } else { format!("({fields})") };
+            format!("`{}{fields} => ...`", v.name)
+        });
+        let help = format!("add {}, or `_ => ...` for the rest", arms.collect::<Vec<_>>().join(", "));
+        let first_line = Span { end: span.start + "match".len() as u32, ..span };
+        self.env.report(
+            Diagnostic::error("match", first_line, format!("incomplete `match`: missing {names}"))
+                .label("not every case is covered")
+                .help(help),
+        );
     }
 
     /// Whether some arm is about the error of `call`.

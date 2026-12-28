@@ -2,6 +2,7 @@ pub mod add;
 pub mod build;
 pub mod check;
 pub mod doc;
+pub mod explain;
 pub mod format;
 pub mod hooks;
 pub mod new;

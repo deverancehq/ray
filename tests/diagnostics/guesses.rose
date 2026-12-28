@@ -1,0 +1,15 @@
+type Shape = Circle(radius: Integer) | Square(side: Integer) | Dot
+type User { name: Text }
+
+function label(shape: Shape): Text {
+  match shape {
+    Circel(radius) => return "{radius}"
+    Dot => return "dot"
+  }
+}
+
+function main() uses consol {
+  user = User(name: "a")
+  print(user.nmae.lenght)
+  print(label(Dot))
+}

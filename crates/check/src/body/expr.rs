@@ -23,11 +23,17 @@ impl FnContext<'_, '_> {
     pub fn expr(&mut self, e: &ast::Expr, expected: Option<&Type>) -> Expr {
         let value = self.expr_raw(e, expected);
         if value.fails.is_some() {
-            self.env.report(
-                Diagnostic::error("error", e.span, "this call can fail")
-                    .help("propagate the error with `try`, or handle it with `match`")
-                    .fix(Span { end: e.span.start, ..e.span }, "try "),
-            );
+            let ty = value.fails.clone().map_or_else(String::new, |t| self.env.type_name(&t));
+            let mut d = Diagnostic::error("error", e.span, "this call can fail")
+                .label(format!("can fail with `{ty}`"))
+                .note("errors are never ignored silently");
+            d = if self.fails.is_some() {
+                d.help("propagate it with `try`, or handle it with `match`")
+                    .fix(Span { end: e.span.start, ..e.span }, "try ")
+            } else {
+                d.help(format!("handle it with `match`, or declare `fails {ty}` and use `try`"))
+            };
+            self.env.report(d);
         }
         match expected {
             Some(expected) => self.coerce(value, expected),
@@ -174,13 +180,19 @@ impl FnContext<'_, '_> {
         if let Some(function) = self.env.lookup(self.module, &[name.to_string()], |s| &s.functions) {
             return self.function_value(function, name, span);
         }
-        let mut d = Diagnostic::error("name", span, format!("`{name}` does not exist"));
-        d = d.help(match name {
-            "null" | "undefined" | "nil" => "use `none` and a `T?` type",
-            "this" | "self" => "there are no objects: pass the value as a parameter",
-            "console" => "write `print(...)`",
-            _ => "declare it first with `name = value`",
-        });
+        let d = Diagnostic::error("name", span, format!("`{name}` does not exist")).label("not found here");
+        let d = match name {
+            "null" | "undefined" | "nil" => {
+                d.note("Rose has no `null`").help("use `none` and a `T?` type").suggest(span, "none")
+            }
+            "this" | "self" => d.help("there are no objects: pass the value as a parameter"),
+            "console" => d.help("write `print(value)`"),
+            _ => {
+                let known = self.known_names();
+                let d = d.help("declare it first with `name = value`");
+                d.did_you_mean(span, name, known.iter().map(String::as_str))
+            }
+        };
         self.env.report(d);
         unknown(span)
     }
@@ -223,6 +235,11 @@ impl FnContext<'_, '_> {
                 if base.ty != Type::Unknown {
                     let ty = self.env.type_name(&base.ty);
                     let mut d = Diagnostic::error("type", name_span, format!("`{ty}` has no field `{name}`"));
+                    let fields = self.field_names(&base.ty);
+                    if !fields.is_empty() {
+                        d = d.note(format!("its fields are: {}", fields.join(", ")));
+                        d = d.did_you_mean(name_span, name, fields.iter().map(String::as_str));
+                    }
                     if matches!(base.ty, Type::Optional(_)) {
                         d = d.help("first check with `match` that it is not `none`");
                     } else if matches!(&base.ty, Type::Named(id) if matches!(self.env.program.types[*id].kind, TypeKind::Union(_))) {
@@ -232,6 +249,14 @@ impl FnContext<'_, '_> {
                 }
                 unknown(span)
             }
+        }
+    }
+
+    fn field_names(&self, ty: &Type) -> Vec<String> {
+        let Type::Named(id) = repr(self.env, ty) else { return Vec::new() };
+        match &self.env.program.types[id].kind {
+            TypeKind::Record(fields) => fields.iter().map(|f| f.name.clone()).collect(),
+            _ => Vec::new(),
         }
     }
 
@@ -336,9 +361,12 @@ impl FnContext<'_, '_> {
         };
         let Some(own) = self.fails.clone() else {
             let name = self.env.type_name(&error_type);
+            let at = self.fails_position();
             self.env.report(
                 Diagnostic::error("error", span, format!("this function does not declare that it fails with `{name}`"))
-                    .help("add `fails Type` to the signature, or handle it with `match` without `try`"),
+                    .label("`try` would send the error to the caller")
+                    .help(format!("add `fails {name}` to the signature, or handle it with `match` without `try`"))
+                    .suggest(at, format!(" fails {name}")),
             );
             return unknown(span);
         };

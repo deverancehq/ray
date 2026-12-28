@@ -278,9 +278,11 @@ test "adds" {
 
 ## Toolchain
 
-One binary: `roseline new | add | check | test | run | build | format | doc | hooks`.
+One binary: `roseline new | add | check | test | run | build | format | doc | explain | hooks`.
 
 `check` does not use LLVM and accepts `--json` and `--fix`. There is no separate linter.
+
+A diagnostic points at every line involved, says why the rule exists, and draws the change that solves it. `--fix` applies only changes that are certainly right; guesses such as "did you mean" are shown and never applied. `--json` carries the same, with `safe` on each fix. `roseline explain <code>` gives the rule behind a kind of error.
 
 In a project, `check` is incremental: a module is rechecked when its source or the signatures of what it imports change. `--full` checks everything.
 

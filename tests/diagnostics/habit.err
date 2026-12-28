@@ -1,0 +1,13 @@
+error[syntax]: Rose has no `+=`
+ --> habit.rose:3:9
+  |
+3 |   count += 1
+  |         ^^
+  = note: assignments are always written in full
+  = help: write `count = count + value`
+  |
+3 |   count = count + 1
+  |         ~~~~~~~~~
+
+1 error; `roseline check --fix` solves 1
+for more about an error: `roseline explain syntax`

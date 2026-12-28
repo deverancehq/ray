@@ -1,7 +1,8 @@
 //! From a directory or file to a checked program.
 use rose_hir::Program;
 use rose_project::{load, load_file, resolve, Loaded};
-use rose_source::Diagnostics;
+use rose_source::{render_human, Diagnostic, Diagnostics, SourceMap};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 pub struct Target {
@@ -27,6 +28,22 @@ pub fn open(file: Option<&Path>) -> Result<Target, String> {
 pub fn project() -> Result<PathBuf, String> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     rose_project::find_root(&cwd).ok_or_else(|| "there is no `roseline.toml` here; create one with `roseline new`".into())
+}
+
+/// Diagnostics on standard error, in colour on a terminal unless `NO_COLOR`.
+pub fn report(map: &SourceMap, diagnostics: &[Diagnostic]) {
+    let colour = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    eprint!("{}", render_human(map, diagnostics, colour));
+    let count = diagnostics.len();
+    let fixable = diagnostics.iter().filter(|d| d.fix.as_ref().is_some_and(|f| f.safe)).count();
+    let mut summary = format!("{count} error{}", if count == 1 { "" } else { "s" });
+    if fixable > 0 {
+        summary.push_str(&format!("; `roseline check --fix` solves {fixable}"));
+    }
+    if let Some(first) = diagnostics.first() {
+        summary.push_str(&format!("\nfor more about an error: `roseline explain {}`", first.code));
+    }
+    eprintln!("{summary}");
 }
 
 pub fn check(loaded: &Loaded) -> (Option<Program>, Diagnostics) {

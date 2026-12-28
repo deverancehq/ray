@@ -1,5 +1,5 @@
 use rose_format::{format, Error};
-use rose_source::{render_human, SourceMap};
+use rose_source::SourceMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -29,7 +29,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
             Err(Error::Syntax(diagnostics)) => {
                 let mut map = SourceMap::default();
                 map.add(file.clone(), source);
-                eprint!("{}", render_human(&map, &diagnostics));
+                crate::frontend::report(&map, &diagnostics);
                 failed = true;
             }
             Err(Error::Unsafe) => {

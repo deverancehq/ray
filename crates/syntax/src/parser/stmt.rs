@@ -8,7 +8,7 @@ impl Parser<'_> {
         let mut stmts = Vec::new();
         while !self.is("}") {
             if self.at_end() {
-                return Err(self.error("missing `}`"));
+                return Err(self.error("missing `}`").secondary(start, "this block is never closed"));
             }
             stmts.push(self.stmt()?);
             if !self.is("}") && !self.newline_before() {
@@ -50,6 +50,9 @@ impl Parser<'_> {
                     .fix(self.span().to(name), replacement));
             }
         }
+        if let Some(error) = self.habit() {
+            return Err(error);
+        }
         if self.eat("return") {
             let bare = self.is("}") || self.newline_before();
             return Ok(StmtKind::Return(if bare { None } else { Some(self.expr()?) }));
@@ -61,13 +64,16 @@ impl Parser<'_> {
             return self.if_stmt();
         }
         if self.eat("for") {
+            if self.is("(") {
+                return Err(self.error("`for` takes no parentheses").help("write `for item in list` or `for i in range(0, n)`"));
+            }
             let (name, name_span) = self.ident("the variable name")?;
             self.expect("in")?;
             let iterable = self.expr()?;
             return Ok(StmtKind::For { name, name_span, iterable, body: self.block()? });
         }
         if self.eat("while") {
-            let cond = self.expr()?;
+            let cond = self.condition()?;
             return Ok(StmtKind::While { cond, body: self.block()? });
         }
         if self.eat("break") {
@@ -94,8 +100,18 @@ impl Parser<'_> {
         Ok(StmtKind::Expr(target))
     }
 
-    fn if_stmt(&mut self) -> Result<StmtKind> {
+    /// The condition of `if` or `while`.
+    fn condition(&mut self) -> Result<Expr> {
         let cond = self.expr()?;
+        if self.is("=") {
+            let at = self.span();
+            return Err(self.error("`=` assigns; a condition compares").help("use `==`").fix(at, "=="));
+        }
+        Ok(cond)
+    }
+
+    fn if_stmt(&mut self) -> Result<StmtKind> {
+        let cond = self.condition()?;
         let then = self.block()?;
         let mut otherwise = None;
         if self.eat("else") {

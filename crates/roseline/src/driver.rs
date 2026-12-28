@@ -1,7 +1,6 @@
 //! Checked program to native binary through clang.
 use crate::frontend::{self, Target};
 use rose_codegen::Entry;
-use rose_source::render_human;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -15,8 +14,7 @@ pub enum Profile {
 pub fn compile(target: &Target, entry: Entry, profile: Profile, output: &Path) -> Result<bool, String> {
     let (program, diagnostics) = frontend::check(&target.loaded);
     let Some(program) = program else {
-        eprint!("{}", render_human(&target.loaded.map, &diagnostics));
-        eprintln!("{} errors", diagnostics.len());
+        frontend::report(&target.loaded.map, &diagnostics);
         return Ok(false);
     };
     if entry == Entry::Main && program.main.is_none() {

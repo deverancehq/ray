@@ -10,10 +10,16 @@ pub fn declared(env: &mut Env, list: &[Permission]) -> Vec<Perm> {
     let mut out = Vec::new();
     for p in list {
         if !NAMES.contains(&p.name.as_str()) {
+            let at = Span { end: p.span.start + p.name.len() as u32, ..p.span };
             env.report(
                 Diagnostic::error("permission", p.span, format!("there is no permission `{}`", p.name))
-                    .help(format!("the permissions are: {}", NAMES.join(", "))),
+                    .note(format!("the permissions are: {}", NAMES.join(", ")))
+                    .did_you_mean(at, &p.name, NAMES.iter().copied()),
             );
+            // Go on as if it were the likely one, not to report its absence too.
+            let meant = rose_source::closest(&p.name, NAMES.iter().copied());
+            out.push(Perm { name: meant.unwrap_or(&p.name).to_string(), host: p.host.clone() });
+            continue;
         } else if p.host.is_some() && p.name != "network" {
             env.report(Diagnostic::error("permission", p.span, "only `network` takes a host"));
         }

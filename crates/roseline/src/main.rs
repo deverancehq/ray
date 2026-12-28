@@ -14,6 +14,7 @@ const HELP: &str = "roseline: compiler and tools for Rose
   test [file]               runs the `test` blocks
   format [--check]          formats the code
   doc [name]                signatures and documentation
+  explain <code>            why a kind of error exists, with an example
   add repo@version [--allow permission]
   hooks install             installs the Git hooks of the manifest
   version";
@@ -32,6 +33,7 @@ fn main() -> ExitCode {
         "test" => commands::test::run(rest),
         "format" => commands::format::run(rest),
         "doc" => commands::doc::run(rest),
+        "explain" => commands::explain::run(rest),
         "add" => commands::add::run(rest),
         "hooks" => commands::hooks::run(rest),
         "version" | "--version" => {

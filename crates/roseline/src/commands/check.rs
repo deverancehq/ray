@@ -1,6 +1,6 @@
 use crate::frontend;
 use rose_project::Incremental;
-use rose_source::{render_human, render_json, Diagnostic};
+use rose_source::{render_json, Diagnostic};
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -37,8 +37,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
                 println!("no errors");
             }
         } else {
-            eprint!("{}", render_human(&target.loaded.map, &diagnostics));
-            eprintln!("{} errors", diagnostics.len());
+            frontend::report(&target.loaded.map, &diagnostics);
         }
         return Ok(if diagnostics.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE });
     }
@@ -63,7 +62,7 @@ fn failed_modules(target: &frontend::Target, diagnostics: &[Diagnostic]) -> Hash
 /// Applies the non-overlapping fixes of files that exist on disk.
 fn apply(target: &frontend::Target, diagnostics: &[Diagnostic]) -> Result<bool, String> {
     let mut files: BTreeMap<u32, Vec<(u32, u32, &str)>> = BTreeMap::new();
-    for fix in diagnostics.iter().filter_map(|d| d.fix.as_ref()) {
+    for fix in diagnostics.iter().filter_map(|d| d.fix.as_ref()).filter(|f| f.safe) {
         files.entry(fix.span.file).or_default().push((fix.span.start, fix.span.end, &fix.replacement));
     }
     let mut changed = false;

@@ -1,0 +1,41 @@
+error[import]: there is no module `std.fils`
+ --> errors.rose:2:1
+  |
+2 | import std.fils
+  | ^^^^^^^^^^^^^^^
+  = help: did you mean `std.files`?
+  |
+2 | import std.files
+  |        ~~~~~~~~~
+
+error[error]: this function does not declare that it fails with `FileError`
+ --> errors.rose:7:10
+  |
+7 |   text = try files.read(path)
+  |          ^^^^^^^^^^^^^^^^^^^^ `try` would send the error to the caller
+  = help: add `fails FileError` to the signature, or handle it with `match` without `try`
+  |
+6 | function read(path: Text): Text fails FileError uses files {
+  |                                ++++++++++++++++
+
+error[permission]: missing permission `files`
+  --> errors.rose:12:10
+   |
+12 |   return read(path)
+   |          ^^^^^^^^^^ this needs `files`
+   = note: a function declares everything it can touch
+   = help: add `uses files` to the signature
+   |
+11 | function size(path: Text): Integer
+12 |   uses files {
+
+error[type]: expected `Integer`, found `Text`
+  --> errors.rose:12:10
+   |
+11 | function size(path: Text): Integer {
+   |                            ------- because of this result type
+12 |   return read(path)
+   |          ^^^^^^^^^^
+
+4 errors; `roseline check --fix` solves 1
+for more about an error: `roseline explain import`

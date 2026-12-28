@@ -90,6 +90,8 @@ pub struct Function {
     pub ret: Option<TypeExpr>,
     pub fails: Option<TypeExpr>,
     pub uses: Vec<Permission>,
+    /// End of the parameters and result, where a missing `fails` can be inserted.
+    pub fails_at: u32,
     /// End of the signature, where a missing `uses` can be inserted.
     pub signature_end: u32,
     pub body: Block,

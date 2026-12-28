@@ -28,6 +28,15 @@ impl FnContext<'_, '_> {
         }
         match &callee.kind {
             ast::ExprKind::Name(name) if self.find(name).is_none() => self.named_call(name, args, expected, span),
+            ast::ExprKind::Field { base, name, .. } if self.is_console(base, name) => {
+                self.env.report(
+                    Diagnostic::error("name", callee.span, "Rose has no `console`")
+                        .label("written as `print`")
+                        .help("write `print(value)`")
+                        .fix(callee.span, "print"),
+                );
+                unknown(span)
+            }
             ast::ExprKind::Field { base, name, name_span } => match self.module_prefix(base) {
                 Some((_, ModuleRef::Std(module))) => self.std_call(module, name, args, *name_span, span),
                 Some((prefix, ModuleRef::User(_))) => {
@@ -50,6 +59,11 @@ impl FnContext<'_, '_> {
                 self.apply(callee, args, span)
             }
         }
+    }
+
+    fn is_console(&mut self, base: &ast::Expr, method: &str) -> bool {
+        matches!(&base.kind, ast::ExprKind::Name(n) if n == "console" && self.find(n).is_none())
+            && matches!(method, "log" | "error" | "warn" | "info")
     }
 
     fn named_call(&mut self, name: &str, args: &[ast::Arg], expected: Option<&Type>, span: Span) -> Expr {
@@ -169,10 +183,16 @@ impl FnContext<'_, '_> {
                 }
             }
         }
-        self.env.report(
-            Diagnostic::error("name", name_span, format!("`{shown}` does not exist"))
-                .help("check the name; if it lives in another module, import it and mark it `public`"),
-        );
+        let known = self.known_names();
+        let mut d = Diagnostic::error("name", name_span, format!("`{shown}` does not exist"))
+            .label("not found")
+            .help("check the name; if it lives in another module, import it and mark it `public`");
+        if path.len() == 1 && name_span.end - name_span.start > shown.len() as u32 {
+            let at = Span { end: name_span.start + shown.len() as u32, ..name_span };
+            d = d.did_you_mean(at, &shown, known.iter().map(String::as_str));
+            d.span = at;
+        }
+        self.env.report(d);
         unknown(span)
     }
 
