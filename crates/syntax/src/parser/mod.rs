@@ -154,7 +154,7 @@ impl Parser<'_> {
         let mut items = Vec::new();
         while !self.eat(close) {
             // Nothing more of this list can follow: it was left open.
-            if self.at_end() || [")", "]", "}", "{"].iter().any(|p| *p != close && self.is(p)) || self.starts_item() {
+            if self.at_end() || [")", "]", "}"].iter().any(|p| *p != close && self.is(p)) || self.starts_item() {
                 let error = self.error(format!("expected `{close}`")).secondary(open, "opened here");
                 self.errors.push(error);
                 break;

@@ -20,5 +20,7 @@ pub const LIBRARIES: &[(&str, &str)] = &[
     ("http", include_str!("../rose/http.rose")),
     ("net", include_str!("../rose/net.rose")),
     ("channels", include_str!("../rose/channels.rose")),
+    ("sqlite", include_str!("../rose/sqlite.rose")),
+    ("postgres", include_str!("../rose/postgres.rose")),
     ("crypto", include_str!("../rose/crypto.rose")),
 ];

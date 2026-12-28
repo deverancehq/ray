@@ -144,6 +144,29 @@ static Val wrap(int socket, void *tls) {
     return VAL(c);
 }
 
+/* A TLS session over an open socket whose certificate is for `name`, or 0. */
+void *rose_tls_client(int s, const char *name) {
+    pthread_once(&once, load);
+    if (!context) return 0;
+    void *session = ssl.session(context);
+    unsigned char address[16];
+    bool numeric = inet_pton(AF_INET, name, address) == 1 || inet_pton(AF_INET6, name, address) == 1;
+    /* The certificate must be for the name asked for. */
+    bool ok = session && ssl.descriptor(session, s) == 1 &&
+              (numeric ? ssl.expect_ip(ssl.parameters(session), name) == 1
+                       : ssl.expect_host(session, name) == 1 &&
+                             ssl.set(session, 55 /* server name */, 0, (void *)name) == 1) &&
+              ssl.connect(session) == 1;
+    if (ok) return session;
+    if (session) ssl.free(session);
+    return 0;
+}
+
+/* A connected socket to an allowed host, or -1 with `*error` set. */
+int rose_dial(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
+    return open_socket(host, port, timeout, hosts, count, error);
+}
+
 Val rose_net_connect(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
     int s = open_socket(host, port, timeout, hosts, count, error);
     return s < 0 ? 0 : wrap(s, 0);
@@ -155,17 +178,8 @@ Val rose_net_secure(Val host, int64_t port, int64_t timeout, const char *const *
     int s = open_socket(host, port, timeout, hosts, count, error);
     if (s < 0) return 0;
     const char *name = PTR(Text, host)->data;
-    void *session = ssl.session(context);
-    unsigned char address[16];
-    bool numeric = inet_pton(AF_INET, name, address) == 1 || inet_pton(AF_INET6, name, address) == 1;
-    /* The certificate must be for the name asked for. */
-    bool ok = session && ssl.descriptor(session, s) == 1 &&
-              (numeric ? ssl.expect_ip(ssl.parameters(session), name) == 1
-                       : ssl.expect_host(session, name) == 1 &&
-                             ssl.set(session, 55 /* server name */, 0, (void *)name) == 1) &&
-              ssl.connect(session) == 1;
-    if (!ok) {
-        if (session) ssl.free(session);
+    void *session = rose_tls_client(s, name);
+    if (!session) {
         close(s);
         return failure("the TLS handshake failed: check the certificate and the host name", error);
     }

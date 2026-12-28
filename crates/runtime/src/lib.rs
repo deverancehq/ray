@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const HEADERS: &[(&str, &str)] = &[("rose.h", include_str!("../c/rose.h")), ("http.h", include_str!("../c/http.h"))];
+const HEADERS: &[(&str, &str)] = &[("rose.h", include_str!("../c/rose.h")), ("http.h", include_str!("../c/http.h")), ("database.h", include_str!("../c/database.h"))];
 const SOURCES: &[(&str, &str)] = &[
     ("memory.c", include_str!("../c/memory.c")),
     ("buffer.c", include_str!("../c/buffer.c")),
@@ -14,6 +14,9 @@ const SOURCES: &[(&str, &str)] = &[
     ("report.c", include_str!("../c/report.c")),
     ("task.c", include_str!("../c/task.c")),
     ("channel.c", include_str!("../c/channel.c")),
+    ("database.c", include_str!("../c/database.c")),
+    ("sqlite.c", include_str!("../c/sqlite.c")),
+    ("postgres.c", include_str!("../c/postgres.c")),
     ("system.c", include_str!("../c/system.c")),
     ("math.c", include_str!("../c/math.c")),
     ("bytes.c", include_str!("../c/bytes.c")),

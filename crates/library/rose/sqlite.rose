@@ -1,0 +1,38 @@
+/// An open SQLite database. It closes when nothing holds it.
+public native type Database
+
+/// What SQLite, or the reading of a row, refused.
+public type Error { message: Text }
+
+/// Opens a file, creating it if needed; `":memory:"` is a database that lasts
+/// as long as the value.
+public native function open(path: Text): Database fails Error uses files
+
+/// Runs a statement; how many rows it changed.
+public function execute(database: Database, sql: Text): Integer fails Error {
+  nothing: List<Integer> = []
+  return try executeWith(database, sql, nothing)
+}
+
+/// Runs a statement with parameters: a record or a map fills `:name`, a list
+/// fills each `?` in order. They are never pasted into the statement.
+public native function executeWith<P>(
+  database: Database,
+  sql: Text,
+  values: P,
+): Integer fails Error
+
+/// The rows of a query, each read into `T`: a record takes the columns named
+/// like its fields, any other type takes the only column.
+public function query<T>(database: Database, sql: Text): List<T> fails Error {
+  nothing: List<Integer> = []
+  return try queryWith(database, sql, nothing)
+}
+
+/// `query` with parameters, as `executeWith` takes them.
+public function queryWith<T, P>(database: Database, sql: Text, values: P): List<T> fails Error {
+  rows: List<T> = []
+  return try fill(database, sql, values, rows)
+}
+
+native function fill<T, P>(database: Database, sql: Text, values: P, into: List<T>): List<T> fails Error

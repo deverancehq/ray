@@ -468,6 +468,25 @@ The libraries are written in Rose and imported by their bare name, such as `impo
 
 A call that returns nothing and can fail is written `try files.write(...)` on its own line. Errors are records of their library (`files.Error { path, message }`, `http.Error { status, message }`, `net.Error`, `json.Error`, `process.Error`, `time.Error`); naming one needs its import. `crypto` and TLS use the system's OpenSSL; `http` uses libcurl.
 
+## Databases
+
+`sqlite` and `postgres` share the same four calls on an open database or connection:
+
+```rose
+import sqlite { Database, Error, open }
+
+database = try open("app.db")                                    // uses files
+_ = try database.executeWith("insert into users values (:id, :name)", user)
+users: List<User> = try database.query("select id, name from users")
+names: List<Text> = try database.queryWith("select name from users where id = ?", [1])
+```
+
+- `execute(sql)` and `executeWith(sql, values)` give how many rows changed; `query(sql)` and `queryWith(sql, values)` give a `List<T>`.
+- Values are never pasted into the statement. A record or a map fills `:name`; a list fills `?` in SQLite and `$1`, `$2` in PostgreSQL.
+- A record row takes the columns named like its fields; any other `T` takes the only column. `T?` accepts `NULL`, a variant without fields is stored as its name, and a `Decimal` travels as text, without loss.
+- `postgres.connect(host:, port:, database:, user:, password:, secure:)` needs `network` for the host. It speaks SCRAM-SHA-256, and TLS with `secure`. A connection is used by one call at a time.
+- SQLite is the system's `libsqlite3`. There is no connection pool and no transaction helper: write `begin` and `commit`.
+
 ## Time
 
 ```rose
@@ -531,7 +550,7 @@ function largest<T: Ordered>(values: List<T>): T? { ... }
 
 ## Not in this version
 
-FFI, databases, public-key cryptography.
+FFI, database connection pools, public-key cryptography.
 
 ## Known limits
 

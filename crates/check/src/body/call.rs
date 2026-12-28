@@ -64,6 +64,8 @@ impl FnContext<'_, '_> {
                         let field = node(ExprKind::Field { base: Box::new(receiver), index }, ty, *name_span);
                         return self.apply(field, args, span);
                     }
+                    // Checking the receiver set aside what the call is expected to give.
+                    self.hint = expected.cloned();
                     self.method(receiver, name, type_args, args, *name_span, span)
                 }
             },

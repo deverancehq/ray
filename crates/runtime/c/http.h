@@ -16,4 +16,7 @@ void *rose_tls_accept(void *server, int socket);
 int rose_tls_read(void *session, void *to, int n);
 int rose_tls_write(void *session, const void *from, int n);
 void rose_tls_close(void *session);
+/* net.c: what the database client dials with. */
+void *rose_tls_client(int socket, const char *name);
+int rose_dial(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error);
 #endif
