@@ -1,0 +1,34 @@
+import sqlite { Error, open }
+
+function main() uses console, files {
+  match run() {
+    total: Integer => print(total)
+    error: Error => print("failed: {error.message}")
+  }
+  print("a1b22c".matches("\\d+"))
+  print("a1b22c".allMatches("\\d+"))
+  print("key=value".firstMatch("(\\w+)=(\\w+)"))
+  print("nothing".firstMatch("\\d"))
+  print("ana bob".replaceMatches(pattern: "(\\w+)", replacement: "<$1>"))
+  print("ñandú".allMatches("."))
+  print("ab".allMatches("x*").length)
+}
+
+function run(): Integer fails Error uses files, console {
+  database = try open(":memory:")
+  _ = try database.execute("create table t (n integer)")
+  first = try database.transaction(() => {
+    _ = try database.execute("insert into t values (1)")
+    return 1
+  })
+  match database.transaction(() => {
+    _ = try database.execute("insert into t values (2)")
+    _ = try database.execute("insert into nowhere values (3)")
+    return 2
+  }) {
+    value: Integer => print(value)
+    error: Error => print(error.message)
+  }
+  rows: List<Integer> = try database.query("select count(*) from t")
+  return first * 10 + rows[0]
+}

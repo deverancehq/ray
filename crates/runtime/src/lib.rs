@@ -22,6 +22,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("sqlite.c", include_str!("../c/sqlite.c")),
     ("postgres.c", include_str!("../c/postgres.c")),
     ("system.c", include_str!("../c/system.c")),
+    ("regex.c", include_str!("../c/regex.c")),
     ("math.c", include_str!("../c/math.c")),
     ("bytes.c", include_str!("../c/bytes.c")),
     ("net.c", include_str!("../c/net.c")),

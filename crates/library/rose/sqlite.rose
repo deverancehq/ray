@@ -36,3 +36,19 @@ public function queryWith<T, P>(database: Database, sql: Text, values: P): List<
 }
 
 native function fill<T, P>(database: Database, sql: Text, values: P, into: List<T>): List<T> fails Error
+
+/// Runs `work` between `begin` and `commit`, with a `rollback` when it fails.
+/// Not nested, and no other task may use the database meanwhile.
+public function transaction<T>(database: Database, work: () => T fails Error): T fails Error {
+  _ = try execute(database, "begin")
+  match work() {
+    value: T => {
+      _ = try execute(database, "commit")
+      return value
+    }
+    error: Error => {
+      _ = try execute(database, "rollback")
+      fail error
+    }
+  }
+}

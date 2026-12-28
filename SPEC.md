@@ -455,6 +455,8 @@ A `Decimal` shows without trailing zeros (`3.00` is `3`, `0.30` is `0.3`). A lis
 
 `length`, `contains(part)`, `indexOf(part): Integer?`, `startsWith(prefix)`, `endsWith(suffix)`, `split(separator): List<Text>`, `trim()`, `repeat(times)`, `toUpperCase()`, `toLowerCase()`, `replace(from, to)`, `slice(from, to)`, `toInteger(): Integer?`, `toDecimal(): Decimal?`, `toFloat(): Float?`, `json<T>(): T fails json.Error`.
 
+Patterns are those of PCRE2 (the system's `libpcre2-8`): `matches(pattern)`, `firstMatch(pattern): List<Text>?` (the match, then its groups), `allMatches(pattern)`, `replaceMatches(pattern:, replacement:)` with `$1`. In a literal, `\\` is written for `\` and `\{` for `{`. A wrong pattern stops the program.
+
 ### `List<T>`
 
 Change a `mutable` variable: `push(item)`, `pop(): T?` (removes and returns the last one), `list[i] = item`.
@@ -542,7 +544,7 @@ names: List<Text> = try database.queryWith("select name from users where id = ?"
 - A record row takes the columns named like its fields; any other `T` takes the only column. `T?` accepts `NULL`, a variant without fields is stored as its name, and a `Decimal` travels as text, without loss.
 - `postgres.connect(host:, port:, database:, user:, password:, secure:)` needs `network` for the host. It speaks SCRAM-SHA-256, and TLS with `secure`. A connection is used by one call at a time.
 - A SQLite database reaches only the file it was opened on: `attach` and `vacuum into` are refused. A `numeric` column that SQLite keeps as floating point is read into `Decimal` only when exact to six places.
-- SQLite is the system's `libsqlite3`. There is no connection pool and no transaction helper: write `begin` and `commit`.
+- SQLite is the system's `libsqlite3`. `transaction(work)` runs a `() => T fails Error` between `begin` and `commit`, with `rollback` when it fails; it is not nested, and no other task may use the connection meanwhile. There is no connection pool.
 
 ## Time
 
