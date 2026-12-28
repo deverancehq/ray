@@ -271,7 +271,7 @@ import channels { Channel, channel }
 jobs: Channel<Job> = channel(4)     // holds up to 4 before `send` waits
 parallel {
   produce(jobs)                     // jobs.send(job) ... jobs.close()
-  consume(jobs)                     // jobs.receive(): Job?, `none` once closed and empty
+  consume(jobs)                     // for job in jobs { ... }
 }
 ```
 
@@ -383,6 +383,8 @@ if n > 10 {
 }
 for item in list { ... }
 for i in range(0, n) { ... }           // 0 to n - 1
+for key, value in map { ... }          // in insertion order
+for job in jobs { ... }                // a channel, until it is closed and empty
 while n > 0 { ... }
 ```
 

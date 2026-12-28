@@ -41,6 +41,8 @@ pub enum StmtKind {
     For {
         name: String,
         name_span: Span,
+        /// The value in `for key, value in map`.
+        value: Option<(String, Span)>,
         iterable: Expr,
         body: Block,
     },

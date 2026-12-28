@@ -64,8 +64,12 @@ impl Printer<'_> {
                 }
             }
             StmtKind::Block(block) => self.block(block),
-            StmtKind::For { name, iterable, body, .. } => {
-                self.push(&format!("for {name} in "));
+            StmtKind::For { name, value, iterable, body, .. } => {
+                self.push(&format!("for {name}"));
+                if let Some((value, _)) = value {
+                    self.push(&format!(", {value}"));
+                }
+                self.push(" in ");
                 self.expr(iterable);
                 self.push(" ");
                 self.block(body);

@@ -1,8 +1,8 @@
 //! Statements.
 use super::context::FnContext;
-use super::expr::unknown;
+use super::expr::{node, unknown};
 use crate::types::repr;
-use rose_hir::{Block, Builtin, Expr, ExprKind, Stmt, Task, Type, TypeKind};
+use rose_hir::{Block, Builtin, Expr, ExprKind, LocalId, Stmt, Task, Type, TypeKind};
 use rose_source::{Diagnostic, Label, Span};
 use rose_syntax::ast::{self, StmtKind};
 
@@ -59,7 +59,9 @@ impl FnContext<'_, '_> {
                 Stmt::If { cond, then, otherwise }
             }
             StmtKind::Block(_) => return None,
-            StmtKind::For { name, name_span, iterable, body } => self.for_stmt(name, *name_span, iterable, body),
+            StmtKind::For { name, name_span, value, iterable, body } => {
+                self.for_stmt((name, *name_span), value.as_ref(), iterable, body)
+            }
             StmtKind::While { cond, body } => {
                 let cond = self.expr(cond, Some(&Type::Boolean));
                 self.loop_depth += 1;
@@ -148,8 +150,20 @@ impl FnContext<'_, '_> {
         }
     }
 
-    fn for_stmt(&mut self, name: &str, name_span: Span, iterable: &ast::Expr, body: &ast::Block) -> Stmt {
+    fn for_stmt(
+        &mut self,
+        (name, name_span): (&str, Span),
+        second: Option<&(String, Span)>,
+        iterable: &ast::Expr,
+        body: &ast::Block,
+    ) -> Stmt {
         let mut value = self.expr(iterable, None);
+        if let Some(second) = second {
+            return self.for_entries((name, name_span), second, value, body);
+        }
+        if self.is_channel(&value.ty) {
+            return self.for_received((name, name_span), value, body);
+        }
         // A set is walked as the list of its items.
         if let Type::Map(key, held) = repr(self.env, &value.ty) {
             if *held == Type::Never {
@@ -163,8 +177,8 @@ impl FnContext<'_, '_> {
             Type::Unknown => Type::Unknown,
             _ => {
                 self.env.report(
-                    Diagnostic::error("type", iterable.span, "`for` iterates over a `List`")
-                        .help("for a `Map` use `.keys()`; for numbers, `range(0, n)`"),
+                    Diagnostic::error("type", iterable.span, "`for` iterates over a `List`, a `Set` or a `Channel`")
+                        .help("for a `Map` use `for key, value in map`; for numbers, `range(0, n)`"),
                 );
                 Type::Unknown
             }
@@ -184,6 +198,74 @@ impl FnContext<'_, '_> {
             }
             kind => Stmt::ForList { var, list: Expr { kind, ..value }, body },
         }
+    }
+
+    /// `for key, value in map` walks the keys the map has when the loop starts.
+    fn for_entries(
+        &mut self,
+        (name, name_span): (&str, Span),
+        (second, second_span): &(String, Span),
+        map: Expr,
+        body: &ast::Block,
+    ) -> Stmt {
+        let span = map.span;
+        let (key, item) = match repr(self.env, &map.ty) {
+            Type::Map(key, item) if *item != Type::Never => (*key, *item),
+            other => {
+                if other != Type::Unknown {
+                    self.error("type", span, "only a `Map` gives two names: `for key, value in map`");
+                }
+                (Type::Unknown, Type::Unknown)
+            }
+        };
+        self.open();
+        let held = self.hidden("for map", map.ty.clone(), false);
+        let read = |ty: Type, id| node(ExprKind::Local { id, moved: false }, ty, span);
+        let keys = ExprKind::Builtin { builtin: Builtin::MapKeys, args: vec![read(map.ty.clone(), held)] };
+        let keys = node(keys, Type::List(Box::new(key.clone())), span);
+        self.open();
+        let var = self.declare(name, name_span, key.clone(), false, false);
+        let entry = self.declare(second, *second_span, item.clone(), false, false);
+        self.loop_depth += 1;
+        let mut inner = self.block(body);
+        self.loop_depth -= 1;
+        inner.locals.extend(self.close());
+        let index = ExprKind::Index { base: Box::new(read(map.ty.clone(), held)), index: Box::new(read(key, var)) };
+        inner.stmts.insert(0, Stmt::Let { local: entry, value: node(index, item, span) });
+        let stmts = vec![Stmt::Let { local: held, value: map }, Stmt::ForList { var, list: keys, body: inner }];
+        grouped(stmts, self.close(), span)
+    }
+
+    fn is_channel(&self, ty: &Type) -> bool {
+        let Type::Named(id) = ty else { return false };
+        let template = self.env.instance_of.get(id).map_or(*id, |i| i.0);
+        let library = self.library("channels");
+        library.and_then(|m| self.env.scopes[m].types.get("Channel")).is_some_and(|s| s.item == template)
+    }
+
+    /// `for job in jobs` receives until the channel is closed and empty.
+    fn for_received(&mut self, (name, name_span): (&str, Span), channel: Expr, body: &ast::Block) -> Stmt {
+        let span = channel.span;
+        self.open();
+        let held = self.hidden("for channel", channel.ty.clone(), false);
+        let read = node(ExprKind::Local { id: held, moved: false }, channel.ty.clone(), span);
+        let next = self.method_call(read, "receive", &[], span).unwrap_or_else(|_| unknown(span));
+        let item = match &next.ty {
+            Type::Optional(item) => (**item).clone(),
+            _ => Type::Unknown,
+        };
+        self.open();
+        let var = self.declare(name, name_span, item, false, false);
+        self.loop_depth += 1;
+        let mut some = self.block(body);
+        self.loop_depth -= 1;
+        some.locals.extend(self.close());
+        let none = Block { stmts: vec![Stmt::Break], locals: Vec::new() };
+        let receive = Stmt::MatchOptional { subject: next, binding: Some(var), some, none };
+        let body = Block { stmts: vec![receive], locals: Vec::new() };
+        let forever = node(ExprKind::Boolean(true), Type::Boolean, span);
+        let stmts = vec![Stmt::Let { local: held, value: channel }, Stmt::While { cond: forever, body }];
+        grouped(stmts, self.close(), span)
     }
 
     fn parallel(&mut self, block: &ast::Block) -> Stmt {
@@ -263,6 +345,12 @@ impl FnContext<'_, '_> {
 }
 
 /// Whether control can never reach the end of the block.
+/// Several statements where one is expected, with their own locals.
+fn grouped(stmts: Vec<Stmt>, locals: Vec<LocalId>, span: Span) -> Stmt {
+    let cond = node(ExprKind::Boolean(true), Type::Boolean, span);
+    Stmt::If { cond, then: Block { stmts, locals }, otherwise: Block::default() }
+}
+
 pub fn diverges(block: &Block) -> bool {
     block.stmts.iter().any(|s| match s {
         Stmt::Return(_) | Stmt::Fail(_) => true,

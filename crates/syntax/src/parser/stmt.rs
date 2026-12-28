@@ -143,6 +143,7 @@ impl Parser<'_> {
                     .help("write `for item in list` or `for i in range(0, n)`"));
             }
             let (name, name_span) = self.ident("the variable name")?;
+            let value = if self.eat(",") { Some(self.ident("the value name")?) } else { None };
             if let Err(error) = self.expect("in") {
                 if !self.newline_before() {
                     return Err(error);
@@ -152,12 +153,13 @@ impl Parser<'_> {
                 return Ok(StmtKind::For {
                     name,
                     name_span,
+                    value,
                     iterable,
                     body: Block { stmts: Vec::new(), span: name_span },
                 });
             }
             let iterable = self.expr()?;
-            return Ok(StmtKind::For { name, name_span, iterable, body: self.body()? });
+            return Ok(StmtKind::For { name, name_span, value, iterable, body: self.body()? });
         }
         if self.eat("while") {
             let cond = self.condition()?;
