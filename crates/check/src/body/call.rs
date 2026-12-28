@@ -215,6 +215,7 @@ impl FnContext<'_, '_> {
         let skipped = usize::from(receiver.is_some());
         let receiver = receiver.map(|r| if signature.mutable.first() == Some(&true) { self.lend(r) } else { r });
         self.lending = signature.mutable[skipped.min(signature.mutable.len())..].to_vec();
+        self.defaults = Some((function, skipped));
         let mut values = self.arguments(name, &signature.params[skipped..], args, span, false);
         values.splice(0..0, receiver);
         let mut call = node(ExprKind::Call { function, args: values }, signature.ret, span);
@@ -532,6 +533,7 @@ impl FnContext<'_, '_> {
         let skipped = usize::from(receiver.is_some());
         let receiver = receiver.map(|r| if signature.mutable.first() == Some(&true) { self.lend(r) } else { r });
         self.lending = signature.mutable[skipped..].to_vec();
+        self.defaults = Some((function, skipped));
         let mut args = self.inferred(name, &params, &generic.params, &mut bound, args, span, false);
         args.splice(0..0, receiver);
         let types: Vec<Type> = generic.params.iter().map(|p| bound.get(p).cloned().unwrap_or(Type::Unknown)).collect();
@@ -587,6 +589,11 @@ impl FnContext<'_, '_> {
     ) -> Vec<Expr> {
         // Taken at once: the arguments may hold calls of their own.
         let lending = std::mem::take(&mut self.lending);
+        let declared = self.defaults.take().and_then(|(f, skipped)| Some((*self.env.defaults.get(&f)?, skipped)));
+        let default = |i: usize| {
+            let ((module, f), skipped) = declared?;
+            Some((module, f.params.get(i + skipped)?.default.as_ref()?))
+        };
         let mut slots: Vec<Option<&ast::Arg>> = params.iter().map(|_| None).collect();
         let mut named_seen = false;
         let positional = args.iter().filter(|a| a.name.is_none()).count();
@@ -639,8 +646,10 @@ impl FnContext<'_, '_> {
             }
             slots[index] = Some(arg);
         }
-        let missing: Vec<&str> =
-            params.iter().zip(&slots).filter(|(_, s)| s.is_none()).map(|(p, _)| p.0.as_str()).collect();
+        let missing: Vec<&str> = (params.iter().zip(&slots).enumerate())
+            .filter(|(i, (_, s))| s.is_none() && default(*i).is_none())
+            .map(|(_, (p, _))| p.0.as_str())
+            .collect();
         if !missing.is_empty() {
             self.error("type", span, format!("`{callee}` is missing: {}", missing.join(", ")));
         }
@@ -665,6 +674,11 @@ impl FnContext<'_, '_> {
                     Diagnostic::error("type", span, format!("cannot infer the type parameter `{name}`"))
                         .help("annotate the variable that receives the result"),
                 );
+            }
+        }
+        for (i, value) in values.iter_mut().enumerate() {
+            if let (None, Some((module, written))) = (slots[i], default(i)) {
+                *value = Some(self.default_value(module, written, &params[i].1, span));
             }
         }
         let mut values: Vec<Expr> = values.into_iter().map(|v| v.unwrap_or_else(|| unknown(span))).collect();

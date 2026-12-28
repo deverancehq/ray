@@ -1,0 +1,28 @@
+standardPort = 443
+
+type Server { host: Text, port: Integer, secure: Boolean }
+
+function connect(host: Text, port: Integer = standardPort, secure: Boolean = true): Server {
+  return Server(host: host, port: port, secure: secure)
+}
+
+function label(server: Server, prefix: Text = "at "): Text {
+  return "{prefix}{server.host}:{server.port}"
+}
+
+function main() uses console {
+  server = connect("example.com")
+  print(server)
+  print(connect("a", secure: false))
+  print(connect("b", port: 8080))
+  print(server.label())
+  print(label(server, prefix: "> "))
+  moved = server.with(port: 80, secure: false)
+  print(moved)
+  print(server)
+  print(server.with().with(host: "other").host)
+  mutable numbers: List<Integer> = []
+  numbers.push(moved.port)
+  print(numbers)
+  print(connect("c").with(host: "d"))
+}

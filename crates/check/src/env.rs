@@ -98,6 +98,8 @@ pub struct Env<'a> {
     pub types_defined: bool,
     /// Interface templates are read: their instances can be made.
     pub interfaces_ready: bool,
+    /// Functions with default values, and the module that reads them.
+    pub defaults: HashMap<usize, (usize, &'a rose_syntax::ast::Function)>,
     /// Every type parameter there is, standing for any type.
     pub opaques: Vec<usize>,
     pub dispatchers_ready: bool,
@@ -161,6 +163,7 @@ impl<'a> Env<'a> {
             pending_types: Vec::new(),
             types_defined: false,
             interfaces_ready: false,
+            defaults: HashMap::new(),
             opaques: Vec::new(),
             dispatchers_ready: false,
             generic_implements: HashMap::new(),

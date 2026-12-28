@@ -206,11 +206,15 @@ impl Printer<'_> {
             ("(", ")"),
             &f.params,
             multiline,
-            |p| p.span.to(p.ty.span),
+            |p| p.span.to(p.default.as_ref().map_or(p.ty.span, |d| d.span)),
             |printer, p| {
                 let lent = if p.mutable { "mutable " } else { "" };
                 printer.push(&format!("{lent}{}: ", p.name));
                 printer.type_expr(&p.ty);
+                if let Some(default) = &p.default {
+                    printer.push(" = ");
+                    printer.expr(default);
+                }
             },
         );
         if let Some(ret) = &f.ret {

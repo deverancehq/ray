@@ -480,6 +480,9 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
     });
     let param_spans = f.params.iter().map(|p| p.span).collect();
     let mutable = f.params.iter().map(|p| p.mutable).collect();
+    if f.params.iter().any(|p| p.default.is_some()) {
+        env.defaults.insert(env.signatures.len(), (module, f));
+    }
     env.signatures.push(Signature { params, mutable, ret, fails, uses, package, native, param_spans });
     env.program.functions.push(Function {
         name: f.name.clone(),

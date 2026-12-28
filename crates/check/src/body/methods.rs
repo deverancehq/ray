@@ -1,8 +1,9 @@
 //! Methods of built-in types. `push`, `pop` and `remove` live in `assign`.
 use super::context::FnContext;
 use super::expr::{node, unknown};
+use super::stmt::grouped;
 use crate::types::{self, repr};
-use rose_hir::{Builtin, Expr, ExprKind, Type};
+use rose_hir::{Builtin, Expr, ExprKind, Field, Place, Stmt, Type, TypeKind};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast;
 
@@ -103,6 +104,42 @@ impl FnContext<'_, '_> {
         self.env.scopes[module].types.get(name).map(|s| Type::Named(s.item))
     }
 
+    /// `record.with(field: value)`: a copy where the named fields change.
+    fn with(&mut self, record: Expr, id: usize, fields: &[Field], args: &[ast::Arg], span: Span) -> Expr {
+        let ty = record.ty.clone();
+        let result = self.hidden("with", ty.clone(), true);
+        self.open();
+        let held = self.hidden("with record", ty.clone(), false);
+        let locals = self.close();
+        let mut values: Vec<Expr> = fields
+            .iter()
+            .enumerate()
+            .map(|(index, field)| {
+                let base = node(ExprKind::Local { id: held, moved: false }, ty.clone(), span);
+                node(ExprKind::Field { base: Box::new(base), index }, field.ty.clone(), span)
+            })
+            .collect();
+        let mut seen = Vec::new();
+        for arg in args {
+            let index = arg.name.as_ref().and_then(|n| fields.iter().position(|f| f.name == *n));
+            let Some(index) = index else {
+                let list = fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>().join(", ");
+                self.error("type", arg.value.span, format!("`with` takes fields by name: {list}"));
+                continue;
+            };
+            if seen.contains(&index) {
+                self.error("type", arg.value.span, format!("`{}` is passed twice", fields[index].name));
+            }
+            seen.push(index);
+            values[index] = self.expr(&arg.value, Some(&fields[index].ty));
+        }
+        let built = node(ExprKind::Record { ty: id, fields: values }, ty.clone(), span);
+        let place = Place { local: result, path: Vec::new(), types: Vec::new(), ty: ty.clone() };
+        let stmts = vec![Stmt::Let { local: held, value: record }, Stmt::Assign { place, value: built }];
+        let stmt = grouped(stmts, locals, span);
+        node(ExprKind::Match { stmt: Box::new(stmt), result }, ty, span)
+    }
+
     fn parse_json(&mut self, text: Expr, type_args: &[ast::TypeExpr], args: &[ast::Arg], span: Span) -> Expr {
         let [target] = type_args else {
             self.error("type", span, "state the type: `.json<Type>()`");
@@ -160,6 +197,13 @@ impl FnContext<'_, '_> {
             Err(receiver) => receiver,
         };
         let base = repr(self.env, &receiver.ty);
+        if name == "with" {
+            if let Type::Named(id) = base {
+                if let TypeKind::Record(fields) = self.env.program.types[id].kind.clone() {
+                    return self.with(receiver, id, &fields, args, span);
+                }
+            }
+        }
         if let Type::List(item) = &base {
             if name == "sort" {
                 self.require_ordered(item, name_span);

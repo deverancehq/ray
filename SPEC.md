@@ -149,6 +149,7 @@ item = Item(name: "pen", price: 1.50)  // every field, by name when two share a 
 shape = Circle(radius: 2)
 tree = Leaf                            // a variant without fields has no parentheses
 print(item.name)
+cheaper = item.with(price: 1.00)       // a copy where those fields change
 ```
 
 Patterns take variant fields by position, with any name; `_` ignores one.
@@ -178,6 +179,8 @@ function load(id: UserId): User fails LoadError
 ```
 
 - Types are required in the signature and inferred inside.
+- A parameter may have a default, `port: Integer = 443`: a plain value, as a constant is. A call may leave it out.
+- A function that gives nothing back has no `: Type`. As a function type it is written `() => Unit`.
 - Arguments must be named when two parameters share a type, except pairs with only one possible order (`start, end`, `from, to`, `minimum, maximum`).
 - Blocks always use `{}`. No `;`.
 

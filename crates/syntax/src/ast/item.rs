@@ -116,6 +116,8 @@ pub struct Param {
     pub name: String,
     pub ty: TypeExpr,
     pub span: Span,
+    /// `name: T = value`, for a call that leaves it out.
+    pub default: Option<super::Expr>,
     /// `mutable name: T`: the function changes the caller's variable.
     pub mutable: bool,
 }

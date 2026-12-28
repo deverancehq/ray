@@ -155,6 +155,15 @@ fn entry_point(env: &mut Env, id: usize, f: &ast::Function) {
 
 fn function(env: &mut Env, module: usize, id: usize, f: &ast::Function, signature: Signature) {
     let mut ctx = FnContext::new(env, module, signature.ret.clone(), signature.fails.clone(), signature.uses, f);
+    for ((_, ty), p) in signature.params.iter().zip(&f.params) {
+        // Checked here too, so that one never used is still right.
+        if let Some(default) = &p.default {
+            ctx.default_value(module, default, ty, default.span);
+            if p.mutable {
+                ctx.error("mutability", p.span, "a `mutable` parameter has no default");
+            }
+        }
+    }
     ctx.open();
     let mut params = Vec::new();
     for ((name, ty), p) in signature.params.iter().zip(&f.params) {

@@ -357,7 +357,7 @@ fn lends(value: &Expr) -> bool {
 }
 
 /// Several statements where one is expected, with their own locals.
-fn grouped(stmts: Vec<Stmt>, locals: Vec<LocalId>, span: Span) -> Stmt {
+pub(super) fn grouped(stmts: Vec<Stmt>, locals: Vec<LocalId>, span: Span) -> Stmt {
     let cond = node(ExprKind::Boolean(true), Type::Boolean, span);
     Stmt::If { cond, then: Block { stmts, locals }, otherwise: Block::default() }
 }

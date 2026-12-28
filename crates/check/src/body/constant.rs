@@ -3,8 +3,9 @@
 use super::context::FnContext;
 use super::expr::unknown;
 use crate::types;
-use rose_hir::{Builtin, Expr, ExprKind};
+use rose_hir::{Builtin, Expr, ExprKind, Type};
 use rose_source::{Diagnostic, Span};
+use rose_syntax::ast;
 
 impl FnContext<'_, '_> {
     pub fn constant(&mut self, id: usize, used_at: Span) -> Expr {
@@ -28,6 +29,23 @@ impl FnContext<'_, '_> {
         }
         value.span = used_at;
         value
+    }
+}
+
+impl FnContext<'_, '_> {
+    /// The default of a parameter: a plain value, read in the module of its
+    /// function.
+    pub fn default_value(&mut self, module: usize, value: &ast::Expr, ty: &Type, used_at: Span) -> Expr {
+        let mut checked = self.isolated(module, |ctx| ctx.expr(value, Some(ty)));
+        if !plain(&checked) {
+            self.env.report(
+                Diagnostic::error("type", value.span, "a default is a plain value")
+                    .help("literals, records, variants, constants and operators; no calls"),
+            );
+            return unknown(used_at);
+        }
+        checked.span = used_at;
+        checked
     }
 }
 
