@@ -20,7 +20,7 @@ pub fn compile(target: &Target, entry: Entry, profile: Profile, output: &Path) -
         return Ok(false);
     };
     if entry == Entry::Main && program.main.is_none() {
-        return Err("there is no `function main()` in src/main.rose".into());
+        return Err("there is no `function main()` in source/main.rose".into());
     }
     let map = &target.loaded.map;
     let location = |span: rose_source::Span| {

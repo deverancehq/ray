@@ -25,10 +25,10 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         return Err(format!("`{name}` already exists and is not empty"));
     }
     let io = |e: std::io::Error| e.to_string();
-    std::fs::create_dir_all(directory.join("src")).map_err(io)?;
+    std::fs::create_dir_all(directory.join("source")).map_err(io)?;
     let manifest = format!("[package]\nname = \"{package}\"\nversion = \"0.1.0\"\n\n[hooks]\npre-commit = [\"format --check\", \"check\"]\npre-push = [\"test\"]\n");
     std::fs::write(directory.join(rose_project::MANIFEST), manifest).map_err(io)?;
-    std::fs::write(directory.join("src/main.rose"), MAIN).map_err(io)?;
+    std::fs::write(directory.join("source/main.rose"), MAIN).map_err(io)?;
     std::fs::write(directory.join(".gitignore"), "target/\n").map_err(io)?;
     println!("created {name}; try `cd {name}` and `roseline run`");
     Ok(ExitCode::SUCCESS)

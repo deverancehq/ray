@@ -13,7 +13,7 @@ pub struct PackageInput {
 
 pub struct ModuleInput {
     pub package: usize,
-    /// Path below `src/`, without extension.
+    /// Path below `source/`, without extension.
     pub path: Vec<String>,
     pub file: u32,
     pub ast: Module,

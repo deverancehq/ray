@@ -159,6 +159,8 @@ import app.users       // this project, from the root
 import stripe          // dependency
 ```
 
+A package keeps its code in `source/`. An application starts at `source/main.rose`; a library is imported by its name through `source/index.rose`.
+
 A file is a module, it is used through its prefix, and `public` marks what it exposes. There are no `*` imports, relative paths, re-exports or default imports.
 
 ```toml

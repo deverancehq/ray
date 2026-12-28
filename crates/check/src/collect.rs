@@ -65,7 +65,7 @@ fn declare_imports(env: &mut Env, index: usize) {
             let path = import.path.join(".");
             env.report(
                 Diagnostic::error("import", import.span, format!("there is no module `{path}`")).help(
-                    "use `std.<module>`, `app.<file under src/>` or a dependency name from roseline.toml",
+                    "use `std.<module>`, `app.<file under source/>` or a dependency name from roseline.toml",
                 ),
             );
             continue;
@@ -92,7 +92,7 @@ pub fn resolve_import(input: &Input, package: usize, path: &[String]) -> Option<
         input.modules.iter().position(|m| m.package == target && m.path == wanted).map(ModuleRef::User)
     };
     if rest.is_empty() {
-        return find(&["lib".to_string()]).or_else(|| find(&["main".to_string()]));
+        return find(&["index".to_string()]).or_else(|| find(&["main".to_string()]));
     }
     find(rest)
 }

@@ -40,7 +40,7 @@ pub fn load(graph: &Graph) -> Result<Loaded> {
             allow: package.allow.clone(),
             tests: package.developed,
         });
-        let root = package.directory.join("src");
+        let root = package.directory.join("source");
         let mut files = Vec::new();
         sources(&root, &mut files)?;
         files.sort();
@@ -51,7 +51,7 @@ pub fn load(graph: &Graph) -> Result<Loaded> {
         }
     }
     if loaded.input.modules.is_empty() {
-        return Err("there are no `.rose` files in `src/`".into());
+        return Err("there are no `.rose` files in `source/`".into());
     }
     standard_library(&mut loaded);
     Ok(loaded)

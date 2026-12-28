@@ -45,8 +45,8 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
 fn project_files() -> Result<Vec<PathBuf>, String> {
     let root = crate::frontend::project()?;
     let manifest = rose_project::manifest::Manifest::read(&root.join(rose_project::MANIFEST))?;
-    let mut directories = vec![root.join("src")];
-    directories.extend(manifest.workspace.iter().flat_map(|w| &w.members).map(|m| root.join(m).join("src")));
+    let mut directories = vec![root.join("source")];
+    directories.extend(manifest.workspace.iter().flat_map(|w| &w.members).map(|m| root.join(m).join("source")));
     let mut files = Vec::new();
     for directory in directories {
         walk(&directory, &mut files)?;

@@ -40,10 +40,10 @@ fn a_package_from_a_monorepo_is_locked_and_limited() {
     let sandbox = Sandbox::new("monorepo");
     sandbox.write("mono/roseline.toml", "[workspace]\nmembers = [\"util\", \"billing\"]\n");
     sandbox.write("mono/util/roseline.toml", "[package]\nname = \"util\"\n");
-    sandbox.write("mono/util/src/lib.rose", "public function shout(text: Text): Text {\n  return text.toUpperCase()\n}\n");
+    sandbox.write("mono/util/source/index.rose", "public function shout(text: Text): Text {\n  return text.toUpperCase()\n}\n");
     sandbox.write("mono/billing/roseline.toml", "[package]\nname = \"billing\"\n\n[dependencies]\nutil = { path = \"../util\" }\n");
     sandbox.write(
-        "mono/billing/src/lib.rose",
+        "mono/billing/source/index.rose",
         "import util\nimport std.clock\n\n/// ```\n/// line = invoice(3)\n/// ```\npublic function invoice(total: Integer): Text {\n  return util.shout(\"total {total}\")\n}\n\npublic function stamp(): Integer uses clock {\n  return clock.now()\n}\n",
     );
     ok(&sandbox, "mono", &["check"]);
@@ -56,7 +56,7 @@ fn a_package_from_a_monorepo_is_locked_and_limited() {
     let repository = sandbox.path.join("mono").display().to_string();
     let added = ok(&sandbox, "shop", &["add", &format!("{repository}#billing@1.0.0")]);
     assert!(added.contains("asks for: clock"), "{added}");
-    sandbox.write("shop/src/main.rose", "import billing\n\nfunction main() uses console {\n  print(billing.invoice(5))\n}\n");
+    sandbox.write("shop/source/main.rose", "import billing\n\nfunction main() uses console {\n  print(billing.invoice(5))\n}\n");
 
     let refused = sandbox.roseline("shop", &["check"]);
     assert!(!refused.status.success() && text(&refused).contains("is not allowed"), "{}", text(&refused));
@@ -186,21 +186,21 @@ fn check_only_rechecks_what_a_change_reaches() {
     let library = |body: &str, ret: &str| {
         format!("public function answer(): {ret} {{\n  return {body}\n}}\n")
     };
-    sandbox.write("inc/src/values.rose", &library("1", "Integer"));
-    sandbox.write("inc/src/other.rose", "public function two(): Integer {\n  return 2\n}\n");
+    sandbox.write("inc/source/values.rose", &library("1", "Integer"));
+    sandbox.write("inc/source/other.rose", "public function two(): Integer {\n  return 2\n}\n");
     sandbox.write(
-        "inc/src/main.rose",
+        "inc/source/main.rose",
         "import app.values\n\nfunction main() uses console {\n  print(values.answer() + 1)\n}\n",
     );
     assert_eq!(ok(&sandbox, "inc", &["check"]), "no errors\n");
     assert_eq!(ok(&sandbox, "inc", &["check"]), "no errors (3 of 3 modules unchanged)\n");
 
     // A body change stays inside its module.
-    sandbox.write("inc/src/values.rose", &library("41", "Integer"));
+    sandbox.write("inc/source/values.rose", &library("41", "Integer"));
     assert_eq!(ok(&sandbox, "inc", &["check"]), "no errors (2 of 3 modules unchanged)\n");
 
     // A signature change reaches the importers, and errors are not cached.
-    sandbox.write("inc/src/values.rose", &library("\"x\"", "Text"));
+    sandbox.write("inc/source/values.rose", &library("\"x\"", "Text"));
     for _ in 0..2 {
         let output = sandbox.roseline("inc", &["check"]);
         assert!(!output.status.success() && text(&output).contains("main.rose"), "{}", text(&output));
