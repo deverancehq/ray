@@ -1,0 +1,9 @@
+[package]
+name = "rose-codegen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rose-source.workspace = true
+rose-hir.workspace = true

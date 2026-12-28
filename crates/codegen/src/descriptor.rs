@@ -1,0 +1,103 @@
+//! Static type descriptors that drive release, equality, display and JSON.
+use crate::function::Emitter;
+use rose_hir::{Field, Type, TypeKind};
+
+const KINDS: [&str; 11] =
+    ["unit", "integer", "decimal", "float", "boolean", "text", "list", "map", "optional", "record", "union"];
+
+fn kind(name: &str) -> usize {
+    KINDS.iter().position(|k| *k == name).unwrap_or(0)
+}
+
+impl Emitter<'_> {
+    /// The representation behind nominal wrappers.
+    pub fn repr(&self, ty: &Type) -> Type {
+        let mut current = ty.clone();
+        while let Type::Named(id) = current {
+            let TypeKind::Newtype(inner) = &self.program.types[id].kind else { break };
+            current = inner.clone();
+        }
+        current
+    }
+
+    /// Whether values are reference counted.
+    pub fn heap(&self, ty: &Type) -> bool {
+        matches!(self.repr(ty), Type::Text | Type::List(_) | Type::Map(..) | Type::Optional(_) | Type::Named(_))
+    }
+
+    pub fn descriptor(&mut self, ty: &Type) -> String {
+        let ty = self.repr(ty);
+        if let Some(found) = self.descriptors.get(&ty) {
+            return found.clone();
+        }
+        let name = self.module.global("type");
+        // Cached before the children: types may be recursive.
+        self.descriptors.insert(ty.clone(), name.clone());
+        let (mut a, mut b, mut count, mut variants) = ("null".to_string(), "null".to_string(), 0, "null".to_string());
+        let (kind_name, shown) = match &ty {
+            Type::Unit | Type::Unknown => ("unit", "Unit".to_string()),
+            Type::Integer => ("integer", "Integer".into()),
+            Type::Decimal => ("decimal", "Decimal".into()),
+            Type::Float => ("float", "Float".into()),
+            Type::Boolean => ("boolean", "Boolean".into()),
+            Type::Text => ("text", "Text".into()),
+            Type::List(item) => {
+                a = self.descriptor(item);
+                ("list", "List".into())
+            }
+            Type::Map(key, value) => {
+                a = self.descriptor(key);
+                b = self.descriptor(value);
+                ("map", "Map".into())
+            }
+            Type::Optional(inner) => {
+                a = self.descriptor(inner);
+                ("optional", "Optional".into())
+            }
+            Type::Named(id) => {
+                let def = self.program.types[*id].clone();
+                let (kind_name, list) = match &def.kind {
+                    TypeKind::Record(fields) => ("record", vec![(def.name.clone(), fields.clone())]),
+                    TypeKind::Union(v) => ("union", v.iter().map(|v| (v.name.clone(), v.fields.clone())).collect()),
+                    TypeKind::Newtype(_) => ("unit", Vec::new()),
+                };
+                count = list.len();
+                variants = self.variants(&list);
+                (kind_name, def.name)
+            }
+        };
+        let shown = self.module.cstring(&shown);
+        let body = format!(
+            "%RoseType {{ i64 {}, ptr {shown}, ptr {a}, ptr {b}, i64 {count}, ptr {variants} }}",
+            kind(kind_name)
+        );
+        self.module.define_global(&name, &body);
+        name
+    }
+
+    fn variants(&mut self, list: &[(String, Vec<Field>)]) -> String {
+        let mut entries = Vec::new();
+        for (name, fields) in list {
+            let mut items = Vec::new();
+            for field in fields {
+                let field_name = self.module.cstring(&field.name);
+                let ty = self.descriptor(&field.ty);
+                items.push(format!("%RoseField {{ ptr {field_name}, ptr {ty} }}"));
+            }
+            let array = if items.is_empty() {
+                "null".to_string()
+            } else {
+                let global = self.module.global("fields");
+                let body = format!("[{} x %RoseField] [{}]", items.len(), items.join(", "));
+                self.module.define_global(&global, &body);
+                global
+            };
+            let name = self.module.cstring(name);
+            entries.push(format!("%RoseVariant {{ ptr {name}, i64 {}, ptr {array} }}", fields.len()));
+        }
+        let global = self.module.global("variants");
+        let body = format!("[{} x %RoseVariant] [{}]", entries.len(), entries.join(", "));
+        self.module.define_global(&global, &body);
+        global
+    }
+}

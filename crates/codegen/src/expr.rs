@@ -1,0 +1,243 @@
+//! Expressions. `value` always returns a reference owned by the caller.
+use crate::function::Lowering;
+use rose_hir::{BinaryOp, Expr, ExprKind, Type};
+
+impl Lowering<'_, '_> {
+    pub fn value(&mut self, e: &Expr) -> String {
+        match &e.kind {
+            ExprKind::Integer(v) | ExprKind::Decimal(v) => v.to_string(),
+            ExprKind::Float(v) => (v.to_bits() as i64).to_string(),
+            ExprKind::Boolean(v) => i64::from(*v).to_string(),
+            ExprKind::Text(s) => self.emitter.module.text(s),
+            ExprKind::None => "0".into(),
+            ExprKind::Some(inner) => {
+                let v = self.value(inner);
+                self.call("rose_box", &[("i64", &v)])
+            }
+            ExprKind::Local { id, moved } => {
+                let slot = self.local_slot(*id);
+                let v = self.load(&slot.pointer);
+                if *moved && self.emitter.heap(&slot.ty) {
+                    self.store("0", &slot.pointer);
+                } else {
+                    self.retain(&v, &slot.ty);
+                }
+                v
+            }
+            ExprKind::Field { base, index } => {
+                let (owner, owned) = self.borrow(base);
+                let pointer = self.field_pointer(&owner, *index, 1);
+                let v = self.load(&pointer);
+                self.retain(&v, &e.ty);
+                if owned {
+                    self.release(&owner, &base.ty);
+                }
+                v
+            }
+            ExprKind::Index { base, index } => self.index(e, base, index),
+            ExprKind::Concat(parts) => {
+                let values = self.arguments(parts);
+                let array = self.array("i64", &values);
+                let out = self.call("rose_text_concat", &[("ptr", &array), ("i64", &values.len().to_string())]);
+                self.release_values(&values, parts);
+                out
+            }
+            ExprKind::Call { function, args } => {
+                if e.fails.is_some() {
+                    unreachable!("fallible calls are lowered through `fallible`");
+                }
+                self.user_call(*function, args, None)
+            }
+            ExprKind::Builtin { builtin, args, hosts } => self.builtin(e, *builtin, args, hosts, None),
+            ExprKind::Record { fields, .. } => {
+                let values = self.arguments(fields);
+                let record = self.call("rose_record", &[("i64", &values.len().to_string())]);
+                self.fill(&record, &values, 1);
+                record
+            }
+            ExprKind::Variant { variant, fields, .. } => {
+                let values = self.arguments(fields);
+                // A union is a record whose first field is the tag.
+                let union = self.call("rose_record", &[("i64", &(values.len() + 1).to_string())]);
+                self.fill(&union, &[variant.to_string()], 1);
+                self.fill(&union, &values, 2);
+                union
+            }
+            ExprKind::List(items) => {
+                let values = self.arguments(items);
+                let list = self.call("rose_list_new", &[("i64", &values.len().to_string())]);
+                for v in &values {
+                    self.call_void("rose_list_push", &[("i64", &list), ("i64", v)]);
+                }
+                list
+            }
+            ExprKind::Map => {
+                let textual = match self.emitter.repr(&e.ty) {
+                    Type::Map(key, _) => self.emitter.repr(&key) == Type::Text,
+                    _ => false,
+                };
+                self.call("rose_map_new", &[("i64", if textual { "1" } else { "0" })])
+            }
+            ExprKind::Not(inner) => {
+                let v = self.value(inner);
+                self.body.value(format!("xor i64 {v}, 1"))
+            }
+            ExprKind::Negate(inner) => {
+                let v = self.value(inner);
+                self.negate(&v, &e.ty, e.span)
+            }
+            ExprKind::Binary { op: op @ (BinaryOp::And | BinaryOp::Or), left, right } => {
+                let result = self.body.alloca();
+                let l = self.value(left);
+                self.store(&l, &result);
+                let more = self.body.label("more");
+                let done = self.body.label("done");
+                if *op == BinaryOp::And {
+                    self.body.branch_nonzero(&l, &more, &done);
+                } else {
+                    self.body.branch_nonzero(&l, &done, &more);
+                }
+                self.body.start(&more);
+                let r = self.value(right);
+                self.store(&r, &result);
+                self.body.jump(&done);
+                self.body.start(&done);
+                self.load(&result)
+            }
+            ExprKind::Binary { op, left, right } => {
+                let l = self.value(left);
+                self.temps.push((l.clone(), left.ty.clone()));
+                let r = self.value(right);
+                self.temps.pop();
+                let out = self.binary(*op, &l, &r, &left.ty, e.span);
+                self.release(&l, &left.ty);
+                self.release(&r, &right.ty);
+                out
+            }
+            ExprKind::Try { call, on_error } => {
+                let (result, error) = self.fallible(call);
+                let failed = self.body.label("failed");
+                let ok = self.body.label("ok");
+                self.body.branch_nonzero(&error, &failed, &ok);
+                self.body.start(&failed);
+                let original = call.fails.clone().unwrap_or(Type::Unknown);
+                match on_error {
+                    Some(handler) => {
+                        match handler.binding {
+                            Some(local) => {
+                                let slot = self.local_slot(local);
+                                self.store(&error, &slot.pointer);
+                            }
+                            None => self.release(&error, &original),
+                        }
+                        let replacement = self.value(&handler.error);
+                        let ty = handler.error.ty.clone();
+                        self.propagate(&replacement, &ty, e.span);
+                    }
+                    None => self.propagate(&error, &original, e.span),
+                }
+                self.body.jump(&ok);
+                self.body.start(&ok);
+                result
+            }
+        }
+    }
+
+    /// Runs a call that can fail; returns its result and the error (0 if none).
+    pub fn fallible(&mut self, e: &Expr) -> (String, String) {
+        let slot = self.body.alloca();
+        self.store("0", &slot);
+        let result = match &e.kind {
+            ExprKind::Call { function, args } => self.user_call(*function, args, Some(&slot)),
+            ExprKind::Builtin { builtin, args, hosts } => self.builtin(e, *builtin, args, hosts, Some(&slot)),
+            _ => unreachable!("only calls can fail"),
+        };
+        let error = self.load(&slot);
+        (result, error)
+    }
+
+    /// Evaluates in order; partial results are released if a later one fails.
+    pub fn arguments(&mut self, args: &[Expr]) -> Vec<String> {
+        let start = self.temps.len();
+        let values: Vec<String> = args
+            .iter()
+            .map(|a| {
+                let v = self.value(a);
+                self.temps.push((v.clone(), a.ty.clone()));
+                v
+            })
+            .collect();
+        self.temps.truncate(start);
+        values
+    }
+
+    pub fn release_values(&mut self, values: &[String], exprs: &[Expr]) {
+        for (v, e) in values.iter().zip(exprs) {
+            self.release(v, &e.ty);
+        }
+    }
+
+    fn user_call(&mut self, function: usize, args: &[Expr], error: Option<&str>) -> String {
+        let mut list: Vec<String> = self.arguments(args).into_iter().map(|v| format!("i64 {v}")).collect();
+        if let Some(slot) = error {
+            list.push(format!("ptr {slot}"));
+        }
+        self.body.value(format!("call i64 @rose.{function}({})", list.join(", ")))
+    }
+
+    /// A value to read without owning it, when a variable already does.
+    fn borrow(&mut self, e: &Expr) -> (String, bool) {
+        match &e.kind {
+            ExprKind::Local { id, moved: false } => {
+                let slot = self.local_slot(*id);
+                (self.load(&slot.pointer), false)
+            }
+            _ => (self.value(e), true),
+        }
+    }
+
+    fn index(&mut self, e: &Expr, base: &Expr, index: &Expr) -> String {
+        let key = self.value(index);
+        self.temps.push((key.clone(), index.ty.clone()));
+        let (owner, owned) = self.borrow(base);
+        self.temps.pop();
+        let at = self.location(e.span);
+        let slot = self.body.fresh("slot");
+        let name = match self.emitter.repr(&base.ty) {
+            Type::Map(..) => "rose_map_slot",
+            _ => "rose_list_slot",
+        };
+        self.emitter.module.declare(format!("declare ptr @{name}(i64, i64, ptr)"));
+        self.body.line(format!("{slot} = call ptr @{name}(i64 {owner}, i64 {key}, ptr {at})"));
+        let v = self.load(&slot);
+        self.retain(&v, &e.ty);
+        self.release(&key, &index.ty);
+        if owned {
+            self.release(&owner, &base.ty);
+        }
+        v
+    }
+
+    /// Address of the `index`-th slot after the reference count.
+    pub fn field_pointer(&mut self, object: &str, index: usize, first: usize) -> String {
+        let pointer = self.body.value(format!("inttoptr i64 {object} to ptr"));
+        self.body.value(format!("getelementptr i64, ptr {pointer}, i64 {}", index + first))
+    }
+
+    fn fill(&mut self, object: &str, values: &[String], first: usize) {
+        for (i, v) in values.iter().enumerate() {
+            let pointer = self.field_pointer(object, i, first);
+            self.store(v, &pointer);
+        }
+    }
+
+    /// A stack array holding `values`.
+    pub fn array(&mut self, ty: &str, values: &[String]) -> String {
+        let array = self.body.array(ty, values.len().max(1));
+        for (i, v) in values.iter().enumerate() {
+            let pointer = self.body.value(format!("getelementptr {ty}, ptr {array}, i64 {i}"));
+            self.body.line(format!("store {ty} {v}, ptr {pointer}"));
+        }
+        array
+    }
+}
