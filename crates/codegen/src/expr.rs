@@ -16,6 +16,15 @@ impl Lowering<'_, '_> {
                 let v = self.value(inner);
                 self.call("rose_box", &[("i64", &v)])
             }
+            ExprKind::Guard { value, check, allowed } => {
+                let v = self.value(value);
+                let names: Vec<String> = allowed.iter().map(|a| self.emitter.module.cstring(a)).collect();
+                let list = self.array("ptr", &names);
+                let at = self.location(value.span);
+                let count = names.len().to_string();
+                self.call_void(check, &[("i64", &v), ("ptr", &list), ("i64", &count), ("ptr", &at)]);
+                v
+            }
             ExprKind::Ref(id) => {
                 let slot = self.local_slot(*id);
                 self.body.value(format!("ptrtoint ptr {} to i64", slot.pointer))

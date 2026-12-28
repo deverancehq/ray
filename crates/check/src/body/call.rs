@@ -209,8 +209,11 @@ impl FnContext<'_, '_> {
         if let Some(native) = signature.native.clone().filter(|n| n.host.is_some()) {
             return self.host_call(native, &signature, receiver, name, args, span);
         }
+        let guards = self.guards(&signature);
         for need in &signature.uses {
-            self.require(need.clone(), span);
+            if !guards.iter().any(|g| g.0 == need.name) {
+                self.require(need.clone(), span);
+            }
         }
         let skipped = usize::from(receiver.is_some());
         let receiver = receiver.map(|r| if signature.mutable.first() == Some(&true) { self.lend(r) } else { r });
@@ -218,6 +221,7 @@ impl FnContext<'_, '_> {
         self.defaults = Some((function, skipped));
         let mut values = self.arguments(name, &signature.params[skipped..], args, span, false);
         values.splice(0..0, receiver);
+        self.guard(&guards, &signature, &mut values, span);
         let mut call = node(ExprKind::Call { function, args: values }, signature.ret, span);
         call.fails = signature.fails;
         call
@@ -708,6 +712,58 @@ impl FnContext<'_, '_> {
             }
         }
         values
+    }
+
+    /// The permissions of a library function that this caller has only in
+    /// part: the permission, the check to run and what it allows.
+    fn guards(&self, signature: &Signature) -> Vec<(&'static str, &'static str, Vec<String>)> {
+        let mut out = Vec::new();
+        if Some(signature.package) != self.env.input.library_package {
+            return out;
+        }
+        for (name, check, params) in [
+            ("files", "rose_guard_path", &["path", "from", "to", "certificate", "key"][..]),
+            ("process", "rose_guard_program", &["program"][..]),
+        ] {
+            let needed = signature.uses.iter().any(|p| p.name == name);
+            let free = self.uses.iter().any(|p| p.name == name && p.host.is_none());
+            let allowed: Vec<String> =
+                self.uses.iter().filter(|p| p.name == name).filter_map(|p| p.host.clone()).collect();
+            // A function that names no path could reach any file.
+            let checkable = name == "process" || signature.params.iter().any(|p| params.contains(&p.0.as_str()));
+            if needed && !free && !allowed.is_empty() && checkable {
+                out.push((name, check, allowed));
+            }
+        }
+        out
+    }
+
+    /// Wraps the arguments that say what is reached in their run time check.
+    fn guard(
+        &mut self,
+        guards: &[(&'static str, &'static str, Vec<String>)],
+        signature: &Signature,
+        values: &mut [Expr],
+        span: Span,
+    ) {
+        for (permission, check, allowed) in guards {
+            let params: &[&str] =
+                if *permission == "files" { &["path", "from", "to", "certificate", "key"] } else { &["program"] };
+            for (value, (name, _)) in values.iter_mut().zip(&signature.params) {
+                if !params.contains(&name.as_str()) {
+                    continue;
+                }
+                // What is written here is checked now.
+                if let ExprKind::Text(text) = &value.kind {
+                    self.require(Perm { name: (*permission).into(), host: Some(text.clone()) }, value.span);
+                }
+                let inner = std::mem::replace(value, unknown(span));
+                let ty = inner.ty.clone();
+                let at = inner.span;
+                let kind = ExprKind::Guard { value: Box::new(inner), check, allowed: allowed.clone() };
+                *value = node(kind, ty, at);
+            }
+        }
     }
 
     /// The variable itself, for a parameter that changes it.

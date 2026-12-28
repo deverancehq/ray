@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <malloc.h>
 #include <poll.h>
 #include <signal.h>
@@ -34,6 +35,60 @@ static Val file_error(Val path, const char *message, Val *error) {
 /* A path with an embedded NUL would silently name another file. */
 static const char *path_of(Val path) {
     return strlen(BYTES(path)) == (size_t)PTR(Text, path)->len ? BYTES(path) : "";
+}
+
+/* The path with links and `..` resolved; what does not exist yet is taken as
+ * written. */
+static int resolve(const char *path, char out[PATH_MAX]) {
+    char head[PATH_MAX], tail[PATH_MAX] = "";
+    if (!*path || strlen(path) >= PATH_MAX) return 0;
+    strcpy(head, path);
+    while (!realpath(head, out)) {
+        struct stat info;
+        /* A dangling link could lead anywhere. */
+        if (errno != ENOENT || lstat(head, &info) == 0) return 0;
+        char *slash = strrchr(head, '/');
+        const char *last = slash ? slash + 1 : head;
+        if (!strcmp(last, "..")) return 0;
+        char joined[PATH_MAX];
+        if (snprintf(joined, sizeof joined, "/%s%s", last, tail) >= PATH_MAX) return 0;
+        if (strcmp(last, ".") && *last) strcpy(tail, joined);
+        if (!slash) strcpy(head, ".");
+        else if (slash == head) head[1] = 0;
+        else *slash = 0;
+    }
+    size_t length = strlen(out);
+    if (length + strlen(tail) >= PATH_MAX) return 0;
+    strcpy(out + length, out[length - 1] == '/' && *tail ? tail + 1 : tail);
+    return 1;
+}
+
+static _Noreturn void refuse(const char *what, const char *value, const char *at) {
+    char message[512];
+    snprintf(message, sizeof message, "no permission to %s `%.400s`", what, value);
+    rose_panic(message, at);
+}
+
+void rose_guard_path(Val path, const char **allowed, long count, const char *at) {
+    char wanted[PATH_MAX], root[PATH_MAX], pattern[PATH_MAX];
+    if (resolve(path_of(path), wanted)) {
+        for (long i = 0; i < count; i++) {
+            size_t length = strlen(allowed[i]);
+            if (length >= PATH_MAX) continue;
+            strcpy(pattern, allowed[i]);
+            if (length >= 3 && !strcmp(pattern + length - 3, "/**")) pattern[length - 3] = 0;
+            if (!resolve(pattern, root)) continue;
+            size_t n = strlen(root);
+            if (!strncmp(wanted, root, n) && (!wanted[n] || wanted[n] == '/' || root[n - 1] == '/')) return;
+        }
+    }
+    refuse("use the file", BYTES(path), at);
+}
+
+void rose_guard_program(Val program, const char **allowed, long count, const char *at) {
+    for (long i = 0; i < count; i++)
+        if (!strcmp(path_of(program), allowed[i])) return;
+    refuse("run", BYTES(program), at);
 }
 
 Val rose_files_read(Val path, Val *error) {

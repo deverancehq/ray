@@ -420,3 +420,19 @@ function main() uses console, network("127.0.0.1") {{
     assert!(output.contains("Row(id: 1, name: \"a'b\", amount: 9.5, note: none)] [9.5]"), "{output}");
     assert!(output.contains("password authentication failed"), "{output}");
 }
+
+#[test]
+fn a_limited_permission_reaches_only_what_it_names() {
+    let sandbox = Sandbox::new("scoped");
+    sandbox.write("app/secret.txt", "secret");
+    sandbox.write("app/data/kept.txt", "kept");
+    sandbox.write(
+        "app/main.rose",
+        "import files\nimport process\n\nfunction main() uses console, process, files(\"data\") {\n  path = process.arguments().get(0) or \"data/kept.txt\"\n  read(path)\n}\n\nfunction read(path: Text) uses console, files(\"data\") {\n  match files.read(path) {\n    content: Text => print(content)\n    error: files.Error => print(error.message)\n  }\n}\n",
+    );
+    assert!(ok(&sandbox, "app", &["run", "main.rose"]).contains("kept"));
+    for outside in ["secret.txt", "data/../secret.txt"] {
+        let refused = sandbox.roseline("app", &["run", "main.rose", "--", outside]);
+        assert!(!refused.status.success() && text(&refused).contains("no permission"), "{}", text(&refused));
+    }
+}

@@ -164,6 +164,7 @@ fn stmt(s: &mut Stmt, live: &mut Live) {
 fn expr(e: &mut Expr, live: &mut Live) {
     match &mut e.kind {
         ExprKind::Local { id, moved } => *moved = live.insert(*id),
+        ExprKind::Guard { value, .. } => expr(value, live),
         ExprKind::Ref(id) => {
             live.insert(*id);
         }

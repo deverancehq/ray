@@ -288,6 +288,8 @@ Type arguments are inferred. A generic function is checked once, where `T` suppo
 The list is fixed: `console`, `files`, `network` (outgoing), `listen` (accepting connections), `environment`, `process`, `clock`, `random`.
 
 - A caller must declare the permissions of what it calls.
+- `files("data")` limits to a file or a directory and all below it, relative to where the program runs; `process("git")` to one program, written exactly. What is written in the call is checked at compile time, the rest when it runs, after following links and `..`; a refusal stops the program.
+- A limited program is not a sandbox: what it runs can do anything it is able to.
 - `network("host")` is checked at compile time when the URL is known, and at run time when it is dynamic.
 - There is no FFI: nothing can bypass permissions.
 
@@ -614,4 +616,4 @@ FFI, database connection pools, certificates of your own for a PostgreSQL server
 - `toUpperCase` and `toLowerCase` only change ASCII letters.
 - Recursion that is too deep ends the program with a message.
 - Source nested more than 500 levels is rejected.
-- `files` reaches any path and `process` can run anything: those two permissions are not fine-grained.
+- Limited `files` is checked just before the file is opened: another process could swap a link in between.

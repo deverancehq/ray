@@ -84,6 +84,12 @@ pub enum ExprKind {
         builtin: Builtin,
         args: Vec<Expr>,
     },
+    /// A path or program that a limited permission must allow.
+    Guard {
+        value: Box<Expr>,
+        check: &'static str,
+        allowed: Vec<String>,
+    },
     /// A function of a bundled library, implemented by the runtime.
     Native {
         symbol: String,

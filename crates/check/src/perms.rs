@@ -39,16 +39,47 @@ pub fn declared(env: &mut Env, list: &[Permission]) -> Vec<Perm> {
             let meant = rose_source::closest(&p.name, NAMES.iter().copied());
             out.push(Perm { name: meant.unwrap_or(&p.name).to_string(), host: p.host.clone() });
             continue;
-        } else if p.host.is_some() && p.name != "network" {
-            env.report(Diagnostic::error("permission", p.span, "only `network` takes a host"));
+        } else if p.host.is_some() && !["network", "files", "process"].contains(&p.name.as_str()) {
+            let message = "only `network`, `files` and `process` can be limited";
+            env.report(Diagnostic::error("permission", p.span, message));
         }
-        out.push(Perm { name: p.name.clone(), host: p.host.as_deref().map(str::to_lowercase) });
+        // Hosts ignore case; paths and programs do not.
+        let lower = p.name == "network";
+        let host = p.host.as_deref().map(|h| if lower { h.to_lowercase() } else { h.to_string() });
+        out.push(Perm { name: p.name.clone(), host });
     }
     out
 }
 
 pub fn covers(declared: &[Perm], need: &Perm) -> bool {
-    declared.iter().any(|d| d.name == need.name && (d.host.is_none() || d.host == need.host))
+    declared.iter().any(|d| {
+        d.name == need.name
+            && match (&d.host, &need.host) {
+                (None, _) => true,
+                (Some(allowed), Some(wanted)) if d.name == "files" => inside(wanted, allowed),
+                (allowed, wanted) => allowed == wanted,
+            }
+    })
+}
+
+/// `path` is `allowed` or below it, as written; links are followed when the
+/// program runs.
+fn inside(path: &str, allowed: &str) -> bool {
+    let parts = |text: &str| {
+        let mut out = vec![if text.starts_with('/') { "/" } else { "." }.to_string()];
+        for part in text.trim_end_matches("/**").split('/') {
+            match part {
+                "" | "." => {}
+                ".." if out.len() > 1 && out.last().is_some_and(|p| p != "..") => {
+                    out.pop();
+                }
+                part => out.push(part.to_string()),
+            }
+        }
+        out
+    };
+    let (path, allowed) = (parts(path), parts(allowed));
+    path.starts_with(&allowed) && !path[allowed.len()..].iter().any(|p| p == "..")
 }
 
 pub fn show(p: &Perm) -> String {
