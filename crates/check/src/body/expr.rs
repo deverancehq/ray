@@ -1,5 +1,6 @@
 //! Expressions and implicit conversions.
 use super::context::FnContext;
+use crate::index::{SymbolKind, CURSOR};
 use crate::env::ModuleRef;
 use crate::types::repr;
 use rose_hir::{Builtin, Expr, ExprKind, OnError, Type, TypeKind};
@@ -189,12 +190,18 @@ impl FnContext<'_, '_> {
     }
 
     fn name(&mut self, name: &str, span: Span) -> Expr {
+        if name == CURSOR {
+            self.offer_names();
+            return unknown(span);
+        }
         if let Some(id) = self.find(name) {
             self.mark_read(id);
+            self.record_local(id, span);
             let ty = self.local(id).ty.clone();
             return node(ExprKind::Local { id, moved: false }, ty, span);
         }
         if let Some(id) = self.env.lookup(self.module, &[name.to_string()], |s| &s.constants) {
+            self.record_constant(id, span);
             return self.constant(id, span);
         }
         if let Some((ty, variant)) = self.env.lookup(self.module, &[name.to_string()], |s| &s.variants) {
@@ -228,13 +235,22 @@ impl FnContext<'_, '_> {
         }
         let (target, _) = *self.env.imports[self.module].get(prefix)?;
         self.env.used_imports.insert((self.module, prefix.clone()));
+        let ModuleRef::User(found) = target;
+        let top = Span { file: self.env.input.modules[found].file, start: 0, end: 0 };
+        let symbol = self.env.index.as_ref().and_then(|i| i.find(top, SymbolKind::Module));
+        self.env.record(base.span, symbol);
         Some((prefix.clone(), target))
     }
 
     fn field(&mut self, base: &ast::Expr, name: &str, name_span: Span, span: Span) -> Expr {
-        if let Some((prefix, _)) = self.module_prefix(base) {
+        if let Some((prefix, ModuleRef::User(target))) = self.module_prefix(base) {
+            if name == CURSOR {
+                self.offer_exports(target, None);
+                return unknown(span);
+            }
             let path = [prefix.clone(), name.to_string()];
             if let Some(id) = self.env.lookup(self.module, &path, |s| &s.constants) {
+                self.record_constant(id, name_span);
                 return self.constant(id, span);
             }
             if let Some((ty, variant)) = self.env.lookup(self.module, &path, |s| &s.variants) {
@@ -246,7 +262,22 @@ impl FnContext<'_, '_> {
             self.error("name", name_span, format!("`{prefix}.{name}` is not a public value"));
             return unknown(span);
         }
+        // A library used before its `import` still offers its names.
+        if name == CURSOR {
+            if let ast::ExprKind::Name(prefix) = &base.kind {
+                if self.find(prefix).is_none() {
+                    if let Some(module) = self.library(prefix) {
+                        self.offer_exports(module, Some(prefix));
+                        return unknown(span);
+                    }
+                }
+            }
+        }
         let base = self.expr(base, None);
+        if name == CURSOR {
+            self.offer_members(&base.ty);
+            return unknown(span);
+        }
         if name == "length" && base.ty == Type::Bytes {
             return match self.method_call(base, "length", &[], span) {
                 Ok(call) => call,
@@ -263,6 +294,10 @@ impl FnContext<'_, '_> {
             if let Some(builtin) = builtin {
                 return node(ExprKind::Builtin { builtin, args: vec![base] }, Type::Integer, span);
             }
+        }
+        if let Type::Named(id) = crate::types::repr(self.env, &base.ty) {
+            let symbol = self.env.member_symbol(id, name, SymbolKind::Field);
+            self.env.record(name_span, symbol);
         }
         match self.record_field(&base.ty, name) {
             Some((index, ty)) => node(ExprKind::Field { base: Box::new(base), index }, ty, span),
@@ -293,6 +328,12 @@ impl FnContext<'_, '_> {
             TypeKind::Record(fields) => fields.iter().map(|f| f.name.clone()).collect(),
             _ => Vec::new(),
         }
+    }
+
+    fn record_constant(&mut self, id: usize, span: Span) {
+        let at = self.env.constants[id].name_span;
+        let symbol = self.env.index.as_ref().and_then(|i| i.find(at, SymbolKind::Constant));
+        self.env.record(span, symbol);
     }
 
     pub fn record_field(&self, ty: &Type, name: &str) -> Option<(usize, Type)> {

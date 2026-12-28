@@ -8,6 +8,7 @@ license.workspace = true
 rose-source.workspace = true
 rose-syntax.workspace = true
 rose-format.workspace = true
+rose-lsp.workspace = true
 rose-hir.workspace = true
 rose-check.workspace = true
 rose-codegen.workspace = true

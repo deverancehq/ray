@@ -14,6 +14,10 @@ pub fn resolve(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
 }
 
 fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
+    if expr.path.last().is_some_and(|p| p == crate::index::CURSOR) {
+        crate::body::offer_types(env, module);
+        return Type::Unknown;
+    }
     let name = expr.path.join(".");
     let mut args: Vec<Type> = expr.args.iter().map(|a| resolve(env, module, a)).collect();
     if name.is_empty() {
@@ -52,6 +56,11 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         }
         _ => match env.lookup(module, &expr.path, |s| &s.types) {
             Some(id) => {
+                let last = expr.path.last().map_or(0, String::len) as u32;
+                let before: usize = expr.path[..expr.path.len() - 1].iter().map(|p| p.len() + 1).sum();
+                let start = expr.span.start + before as u32;
+                let symbol = env.type_symbol(id);
+                env.record(Span { start, end: start + last, ..expr.span }, symbol);
                 let arity = env.generic_types.get(&id).map_or(0, Vec::len);
                 if args.len() != arity {
                     let message = format!("`{name}` takes {arity} type parameters");

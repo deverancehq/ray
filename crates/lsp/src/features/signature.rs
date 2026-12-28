@@ -1,0 +1,43 @@
+use crate::features::completion::patched;
+use crate::text;
+use crate::workspace::Workspace;
+use lsp_types::*;
+
+pub fn help(workspace: &mut Workspace, params: SignatureHelpParams) -> Result<Option<SignatureHelp>, String> {
+    let position = params.text_document_position_params;
+    let path = position.text_document.uri.to_file_path().map_err(|()| "not a file")?;
+    let (_, _, source) = workspace.at(&position.text_document.uri)?;
+    let offset = text::offset(&source, position.position);
+    // The call is usually half written: complete it before looking.
+    let (changed, cursor) = patched(&source, offset);
+    let analysis = workspace.what_if(&[(path.clone(), changed)])?;
+    let Some(file) = analysis.file(&path) else { return Ok(None) };
+    let around = |start: u32, end: u32| start < cursor as u32 && cursor as u32 <= end;
+    let call = analysis
+        .index
+        .calls
+        .iter()
+        .filter(|c| c.span.file == file && around(c.span.start, c.span.end))
+        .min_by_key(|c| c.span.end - c.span.start);
+    let Some(call) = call else { return Ok(None) };
+    let active = call
+        .arguments
+        .iter()
+        .find(|(span, ..)| span.start <= cursor as u32 && cursor as u32 <= span.end)
+        .map_or(call.arguments.len(), |(_, parameter, _)| *parameter);
+    Ok(Some(SignatureHelp {
+        signatures: vec![SignatureInformation {
+            label: call.label.clone(),
+            documentation: call.documentation.clone().map(Documentation::String),
+            parameters: Some(
+                call.parameters
+                    .iter()
+                    .map(|p| ParameterInformation { label: ParameterLabel::Simple(p.clone()), documentation: None })
+                    .collect(),
+            ),
+            active_parameter: Some(active as u32),
+        }],
+        active_signature: Some(0),
+        active_parameter: Some(active as u32),
+    }))
+}

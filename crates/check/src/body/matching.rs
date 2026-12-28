@@ -1,5 +1,6 @@
 //! `match`: exhaustiveness and bindings.
 use super::context::FnContext;
+use crate::index::{SymbolKind, CURSOR};
 use crate::types::{self, repr};
 use rose_hir::{Block, Expr, Stmt, Type, TypeKind, UnionArm};
 use rose_source::{Diagnostic, Span};
@@ -83,6 +84,10 @@ impl FnContext<'_, '_> {
         let mut some = None;
         let mut none = None;
         for arm in arms {
+            if is_cursor(&arm.pattern) {
+                self.offer_optional_arms(&inner);
+                continue;
+            }
             match &arm.pattern.kind {
                 P::None if none.is_none() => none = Some(self.arm_block(&arm.body)),
                 P::Typed { name, ty } if some.is_none() => {
@@ -121,6 +126,14 @@ impl FnContext<'_, '_> {
             P::Wildcard => (None, &[]),
             P::Variant { path, bindings } => {
                 let name = path.last().map(String::as_str).unwrap_or_default();
+                if name == CURSOR {
+                    self.offer_arms(id);
+                    return true;
+                }
+                let before: usize = path[..path.len().saturating_sub(1)].iter().map(|p| p.len() + 1).sum();
+                let start = arm.pattern.span.start + before as u32;
+                let symbol = self.env.member_symbol(id, name, SymbolKind::Variant);
+                self.env.record(Span { start, end: start + name.len() as u32, ..arm.pattern.span }, symbol);
                 if path.len() > 1 {
                     // `module.Variant`: the prefix counts as used.
                     self.env.used_imports.insert((self.module, path[0].clone()));
@@ -228,6 +241,12 @@ impl FnContext<'_, '_> {
         let mut success = None;
         let mut errors_handled = false;
         for arm in arms {
+            if is_cursor(&arm.pattern) {
+                if let Some(id) = error_id {
+                    self.offer_arms(id);
+                }
+                continue;
+            }
             if let P::Typed { name, ty } = &arm.pattern.kind {
                 let ty = types::resolve(self.env, self.module, ty);
                 if ty == call.ty && success.is_none() {
@@ -303,6 +322,10 @@ impl FnContext<'_, '_> {
         }
         Stmt::MatchLiteral { subject, arms: cases, default: default.unwrap_or_default() }
     }
+}
+
+fn is_cursor(pattern: &ast::Pattern) -> bool {
+    matches!(&pattern.kind, P::Variant { path, .. } if path == &[CURSOR])
 }
 
 fn all_covered(v: &Variants) -> bool {

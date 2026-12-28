@@ -15,6 +15,7 @@ const HELP: &str = "roseline: compiler and tools for Rose
   format [--check]          formats the code
   doc [name]                signatures and documentation
   explain <code>            why a kind of error exists, with an example
+  lsp                       language server for editors, over standard input
   add repo@version [--allow permission]
   hooks install             installs the Git hooks of the manifest
   version";
@@ -43,6 +44,7 @@ fn command_line() -> ExitCode {
         "format" => commands::format::run(rest),
         "doc" => commands::doc::run(rest),
         "explain" => commands::explain::run(rest),
+        "lsp" => rose_lsp::run().map(|()| ExitCode::SUCCESS),
         "add" => commands::add::run(rest),
         "hooks" => commands::hooks::run(rest),
         "version" | "--version" => {

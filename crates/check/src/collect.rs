@@ -16,6 +16,20 @@ pub fn collect(env: &mut Env) {
             if let ItemKind::Type(decl) = &item.kind {
                 let id = env.program.types.len();
                 env.type_module.insert(id, index);
+                env.type_spans.insert(id, decl.name_span);
+                match &decl.def {
+                    ast::TypeDef::Record(fields) => {
+                        for field in fields {
+                            env.member_spans.insert((id, field.name.clone()), field.span);
+                        }
+                    }
+                    ast::TypeDef::Union(variants) => {
+                        for variant in variants {
+                            env.member_spans.insert((id, variant.name.clone()), variant.span);
+                        }
+                    }
+                    _ => {}
+                }
                 // Library types show where they come from: `http.Error`.
                 let shown = if Some(module.package) == input.library_package {
                     format!("{}.{}", module.path.join("."), decl.name)
@@ -103,6 +117,11 @@ fn declare_imports(env: &mut Env, index: usize) {
             continue;
         };
         let prefix = import.path.last().cloned().unwrap_or_default();
+        let ModuleRef::User(found) = target;
+        let top = Span { file: input.modules[found].file, start: 0, end: 0 };
+        let symbol = env.declare_symbol(&prefix, crate::index::SymbolKind::Module, Some(top), format!("module {prefix}"));
+        let written = Span { start: import.span.end - prefix.len() as u32, ..import.span };
+        env.record(written, symbol);
         if env.imports[index].insert(prefix.clone(), (target, import.span)).is_some() {
             env.report(duplicate(import.span, &prefix).help("two imports share the prefix"));
         }
@@ -248,7 +267,8 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         let host = f.params.iter().position(|p| reaches && matches!(p.name.as_str(), "url" | "host"));
         Native { symbol: format!("rose_{path}_{}", f.name), host }
     });
-    env.signatures.push(Signature { params, ret, fails, uses, package, native });
+    let param_spans = f.params.iter().map(|p| p.span).collect();
+    env.signatures.push(Signature { params, ret, fails, uses, package, native, param_spans });
     env.program.functions.push(Function {
         name: f.name.clone(),
         params: Vec::new(),

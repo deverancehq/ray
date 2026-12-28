@@ -4,6 +4,8 @@ mod collect;
 mod env;
 mod generics;
 mod imports;
+pub mod index;
+mod record;
 mod input;
 mod perms;
 mod types;
@@ -33,8 +35,21 @@ pub fn imports_of(input: &Input) -> Vec<Vec<usize>> {
 
 /// The program is only returned when there are no errors.
 pub fn check(input: &Input) -> (Option<Program>, Diagnostics) {
+    let (program, diagnostics, _) = run(input, None);
+    (program, diagnostics)
+}
+
+/// Also records what every name means, for editors.
+pub fn analyse(input: &Input) -> (Diagnostics, index::Index) {
+    let (_, diagnostics, index) = run(input, Some(index::Index::default()));
+    (diagnostics, index.unwrap_or_default())
+}
+
+fn run(input: &Input, index: Option<index::Index>) -> (Option<Program>, Diagnostics, Option<index::Index>) {
     let mut env = env::Env::new(input);
+    env.index = index;
     collect::collect(&mut env);
+    record::globals(&mut env);
     body::check_all(&mut env);
     imports::check_unused(&mut env);
     perms::check_allow(&mut env);
@@ -43,5 +58,5 @@ pub fn check(input: &Input) -> (Option<Program>, Diagnostics) {
     // Every instance of a generic function would repeat its diagnostics.
     diagnostics.dedup_by_key(|d| (d.span, d.code));
     let program = diagnostics.is_empty().then_some(env.program);
-    (program, diagnostics)
+    (program, diagnostics, env.index)
 }

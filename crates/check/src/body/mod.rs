@@ -1,6 +1,7 @@
 //! Second pass: function and test bodies.
 mod assign;
 mod call;
+mod complete;
 mod constant;
 mod context;
 mod expr;
@@ -19,6 +20,10 @@ use rose_syntax::ast::{self, ItemKind};
 
 /// Prefix of the synthetic tests built from documentation examples.
 pub const EXAMPLE: char = '\u{1}';
+
+pub fn offer_types(env: &mut Env, module: usize) {
+    FnContext::bare(env, module).offer_types(module);
+}
 
 pub fn check_all(env: &mut Env) {
     let input = env.input;
@@ -139,7 +144,7 @@ fn function(env: &mut Env, module: usize, id: usize, f: &ast::Function, signatur
     ctx.open();
     let mut params = Vec::new();
     for ((name, ty), p) in signature.params.iter().zip(&f.params) {
-        params.push(ctx.declare(name, p.span, ty.clone(), false, false));
+        params.push(ctx.declare_parameter(name, p.span, ty.clone()));
     }
     let mut body = ctx.block(&f.body);
     body.locals.extend(ctx.close());

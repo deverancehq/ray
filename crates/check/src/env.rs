@@ -53,6 +53,7 @@ pub struct Signature {
     pub fails: Option<Type>,
     pub uses: Vec<Perm>,
     pub native: Option<Native>,
+    pub param_spans: Vec<Span>,
     pub package: usize,
 }
 
@@ -89,6 +90,11 @@ pub struct Env<'a> {
     pub queue: Vec<(usize, usize, Vec<Type>)>,
     /// A generic instance is being checked: its template already passed.
     pub in_instance: bool,
+    pub index: Option<crate::index::Index>,
+    /// Where each user type is declared, and each of its fields and variants.
+    pub type_spans: HashMap<usize, Span>,
+    pub member_spans: HashMap<(usize, String), Span>,
+    pub function_symbols: HashMap<usize, usize>,
     /// Opaque type parameters with a bound.
     pub bounds: HashMap<usize, Bound>,
     pub constants: Vec<Constant<'a>>,
@@ -123,6 +129,10 @@ impl<'a> Env<'a> {
             queue: Vec::new(),
             in_instance: false,
             bounds: HashMap::new(),
+            index: None,
+            type_spans: HashMap::new(),
+            member_spans: HashMap::new(),
+            function_symbols: HashMap::new(),
             constants: Vec::new(),
             expanding: Vec::new(),
             type_module: HashMap::new(),

@@ -55,6 +55,14 @@ impl FnContext<'_, '_> {
         self.fails = error;
         let ids: Vec<_> =
             params.iter().zip(&types).map(|(p, t)| self.declare(&p.name, p.span, t.clone(), false, false)).collect();
+        for (param, ty) in params.iter().zip(&types) {
+            if param.ty.is_none() {
+                let shown = self.env.type_name(ty);
+                if let Some(index) = self.env.indexing() {
+                    index.type_hints.push((param.span, shown));
+                }
+            }
+        }
         let (mut block, ret) = self.lambda_body(body, braced, result);
         block.locals.extend(self.close());
         let fails = self.fails.take().filter(|f| *f != Type::Never);
@@ -108,6 +116,9 @@ impl FnContext<'_, '_> {
 
     /// A named function used as a value.
     pub fn function_value(&mut self, function: usize, name: &str, span: Span) -> Expr {
+        let symbol = self.env.function_symbols.get(&function).copied();
+        let written = Span { start: span.end.saturating_sub(name.len() as u32), ..span };
+        self.env.record(written, symbol);
         let mut signature = self.env.signatures[function].clone();
         let mut target = function;
         if let Some(generic) = self.env.generics.get(&function).cloned() {

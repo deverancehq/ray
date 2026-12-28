@@ -1,0 +1,97 @@
+//! One run of the front end over a project, with what editors need to know.
+use crate::text;
+use lsp_types::{Location, Url};
+use rose_check::index::Index;
+use rose_project::{find_root, load_file_with, load_with, resolve, Loaded, Overlay};
+use rose_source::{Diagnostic, Span};
+use std::path::{Path, PathBuf};
+
+pub struct Analysis {
+    pub loaded: Loaded,
+    pub diagnostics: Vec<Diagnostic>,
+    pub index: Index,
+    /// The file on disk behind each file of the source map; none for the
+    /// pieces the compiler builds, such as documentation examples.
+    pub paths: Vec<Option<PathBuf>>,
+    /// Directory of the package the analysis was asked about.
+    pub root: PathBuf,
+}
+
+/// Where the sources of the bundled libraries are written so that an editor
+/// can open them.
+fn library_directory() -> Option<PathBuf> {
+    let base = std::env::var_os("ROSELINE_CACHE")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache/roseline")))?;
+    let directory = base.join("libraries").join(env!("CARGO_PKG_VERSION"));
+    std::fs::create_dir_all(&directory).ok()?;
+    for (name, source) in rose_library::LIBRARIES {
+        let file = directory.join(format!("{name}.rose"));
+        if std::fs::read_to_string(&file).ok().as_deref() != Some(source) {
+            std::fs::write(&file, source).ok()?;
+        }
+    }
+    Some(directory)
+}
+
+impl Analysis {
+    /// Analyses the project that holds `file`, or the file alone.
+    pub fn new(file: &Path, overlay: &Overlay) -> Result<Analysis, String> {
+        let directory = file.parent().unwrap_or(Path::new("."));
+        let inside = |root: &Path| file.starts_with(root.join("source"));
+        let (loaded, root) = match find_root(directory).filter(|r| inside(r)) {
+            Some(root) => (load_with(&resolve(&root)?, overlay)?, root),
+            None => (load_file_with(file, overlay)?, directory.to_path_buf()),
+        };
+        let (mut diagnostics, index) = rose_check::analyse(&loaded.input);
+        // While something does not parse, its errors matter more.
+        diagnostics.extend(loaded.diagnostics.iter().cloned());
+        diagnostics.sort_by_key(|d| (d.span.file, d.span.start));
+        diagnostics.dedup_by_key(|d| (d.span, d.code));
+        let libraries = library_directory();
+        let paths = (0..loaded.map.len() as u32)
+            .map(|id| {
+                let shown = &loaded.map.file(id).path;
+                if let Ok(name) = shown.strip_prefix("rose") {
+                    return libraries.as_ref().map(|d| d.join(name));
+                }
+                let absolute = std::env::current_dir().map_or_else(|_| shown.clone(), |d| d.join(shown));
+                (absolute.is_file() || overlay.contains_key(&absolute)).then_some(absolute)
+            })
+            .collect();
+        Ok(Analysis { loaded, diagnostics, index, paths, root })
+    }
+
+    pub fn file(&self, path: &Path) -> Option<u32> {
+        self.paths.iter().position(|p| p.as_deref() == Some(path)).map(|i| i as u32)
+    }
+
+    pub fn source(&self, file: u32) -> &str {
+        &self.loaded.map.file(file).text
+    }
+
+    pub fn uri(&self, file: u32) -> Option<Url> {
+        Url::from_file_path(self.paths.get(file as usize)?.as_ref()?).ok()
+    }
+
+    pub fn range(&self, span: Span) -> lsp_types::Range {
+        text::range(self.source(span.file), span.start as usize, span.end as usize)
+    }
+
+    pub fn location(&self, span: Span) -> Option<Location> {
+        Some(Location { uri: self.uri(span.file)?, range: self.range(span) })
+    }
+
+    /// Whether the file belongs to the package being worked on, so that it
+    /// may be changed.
+    pub fn editable(&self, file: u32) -> bool {
+        self.paths
+            .get(file as usize)
+            .and_then(|p| p.as_ref())
+            .is_some_and(|p| p.starts_with(&self.root))
+    }
+
+    pub fn module_of(&self, file: u32) -> Option<&rose_check::ModuleInput> {
+        self.loaded.input.modules.iter().find(|m| m.file == file)
+    }
+}

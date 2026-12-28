@@ -1,6 +1,7 @@
 //! Calls of functions and constructors.
 use super::context::FnContext;
 use crate::generics::{self, Bindings};
+use crate::index::{Call, Item, SymbolKind, CURSOR};
 use super::expr::{node, unknown};
 use crate::env::{Bound, ModuleRef, Native, Perm, Signature};
 use crate::perms;
@@ -27,6 +28,10 @@ impl FnContext<'_, '_> {
                     .fix(Span { start: callee.span.end, end, ..callee.span }, ""),
             );
         }
+        self.callee = match &callee.kind {
+            ast::ExprKind::Field { name_span, .. } => Some(*name_span),
+            _ => Some(callee.span),
+        };
         match &callee.kind {
             ast::ExprKind::Name(name) if self.find(name).is_none() => self.named_call(name, args, expected, span),
             ast::ExprKind::Field { base, name, .. } if self.is_console(base, name) => {
@@ -66,7 +71,19 @@ impl FnContext<'_, '_> {
             && matches!(method, "log" | "error" | "warn" | "info")
     }
 
+    /// Built-ins have no declaration, but they still explain themselves.
+    fn record_builtin(&mut self, detail: &str) {
+        let Some(at) = self.callee else { return };
+        let symbol = self.env.declare_symbol(detail, SymbolKind::Function, None, detail.to_string());
+        self.env.record(at, symbol);
+    }
+
     fn named_call(&mut self, name: &str, args: &[ast::Arg], expected: Option<&Type>, span: Span) -> Expr {
+        match name {
+            "print" => self.record_builtin("function print(value) uses console"),
+            "range" => self.record_builtin("function range(start: Integer, end: Integer): List<Integer>"),
+            _ => {}
+        }
         match name {
             "print" => {
                 self.require(Perm { name: "console".into(), host: None }, span);
@@ -153,6 +170,7 @@ impl FnContext<'_, '_> {
             return self.generic_call(function, name, receiver, args, span);
         }
         let signature = self.env.signatures[function].clone();
+        self.record_function(function, args);
         if let Some(native) = signature.native.clone().filter(|n| n.host.is_some()) {
             return self.host_call(native, &signature, receiver, name, args, span);
         }
@@ -165,6 +183,37 @@ impl FnContext<'_, '_> {
         let mut call = node(ExprKind::Call { function, args: values }, signature.ret, span);
         call.fails = signature.fails;
         call
+    }
+
+    /// The name of a called function and the parameters named at the call.
+    fn record_function(&mut self, function: usize, args: &[ast::Arg]) {
+        let symbol = self.env.function_symbols.get(&function).copied();
+        if let Some(at) = self.callee {
+            self.env.record(at, symbol);
+        }
+        let signature = &self.env.signatures[function];
+        let named: Vec<(Span, Span, String, String)> = args
+            .iter()
+            .filter_map(|a| {
+                let (name, at) = (a.name.as_ref()?, a.name_span?);
+                let i = signature.params.iter().position(|p| p.0 == *name)?;
+                let detail = format!("{name}: {}", self.env.type_name(&signature.params[i].1));
+                Some((at, signature.param_spans[i], name.clone(), detail))
+            })
+            .collect();
+        for (at, definition, name, detail) in named {
+            let symbol = self.env.declare_symbol(&name, SymbolKind::Parameter, Some(definition), detail);
+            self.env.record(at, symbol);
+        }
+    }
+
+    /// The field names written when a record is built.
+    fn record_fields(&mut self, ty: usize, args: &[ast::Arg]) {
+        for arg in args {
+            let (Some(name), Some(at)) = (&arg.name, arg.name_span) else { continue };
+            let symbol = self.env.member_symbol(ty, name, SymbolKind::Field);
+            self.env.record(at, symbol);
+        }
     }
 
     /// A native that reaches a host: it may be limited to the declared ones,
@@ -257,6 +306,11 @@ impl FnContext<'_, '_> {
             return self.construct_variant(ty, variant, args, span);
         }
         if let Some(id) = self.env.lookup(self.module, path, |s| &s.types) {
+            let symbol = self.env.type_symbol(id);
+            if let Some(at) = self.callee {
+                self.env.record(at, symbol);
+            }
+            self.record_fields(id, args);
             match self.env.program.types[id].kind.clone() {
                 TypeKind::Record(fields) if self.env.generic_types.contains_key(&id) => {
                     let params: Vec<_> = fields.into_iter().map(|f| (f.name, f.ty)).collect();
@@ -301,6 +355,11 @@ impl FnContext<'_, '_> {
         let TypeKind::Union(variants) = &self.env.program.types[ty].kind else { return unknown(span) };
         let name = variants[variant].name.clone();
         let params: Vec<_> = variants[variant].fields.iter().map(|f| (f.name.clone(), f.ty.clone())).collect();
+        let symbol = self.env.member_symbol(ty, &name, SymbolKind::Variant);
+        // Written alone, or before the arguments.
+        let end = if args.is_empty() { span.end } else { self.callee.map_or(span.end, |c| c.end) };
+        let written = Span { start: end.saturating_sub(name.len() as u32), end, ..span };
+        self.env.record(written, symbol);
         let (ty, fields) = if self.env.generic_types.contains_key(&ty) {
             self.generic_data(ty, &name, &params, args, span)
         } else {
@@ -347,6 +406,7 @@ impl FnContext<'_, '_> {
         span: Span,
     ) -> Expr {
         let Some(generic) = self.env.generics.get(&function).cloned() else { return unknown(span) };
+        self.record_function(function, args);
         let signature = self.env.signatures[function].clone();
         for need in &signature.uses {
             self.require(need.clone(), span);
@@ -468,6 +528,7 @@ impl FnContext<'_, '_> {
             self.error("type", span, format!("`{callee}` is missing: {}", missing.join(", ")));
         }
 
+        self.describe_call(callee, params, args, &slots, span);
         let mut values: Vec<Option<Expr>> = params.iter().map(|_| None).collect();
         // Other arguments type the parameters of anonymous functions, and
         // those can tell what an empty `[]`, `Map()` or `none` holds.
@@ -490,6 +551,38 @@ impl FnContext<'_, '_> {
             }
         }
         values.into_iter().map(|v| v.unwrap_or_else(|| unknown(span))).collect()
+    }
+
+    /// For signature help, parameter hints and the names that can be written
+    /// at the cursor.
+    fn describe_call(&mut self, callee: &str, params: &[(String, Type)], args: &[ast::Arg], slots: &[Option<&ast::Arg>], span: Span) {
+        if self.env.index.is_none() {
+            return;
+        }
+        let shown: Vec<String> = params.iter().map(|(n, t)| format!("{n}: {}", self.env.type_name(t))).collect();
+        let arguments = slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, arg)| arg.map(|a| (a.value.span, i, a.name.is_some())))
+            .collect();
+        let label = format!("{callee}({})", shown.join(", "));
+        self.env.record_call(Call { span, label, parameters: shown.clone(), arguments, documentation: None });
+        let typing = args.iter().any(|a| matches!(&a.value.kind, ast::ExprKind::Name(n) if n == CURSOR));
+        if typing {
+            for (i, (name, _)) in params.iter().enumerate() {
+                if slots[i].is_some_and(|a| a.name.is_some()) {
+                    continue;
+                }
+                self.env.offer(Item {
+                    label: format!("{name}:"),
+                    kind: SymbolKind::Field,
+                    detail: shown[i].clone(),
+                    documentation: None,
+                    insert: Some(format!("{name}: $0")),
+                    import: None,
+                });
+            }
+        }
     }
 
     fn argument(&mut self, value: &ast::Expr, pattern: &Type, variables: &[usize], bound: &mut Bindings) -> Expr {

@@ -15,6 +15,7 @@ struct Usage {
     /// Offset of the statement that declares it, when `mutable` can be added
     /// or removed there.
     statement: Option<u32>,
+    symbol: Option<usize>,
 }
 
 /// The `match` expression whose arms are being checked.
@@ -46,6 +47,8 @@ pub struct FnContext<'e, 'a> {
     pub yielding: Option<Yield>,
     /// Type expected of the expression being checked, to build generic values.
     pub hint: Option<Type>,
+    /// Where the name of the function being called is written.
+    pub callee: Option<Span>,
     pub env: &'e mut Env<'a>,
     pub module: usize,
     pub ret: Type,
@@ -70,6 +73,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
         FnContext {
             yielding: None,
             hint: None,
+            callee: None,
             env,
             module,
             ret: Type::Unit,
@@ -106,6 +110,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
         FnContext {
             yielding: None,
             hint: None,
+            callee: None,
             env,
             module,
             ret,
@@ -180,11 +185,53 @@ impl<'e, 'a> FnContext<'e, 'a> {
             self.outer.iter().enumerate().rev().find_map(|(i, f)| Some((i, Self::lookup(f, name)?)))?;
         self.outer[level].usage[id].read = true;
         let ty = self.outer[level].locals[id].ty.clone();
+        let symbol = self.outer[level].usage[id].symbol;
         // Each function in between passes the value one step inwards.
         for i in level + 1..self.outer.len() {
             id = capture(&mut self.outer[i], id, name, &ty);
+            self.outer[i].usage[id].symbol = symbol;
         }
-        Some(capture(&mut self.frame, id, name, &ty))
+        let inner = capture(&mut self.frame, id, name, &ty);
+        self.frame.usage[inner].symbol = symbol;
+        Some(inner)
+    }
+
+    fn index_local(&mut self, id: LocalId, name: &str, span: Span, kind: crate::index::SymbolKind) {
+        let ty = self.frame.locals[id].ty.clone();
+        let detail = format!("{name}: {}", self.env.type_name(&ty));
+        let definition = self.env.type_definition(&ty);
+        let symbol = self.env.declare_symbol(name, kind, Some(span), detail);
+        if let (Some(symbol), Some(index)) = (symbol, self.env.indexing()) {
+            index.symbols[symbol].type_definition = definition;
+        }
+        self.frame.usage[id].symbol = symbol;
+    }
+
+    /// Like `declare`, for a parameter of a function.
+    pub fn declare_parameter(&mut self, name: &str, span: Span, ty: Type) -> LocalId {
+        let id = self.declare(name, span, ty, false, false);
+        // `declare` recorded a local: the same place is a parameter.
+        if let (Some(symbol), Some(index)) = (self.frame.usage[id].symbol, self.env.indexing()) {
+            index.symbols[symbol].kind = crate::index::SymbolKind::Parameter;
+        }
+        id
+    }
+
+    /// Records a use of the local at `span`.
+    pub fn record_local(&mut self, id: LocalId, span: Span) {
+        let symbol = self.frame.usage[id].symbol;
+        self.env.record(span, symbol);
+    }
+
+    pub fn visible_locals(&self) -> Vec<(String, Type)> {
+        let frames = std::iter::once(&self.frame).chain(&self.outer);
+        frames
+            .flat_map(|f| {
+                f.scopes
+                    .iter()
+                    .flat_map(move |s| s.0.iter().map(move |(n, id)| (n.clone(), f.locals[*id].ty.clone())))
+            })
+            .collect()
     }
 
     pub fn is_capture(&self, id: LocalId) -> bool {
@@ -209,7 +256,10 @@ impl<'e, 'a> FnContext<'e, 'a> {
         }
         let id = self.hidden(name, ty, mutable);
         self.frame.usage[id] =
-            Usage { span, read: false, written: false, must_use: must_use && name != "_", statement: None };
+            Usage { span, read: false, written: false, must_use: must_use && name != "_", statement: None, symbol: None };
+        if name != "_" {
+            self.index_local(id, name, span, crate::index::SymbolKind::Local);
+        }
         if let Some(scope) = self.frame.scopes.last_mut() {
             scope.0.insert(name.to_string(), id);
         }
@@ -315,7 +365,14 @@ impl<'e, 'a> FnContext<'e, 'a> {
 
 fn push_local(frame: &mut Frame, name: &str, ty: Type, mutable: bool) -> LocalId {
     frame.locals.push(Local { name: name.to_string(), ty, mutable });
-    frame.usage.push(Usage { span: Span::default(), read: false, written: false, must_use: false, statement: None });
+    frame.usage.push(Usage {
+        span: Span::default(),
+        read: false,
+        written: false,
+        must_use: false,
+        statement: None,
+        symbol: None,
+    });
     frame.locals.len() - 1
 }
 

@@ -10,7 +10,7 @@ pub mod manifest;
 mod resolve;
 
 pub use incremental::Incremental;
-pub use load::{load, load_file, Loaded};
+pub use load::{load, load_file, load_file_with, load_with, Loaded, Overlay};
 pub use resolve::{resolve, Graph, Package};
 
 use std::path::{Path, PathBuf};

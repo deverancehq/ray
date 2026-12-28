@@ -107,6 +107,7 @@ impl FnContext<'_, '_> {
                 return self.parse_json(body, type_args, args, span);
             }
         }
+        self.callee = Some(name_span);
         let receiver = match self.method_call(receiver, name, args, span) {
             Ok(call) => return call,
             Err(receiver) => receiver,
@@ -166,6 +167,17 @@ impl FnContext<'_, '_> {
             return unknown(span);
         };
         let params: Vec<(String, Type)> = params.into_iter().map(|(n, t)| (n.to_string(), t)).collect();
+        if self.env.index.is_some() {
+            let shown: Vec<String> = params.iter().map(|(n, t)| format!("{n}: {}", self.env.type_name(t))).collect();
+            let detail = format!(
+                "method {}.{name}({}): {}",
+                self.env.type_name(&base),
+                shown.join(", "),
+                self.env.type_name(&ret)
+            );
+            let symbol = self.env.declare_symbol(&detail, crate::index::SymbolKind::Method, None, detail.clone());
+            self.env.record(name_span, symbol);
+        }
         let mut all = vec![receiver];
         all.extend(self.arguments(name, &params, args, span, false));
         node(ExprKind::Builtin { builtin, args: all }, ret, span)

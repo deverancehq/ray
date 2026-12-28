@@ -9,8 +9,15 @@ use rose_syntax::ast;
 impl FnContext<'_, '_> {
     pub fn declare_stmt(&mut self, name: &str, name_span: Span, mutable: bool, ty: Option<&ast::TypeExpr>, value: &ast::Expr) -> Stmt {
         let annotated = ty.map(|t| crate::types::resolve(self.env, self.module, t));
+        let written = annotated.is_some();
         let value = self.expr(value, annotated.as_ref());
         let ty = annotated.unwrap_or_else(|| value.ty.clone());
+        if !written && ty != Type::Unknown && name != "_" {
+            let shown = self.env.type_name(&ty);
+            if let Some(index) = self.env.indexing() {
+                index.type_hints.push((name_span, shown));
+            }
+        }
         if ty == Type::Unit {
             self.error("type", value.span, "this returns no value");
         }
@@ -72,6 +79,7 @@ impl FnContext<'_, '_> {
                     self.env.report(d);
                 }
                 self.mark_written(local);
+                self.record_local(local, e.span);
                 Some(Place { local, path: Vec::new(), types: Vec::new(), ty: info.ty })
             }
             ast::ExprKind::Field { base, name, name_span } => {

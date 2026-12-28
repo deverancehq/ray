@@ -6,6 +6,7 @@ pub struct Sandbox {
     pub path: PathBuf,
 }
 
+#[allow(dead_code)] // each test binary uses its own part
 impl Sandbox {
     pub fn new(name: &str) -> Self {
         let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -36,6 +37,7 @@ impl Sandbox {
     }
 }
 
+#[allow(dead_code)]
 pub fn text(output: &Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
 }

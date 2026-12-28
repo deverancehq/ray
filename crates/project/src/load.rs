@@ -28,7 +28,14 @@ fn sources(directory: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
     Ok(())
 }
 
+/// Text that replaces what is on disk, or files not saved yet.
+pub type Overlay = std::collections::HashMap<PathBuf, String>;
+
 pub fn load(graph: &Graph) -> Result<Loaded> {
+    load_with(graph, &Overlay::default())
+}
+
+pub fn load_with(graph: &Graph, overlay: &Overlay) -> Result<Loaded> {
     let mut loaded = Loaded {
         input: Input { packages: Vec::new(), modules: Vec::new(), prelude: None, library_package: None, unchanged: Default::default() },
         map: SourceMap::default(),
@@ -44,11 +51,12 @@ pub fn load(graph: &Graph) -> Result<Loaded> {
         let root = package.directory.join("source");
         let mut files = Vec::new();
         sources(&root, &mut files)?;
+        files.extend(overlay.keys().filter(|f| f.starts_with(&root) && !f.exists()).cloned());
         files.sort();
         for file in files {
             let relative = file.strip_prefix(&root).map_err(|e| e.to_string())?.with_extension("");
             let path = relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-            add_module(&mut loaded, index, path, file)?;
+            add_module(&mut loaded, index, path, file, overlay)?;
         }
     }
     if loaded.input.modules.is_empty() {
@@ -60,6 +68,10 @@ pub fn load(graph: &Graph) -> Result<Loaded> {
 
 /// A single file without a manifest.
 pub fn load_file(file: &Path) -> Result<Loaded> {
+    load_file_with(file, &Overlay::default())
+}
+
+pub fn load_file_with(file: &Path, overlay: &Overlay) -> Result<Loaded> {
     let mut loaded = Loaded {
         input: Input {
             packages: vec![PackageInput { name: "main".into(), dependencies: Vec::new(), allow: None, tests: true }],
@@ -71,7 +83,7 @@ pub fn load_file(file: &Path) -> Result<Loaded> {
         map: SourceMap::default(),
         diagnostics: Vec::new(),
     };
-    add_module(&mut loaded, 0, vec!["main".into()], file.to_path_buf())?;
+    add_module(&mut loaded, 0, vec!["main".into()], file.to_path_buf(), overlay)?;
     standard_library(&mut loaded);
     Ok(loaded)
 }
@@ -91,8 +103,11 @@ fn standard_library(loaded: &mut Loaded) {
     }
 }
 
-fn add_module(loaded: &mut Loaded, package: usize, path: Vec<String>, file: PathBuf) -> Result<()> {
-    let text = read(&file)?;
+fn add_module(loaded: &mut Loaded, package: usize, path: Vec<String>, file: PathBuf, overlay: &Overlay) -> Result<()> {
+    let text = match overlay.get(&file) {
+        Some(text) => text.clone(),
+        None => read(&file)?,
+    };
     // Messages show paths relative to where the command runs.
     let shown = std::env::current_dir()
         .ok()
