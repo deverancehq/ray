@@ -141,21 +141,14 @@ static bool lookup(const unsigned char *data, size_t n, int64_t when, int64_t *o
     return false;
 }
 
-static Val failure(const char *message, Val *error) {
-    Val out = rose_record(1);
-    PTR(Record, out)->fields[0] = rose_cstring(message);
-    *error = out;
-    return 0;
-}
-
 Val rose_time_offset(Val instant, Val zone, Val *error) {
     const Text *name = PTR(Text, zone);
     if ((size_t)name->len != strlen(name->data) || !plain_name(name->data, (size_t)name->len))
-        return failure("invalid time zone name", error);
+        return rose_error("invalid time zone name", error);
     char path[128];
     snprintf(path, sizeof path, "/usr/share/zoneinfo/%s", name->data);
     FILE *f = fopen(path, "rb");
-    if (!f) return failure("unknown time zone", error);
+    if (!f) return rose_error("unknown time zone", error);
     unsigned char *data = rose_alloc(FILE_LIMIT + 1);
     size_t n = fread(data, 1, FILE_LIMIT, f);
     fclose(f);
@@ -163,6 +156,6 @@ Val rose_time_offset(Val instant, Val zone, Val *error) {
     int64_t offset = 0, when = instant >= 0 ? instant / 1000 : (instant - 999) / 1000;
     bool ok = lookup(data, n, when, &offset);
     rose_free(data);
-    if (!ok) return failure("unknown time zone", error);
+    if (!ok) return rose_error("unknown time zone", error);
     return offset * 1000;
 }

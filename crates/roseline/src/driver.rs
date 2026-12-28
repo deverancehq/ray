@@ -40,7 +40,7 @@ pub fn compile(target: &Target, entry: Entry, profile: Profile, output: &Path, o
     let debugging = matches!(profile, Profile::Debug).then_some(&position as rose_codegen::Position);
     let ir = rose_codegen::emit(&program, entry, &location, debugging);
 
-    let cache = cache_directory()?;
+    let cache = rose_project::cache_directory()?;
     // Release builds optimise across the program and the runtime at once, so
     // that list, map and counter operations are inlined into Rose code.
     let (optimisation, runtime_flags): (&[&str], &[&str]) = match profile {
@@ -79,14 +79,6 @@ pub fn compile(target: &Target, entry: Entry, profile: Profile, output: &Path, o
         ));
     }
     Ok(true)
-}
-
-fn cache_directory() -> Result<PathBuf, String> {
-    if let Some(dir) = std::env::var_os("ROSELINE_CACHE") {
-        return Ok(dir.into());
-    }
-    let home = std::env::var_os("HOME").ok_or("HOME is not set; set ROSELINE_CACHE")?;
-    Ok(PathBuf::from(home).join(".cache/roseline"))
 }
 
 pub fn output_path(target: &Target, kind: &str) -> PathBuf {

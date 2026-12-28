@@ -86,3 +86,18 @@ int rose_test_summary(void) {
     printf("\n%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }
+
+Val rose_error(const char *message, Val *error) {
+    Val out = rose_record(1);
+    PTR(Record, out)->fields[0] = rose_cstring(message);
+    *error = out;
+    return 0;
+}
+
+Val rose_status_error(const char *message, Val *error) {
+    Val out = rose_record(2);
+    PTR(Record, out)->fields[0] = 0;
+    PTR(Record, out)->fields[1] = rose_cstring(message);
+    *error = out;
+    return 0;
+}

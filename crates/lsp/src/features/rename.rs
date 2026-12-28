@@ -30,14 +30,9 @@ pub fn prepare(
     Ok(analysis.index.at(file, offset).map(|o| PrepareRenameResponse::Range(analysis.range(o.span))))
 }
 
-const KEYWORDS: &[&str] = &[
-    "type", "function", "fails", "uses", "return", "fail", "try", "or", "match", "if", "else", "for", "in", "while",
-    "break", "continue", "mutable", "import", "public", "test", "expect", "parallel", "true", "false", "none",
-];
-
 pub fn rename(workspace: &mut Workspace, params: RenameParams) -> Result<Option<WorkspaceEdit>, String> {
     let new = params.new_name;
-    let valid = !KEYWORDS.contains(&new.as_str())
+    let valid = !rose_syntax::KEYWORDS.contains(&new.as_str())
         && new.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
         && new.chars().all(text::is_word);
     if !valid {

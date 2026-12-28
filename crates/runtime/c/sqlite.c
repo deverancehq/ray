@@ -74,15 +74,15 @@ static int authorize(void *unused, int action, const char *file, const char *b, 
 
 Val rose_sqlite_open(Val path, Val *error) {
     pthread_once(&once, load);
-    if (!loaded) return rose_database_error("could not load libsqlite3.so.0", error);
+    if (!loaded) return rose_error("could not load libsqlite3.so.0", error);
     void *opened = 0;
     if (strlen(PTR(Text, path)->data) != (size_t)PTR(Text, path)->len)
-        return rose_database_error("the path holds a NUL character", error);
+        return rose_error("the path holds a NUL character", error);
     if (sql.open(PTR(Text, path)->data, &opened) != OK) {
         char why[256];
         snprintf(why, sizeof why, "%s", opened ? sql.message(opened) : "out of memory");
         if (opened) sql.close(opened);
-        return rose_database_error(why, error);
+        return rose_error(why, error);
     }
     sql.busy(opened, 5000);
     sql.authorizer(opened, authorize, 0);
@@ -97,7 +97,7 @@ static void *ready(void *database, Val query, Val values, const RoseType *type, 
     const char *source = PTR(Text, query)->data, *rest = 0;
     void *statement = 0;
     if (sql.prepare(database, source, -1, &statement, &rest) != OK)
-        return rose_database_error(sql.message(database), error), (void *)0;
+        return rose_error(sql.message(database), error), (void *)0;
     const char *why = 0;
     /* Comments and semicolons after it are fine; a second statement is not. */
     while (statement && rest && *rest) {
@@ -139,7 +139,7 @@ static void *ready(void *database, Val query, Val values, const RoseType *type, 
     }
     rose_free(parameters);
     if (why) {
-        rose_database_error(why, error);
+        rose_error(why, error);
         sql.finalize(statement);
         return 0;
     }
@@ -158,7 +158,7 @@ int64_t rose_sqlite_executeWith(Val database, Val query, Val values, const RoseT
     int step;
     while ((step = sql.step(statement)) == ROW) {}
     int64_t changed = sql.changes(d);
-    if (step != DONE) rose_database_error(sql.message(d), error);
+    if (step != DONE) rose_error(sql.message(d), error);
     sql.finalize(statement);
     pthread_mutex_unlock(&held->lock);
     return changed;
@@ -224,5 +224,5 @@ Val rose_sqlite_fill(Val database, Val query, Val values, Val into, const RoseTy
     pthread_mutex_unlock(&held->lock);
     if (!why[0]) return out;
     rose_release(out, list);
-    return rose_database_error(why, error);
+    return rose_error(why, error);
 }

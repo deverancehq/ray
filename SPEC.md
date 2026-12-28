@@ -369,7 +369,7 @@ In a project, `check` is incremental: a module is rechecked when its source or t
 - Extract into variable, constant or function; inline a variable; move a declaration to its own file; add a type, the missing arguments or a function that does not exist yet.
 - Semantic highlighting, folding, growing the selection, lenses to run a test, formatting.
 
-There is no "go to implementation" or type hierarchy of their own: Rose has no interfaces or inheritance. The VS Code extension is in `editors/vscode`.
+There is no "go to implementation" or type hierarchy of their own yet, and Rose has no inheritance. The VS Code extension is in `editors/vscode`.
 
 ## Statements and operators
 

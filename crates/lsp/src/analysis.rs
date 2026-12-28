@@ -26,9 +26,7 @@ pub fn library_directory() -> Option<PathBuf> {
 }
 
 fn write_libraries() -> Option<PathBuf> {
-    let base = std::env::var_os("ROSELINE_CACHE")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache/roseline")))?;
+    let base = rose_project::cache_directory().ok()?;
     let directory = base.join("libraries").join(env!("CARGO_PKG_VERSION"));
     std::fs::create_dir_all(&directory).ok()?;
     for (name, source) in rose_library::LIBRARIES {

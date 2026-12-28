@@ -9,6 +9,7 @@ mod lock;
 pub mod manifest;
 mod resolve;
 
+pub use cache::root as cache_directory;
 pub use incremental::Incremental;
 pub use load::{load, load_file, load_file_with, load_with, Loaded, Overlay};
 pub use resolve::{resolve, Graph, Package};

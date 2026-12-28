@@ -5,6 +5,7 @@ use crate::text;
 use crate::workspace::Workspace;
 use lsp_types::*;
 use rose_check::index::{Item, SymbolKind, CURSOR};
+use rose_check::PERMISSIONS;
 use rose_syntax::ast::{ItemKind, TypeDef};
 
 /// The text with the marker in place of the word at `offset`, and where it is.
@@ -167,8 +168,6 @@ const STATEMENTS: &[(&str, &str)] = &[
     ("false", "false"),
     ("none", "none"),
 ];
-
-const PERMISSIONS: &[&str] = &["console", "files", "network", "listen", "environment", "process", "clock", "random"];
 
 fn convert(item: &Item, source: &str) -> CompletionItem {
     let kind = match item.kind {

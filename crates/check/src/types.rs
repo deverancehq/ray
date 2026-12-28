@@ -92,7 +92,31 @@ fn plain(env: &Env, ty: &Type) -> Type {
     }
 }
 
-/// M15: a channel that could be sent into itself would never be freed.
+/// Whether a function value is anywhere inside, which `==` cannot compare.
+pub fn holds_function(env: &Env, ty: &Type, seen: &mut Vec<usize>) -> bool {
+    match ty {
+        Type::Function(..) => true,
+        Type::List(item) | Type::Optional(item) => holds_function(env, item, seen),
+        Type::Map(key, value) => holds_function(env, key, seen) || holds_function(env, value, seen),
+        Type::Named(id) => {
+            if seen.contains(id) {
+                return false;
+            }
+            seen.push(*id);
+            match &env.program.types[*id].kind {
+                TypeKind::Handle => false,
+                TypeKind::Newtype(inner) => holds_function(env, inner, seen),
+                TypeKind::Record(fields) => fields.iter().any(|f| holds_function(env, &f.ty, seen)),
+                TypeKind::Union(variants) => {
+                    variants.iter().flat_map(|v| &v.fields).any(|f| holds_function(env, &f.ty, seen))
+                }
+            }
+        }
+        _ => false,
+    }
+}
+
+/// A channel that could be sent into itself would never be freed.
 pub fn holds_itself(env: &Env, start: usize) -> bool {
     let mut stack = vec![(Type::Named(start), false)];
     let mut seen = Vec::new();

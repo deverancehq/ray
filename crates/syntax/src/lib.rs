@@ -6,4 +6,4 @@ mod token;
 
 pub use lexer::{lex, Comment};
 pub use parser::{parse, Parsed};
-pub use token::{TextPart, Token, TokenKind};
+pub use token::{TextPart, Token, TokenKind, KEYWORDS};

@@ -31,6 +31,4 @@ int64_t rose_row_columns(const RoseType *type);
 const char *rose_row_name(const RoseType *type, int64_t column);
 /* A row of `type` from its cells, in the order of `rose_row_name`. */
 bool rose_row(const RoseType *type, const Cell *cells, Val *out, char *why, size_t room);
-/* The `Error { message }` of a database library. */
-Val rose_database_error(const char *message, Val *error);
 #endif

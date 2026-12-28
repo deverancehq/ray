@@ -4,13 +4,6 @@
 #include <string.h>
 #include "database.h"
 
-Val rose_database_error(const char *message, Val *error) {
-    Val out = rose_record(1);
-    PTR(Record, out)->fields[0] = rose_cstring(message);
-    *error = out;
-    return 0;
-}
-
 static void spell_decimal(int64_t value, char *out, size_t room) {
     int64_t whole = value / DECIMAL_SCALE, part = value % DECIMAL_SCALE;
     if (part < 0) part = -part;

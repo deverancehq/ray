@@ -13,6 +13,7 @@ mod types;
 
 pub use body::EXAMPLE;
 pub use input::{Input, ModuleInput, PackageInput, OWN_PREFIX};
+pub use perms::NAMES as PERMISSIONS;
 
 use rose_hir::Program;
 use rose_source::Diagnostics;

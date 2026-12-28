@@ -164,6 +164,10 @@ impl FnContext<'_, '_> {
             return None;
         }
         let place = self.place(base)?;
+        if let ast::ExprKind::Field { name_span, .. } = &callee.kind {
+            let detail = format!("method {}.{name}(..)", self.env.type_name(&place.ty));
+            self.env.record_builtin_at(*name_span, crate::index::SymbolKind::Method, &detail, None);
+        }
         let stmt = match (repr(self.env, &place.ty), name.as_str(), args.as_slice()) {
             (Type::List(item), "push", [arg]) => Stmt::Push { value: self.expr(&arg.value, Some(&item)), place },
             (Type::List(item), "pop", []) => {

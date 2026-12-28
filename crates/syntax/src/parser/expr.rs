@@ -78,13 +78,25 @@ impl Parser<'_> {
             return self.postfix();
         };
         let start = self.advance().span;
-        let value = self.unary()?;
+        // A negative number is one value: `-5.toString()` is about it.
+        let number = matches!(self.peek(), TokenKind::Integer(_) | TokenKind::Number(_));
+        let signed = op == UnaryOp::Negate && number && matches!(self.peek_at(1), TokenKind::Punct("."));
+        let value = if signed { self.primary()? } else { self.unary()? };
         let span = start.to(value.span);
-        Ok(Expr { kind: ExprKind::Unary { op, value: Box::new(value) }, span })
+        let negated = Expr { kind: ExprKind::Unary { op, value: Box::new(value) }, span };
+        if signed {
+            return self.members(negated);
+        }
+        Ok(negated)
     }
 
     fn postfix(&mut self) -> Result<Expr> {
-        let mut expr = self.primary()?;
+        let value = self.primary()?;
+        self.members(value)
+    }
+
+    /// The calls, fields and indexes that follow a value.
+    fn members(&mut self, mut expr: Expr) -> Result<Expr> {
         let depth = self.depth;
         loop {
             self.deeper()?;

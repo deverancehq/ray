@@ -13,7 +13,7 @@ fn explain(permission: &str) -> Option<&'static str> {
         "files" => "Reading and writing files.",
         "network" => "Connecting to other machines; `network(\"host\")` limits it to one.",
         "listen" => "Accepting connections.",
-        "environment" => "Reading environment variables and arguments.",
+        "environment" => "Reading environment variables.",
         "process" => "Running other programs and ending this one.",
         "clock" => "Reading the time and waiting.",
         "random" => "Getting random values.",

@@ -77,13 +77,6 @@ static void load(void) {
     signal(SIGPIPE, SIG_IGN); /* OpenSSL writes with plain `write` */
 }
 
-static Val failure(const char *message, Val *error) {
-    Val out = rose_record(1);
-    PTR(Record, out)->fields[0] = rose_cstring(message);
-    *error = out;
-    return 0;
-}
-
 /* Runs when the last reference goes, so no other task can be using it. */
 static void release_connection(Handle *h) {
     Connection *c = (Connection *)h;
@@ -123,23 +116,23 @@ static int connect_within(const struct addrinfo *a, int timeout) {
 /* The socket, or -1 with `*error` set. `hosts` limits where it may go. */
 static int open_socket(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
     const Text *name = PTR(Text, host);
-    if (rose_cancelled()) return failure("cancelled: another task failed", error), -1;
-    if (strlen(name->data) != (size_t)name->len) return failure("invalid host", error), -1;
+    if (rose_cancelled()) return rose_error("cancelled: another task failed", error), -1;
+    if (strlen(name->data) != (size_t)name->len) return rose_error("invalid host", error), -1;
     bool allowed = !count;
     for (int64_t i = 0; i < count && !allowed; i++) allowed = !strcasecmp(name->data, hosts[i]);
-    if (!allowed) return failure("host not allowed by `uses network(...)`", error), -1;
-    if (port < 1 || port > 65535) return failure("the port must be between 1 and 65535", error), -1;
-    if (timeout < 1 || timeout > 3600000) return failure("the timeout must be between 1 and 3600000", error), -1;
+    if (!allowed) return rose_error("host not allowed by `uses network(...)`", error), -1;
+    if (port < 1 || port > 65535) return rose_error("the port must be between 1 and 65535", error), -1;
+    if (timeout < 1 || timeout > 3600000) return rose_error("the timeout must be between 1 and 3600000", error), -1;
     char service[16];
     snprintf(service, sizeof service, "%d", (int)port);
     struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM }, *found;
     int code = getaddrinfo(name->data, service, &hints, &found);
-    if (code) return failure(gai_strerror(code), error), -1;
+    if (code) return rose_error(gai_strerror(code), error), -1;
     int s = -1;
     for (struct addrinfo *a = found; a && s < 0; a = a->ai_next) s = connect_within(a, (int)timeout);
     int why = errno;
     freeaddrinfo(found);
-    if (s < 0) failure(strerror(why), error);
+    if (s < 0) rose_error(strerror(why), error);
     return s;
 }
 
@@ -180,14 +173,14 @@ Val rose_net_connect(Val host, int64_t port, int64_t timeout, const char *const 
 
 Val rose_net_secure(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
     pthread_once(&once, load);
-    if (!context) return failure("could not load libssl.so.3", error);
+    if (!context) return rose_error("could not load libssl.so.3", error);
     int s = open_socket(host, port, timeout, hosts, count, error);
     if (s < 0) return 0;
     const char *name = PTR(Text, host)->data;
     void *session = rose_tls_client(s, name);
     if (!session) {
         close(s);
-        return failure("the TLS handshake failed: check the certificate and the host name", error);
+        return rose_error("the TLS handshake failed: check the certificate and the host name", error);
     }
     return wrap(s, session);
 }
@@ -217,11 +210,11 @@ static const char *await(Connection *c) {
 
 Val rose_net_send(Val connection, Val data, Val *error) {
     Connection *c = PTR(Connection, connection);
-    if (closed(c)) return failure("the connection is closed", error);
+    if (closed(c)) return rose_error("the connection is closed", error);
     const char *at = PTR(Text, data)->data;
     size_t left = (size_t)PTR(Text, data)->len;
     while (left) {
-        if (rose_cancelled()) return failure("cancelled: another task failed", error);
+        if (rose_cancelled()) return rose_error("cancelled: another task failed", error);
         ssize_t sent;
         if (c->tls) {
             pthread_mutex_lock(&c->lock);
@@ -230,7 +223,7 @@ Val rose_net_send(Val connection, Val data, Val *error) {
         } else {
             sent = send((int)c->handle.descriptor, at, left, MSG_NOSIGNAL);
         }
-        if (sent <= 0) return failure("could not send", error);
+        if (sent <= 0) return rose_error("could not send", error);
         at += sent;
         left -= (size_t)sent;
     }
@@ -239,9 +232,9 @@ Val rose_net_send(Val connection, Val data, Val *error) {
 
 Val rose_net_receive(Val connection, int64_t limit, Val *error) {
     Connection *c = PTR(Connection, connection);
-    if (limit < 1 || limit > RECEIVE_LIMIT) return failure("the limit must be between 1 and 16 MiB", error);
+    if (limit < 1 || limit > RECEIVE_LIMIT) return rose_error("the limit must be between 1 and 16 MiB", error);
     const char *why = await(c);
-    if (why) return failure(why, error);
+    if (why) return rose_error(why, error);
     char *data = rose_alloc((size_t)limit);
     errno = 0;
     ssize_t n;
@@ -255,7 +248,7 @@ Val rose_net_receive(Val connection, int64_t limit, Val *error) {
     if (n < 0 || (n == 0 && errno == EAGAIN) || (n == 0 && closed(c))) {
         why = closed(c) ? "the connection is closed" : errno == EAGAIN ? "timed out" : "could not receive";
         rose_free(data);
-        return failure(why, error);
+        return rose_error(why, error);
     }
     Val out = rose_text(data, n);
     rose_free(data);

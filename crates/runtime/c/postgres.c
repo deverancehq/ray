@@ -294,7 +294,7 @@ static void destroy(Handle *h) {
 Val rose_postgres_connect(Val host, int64_t port, Val database, Val user, Val password, int64_t secure,
                           const char *const *hosts, int64_t count, Val *error) {
     pthread_once(&once, load);
-    if (!loaded) return rose_database_error("could not load libcrypto.so.3", error);
+    if (!loaded) return rose_error("could not load libcrypto.so.3", error);
     int socket = rose_dial(host, port, 30000, hosts, count, error);
     if (socket < 0) return 0;
     Connection *c = rose_alloc(sizeof *c);
@@ -314,7 +314,7 @@ Val rose_postgres_connect(Val host, int64_t port, Val database, Val user, Val pa
     c->broken = true;
     destroy(&c->handle);
     rose_free(c);
-    return rose_database_error(why, error);
+    return rose_error(why, error);
 }
 
 /* `:name` becomes `$n`, outside texts, identifiers and comments. */
@@ -448,7 +448,7 @@ int64_t rose_postgres_executeWith(Val connection, Val query, Val values, const R
         }
     }
     pthread_mutex_unlock(&c->lock);
-    if (why[0]) rose_database_error(why, error);
+    if (why[0]) rose_error(why, error);
     return changed;
 }
 
@@ -585,5 +585,5 @@ Val rose_postgres_fill(Val connection, Val query, Val values, Val into, const Ro
     rose_free(shape.places);
     if (!why[0]) return out;
     rose_release(out, list);
-    return rose_database_error(why, error);
+    return rose_error(why, error);
 }

@@ -203,7 +203,12 @@ impl FnContext<'_, '_> {
             let value = self.expr(value, None);
             let callable = matches!(
                 value.kind,
-                ExprKind::Call { .. } | ExprKind::Builtin { .. } | ExprKind::Try { .. } | ExprKind::None
+                ExprKind::Call { .. }
+                    | ExprKind::Builtin { .. }
+                    | ExprKind::Native { .. }
+                    | ExprKind::Apply { .. }
+                    | ExprKind::Try { .. }
+                    | ExprKind::None
             );
             if !callable {
                 self.error("parallel", value.span, "each task is a call");

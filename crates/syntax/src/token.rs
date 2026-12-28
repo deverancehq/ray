@@ -25,7 +25,7 @@ pub struct Token {
     pub newline_before: bool,
 }
 
-pub(crate) const KEYWORDS: &[&str] = &[
+pub const KEYWORDS: &[&str] = &[
     "type", "function", "fails", "uses", "return", "fail", "try", "or", "match", "if", "else", "for",
     "in", "while", "break", "continue", "mutable", "import", "public", "test", "expect", "parallel",
     "true", "false", "none",

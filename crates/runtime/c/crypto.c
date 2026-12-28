@@ -130,23 +130,16 @@ static void need_keys(void) {
     if (!keys_ready) rose_panic("could not load libcrypto.so.3", "");
 }
 
-static Val refused(const char *message, Val *error) {
-    Val out = rose_record(1);
-    PTR(Record, out)->fields[0] = rose_cstring(message);
-    *error = out;
-    return 0;
-}
-
 /* The public half of a raw private key of `kind`. */
 static Val public_of(int kind, Val private_key, Val *error) {
     need_keys();
     void *key = keys.from_private(kind, 0, DATA(private_key), (size_t)T(private_key)->len);
-    if (!key) return refused("a private key is 32 bytes", error);
+    if (!key) return rose_error("a private key is 32 bytes", error);
     unsigned char out[32];
     size_t length = sizeof out;
     int ok = keys.public_of(key, out, &length);
     keys.free_key(key);
-    return ok == 1 ? rose_text((const char *)out, (int64_t)length) : refused("could not derive the public key", error);
+    return ok == 1 ? rose_text((const char *)out, (int64_t)length) : rose_error("could not derive the public key", error);
 }
 
 Val rose_crypto_signingPublicKey(Val private_key, Val *error) { return public_of(KEY_ED25519, private_key, error); }
@@ -166,7 +159,7 @@ static Val sign_with(void *key, const void *digest, Val data, Val *error) {
     }
     keys.free_digest(context);
     keys.free_key(key);
-    return out ? out : refused("could not sign with this key", error);
+    return out ? out : rose_error("could not sign with this key", error);
 }
 
 static int64_t verify_with(void *key, const void *digest, Val data, Val signature) {
@@ -181,13 +174,13 @@ static int64_t verify_with(void *key, const void *digest, Val data, Val signatur
 Val rose_crypto_sign(Val data, Val private_key, Val *error) {
     need_keys();
     void *key = keys.from_private(KEY_ED25519, 0, DATA(private_key), (size_t)T(private_key)->len);
-    return key ? sign_with(key, 0, data, error) : refused("a private key is 32 bytes", error);
+    return key ? sign_with(key, 0, data, error) : rose_error("a private key is 32 bytes", error);
 }
 
 int64_t rose_crypto_verify(Val data, Val signature, Val public_key, Val *error) {
     need_keys();
     void *key = keys.from_public(KEY_ED25519, 0, DATA(public_key), (size_t)T(public_key)->len);
-    if (!key) return refused("a public key is 32 bytes", error), 0;
+    if (!key) return rose_error("a public key is 32 bytes", error), 0;
     return verify_with(key, 0, data, signature);
 }
 
@@ -203,14 +196,14 @@ static void *from_pem(Val pem, bool private_key) {
 Val rose_crypto_signWithPem(Val data, Val pem, Val *error) {
     need_keys();
     void *key = from_pem(pem, true);
-    if (!key) return refused("not a private key in PEM, or it has a passphrase", error);
+    if (!key) return rose_error("not a private key in PEM, or it has a passphrase", error);
     return sign_with(key, keys.kind(key) == KEY_ED25519 ? 0 : crypto.digest256(), data, error);
 }
 
 int64_t rose_crypto_verifyWithPem(Val data, Val signature, Val pem, Val *error) {
     need_keys();
     void *key = from_pem(pem, false);
-    if (!key) return refused("not a public key in PEM", error), 0;
+    if (!key) return rose_error("not a public key in PEM", error), 0;
     return verify_with(key, keys.kind(key) == KEY_ED25519 ? 0 : crypto.digest256(), data, signature);
 }
 
@@ -226,5 +219,5 @@ Val rose_crypto_sharedSecret(Val private_key, Val public_key, Val *error) {
     keys.free_context(context);
     keys.free_key(mine);
     keys.free_key(theirs);
-    return ok ? rose_text((const char *)secret, (int64_t)length) : refused("these are not two 32-byte X25519 keys", error);
+    return ok ? rose_text((const char *)secret, (int64_t)length) : rose_error("these are not two 32-byte X25519 keys", error);
 }

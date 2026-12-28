@@ -97,8 +97,16 @@ impl FnContext<'_, '_> {
             A::Multiply => BinaryOp::Multiply,
             A::Divide => BinaryOp::Divide,
             A::Remainder => BinaryOp::Remainder,
-            A::Equal => BinaryOp::Equal,
-            A::NotEqual => BinaryOp::NotEqual,
+            A::Equal | A::NotEqual => {
+                if crate::types::holds_function(self.env, &l.ty, &mut Vec::new()) {
+                    self.error("type", span, "functions cannot be compared");
+                }
+                if matches!(op, A::Equal) {
+                    BinaryOp::Equal
+                } else {
+                    BinaryOp::NotEqual
+                }
+            }
             A::Less => BinaryOp::Less,
             A::LessEqual => BinaryOp::LessEqual,
             A::Greater => BinaryOp::Greater,

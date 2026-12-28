@@ -96,8 +96,13 @@ fn render(out: &mut String, map: &SourceMap, d: &Diagnostic, style: &Style) {
         }
         previous = Some(*number);
         let text = map.line_text(d.span.file, *number);
-        let _ = writeln!(out, "{} {bar} {text}", style.blue(&format!("{number:>gutter$}")));
         marks.sort_by_key(|m| m.column);
+        let (text, skipped) = clip(&text, marks.first().map_or(0, |m| m.column));
+        for mark in marks.iter_mut() {
+            mark.column = mark.column.saturating_sub(skipped);
+            mark.width = mark.width.min(SHOWN);
+        }
+        let _ = writeln!(out, "{} {bar} {text}", style.blue(&format!("{number:>gutter$}")));
         for mark in marks {
             let symbol = if mark.primary { "^" } else { "-" };
             let line = format!("{} {}", symbol.repeat(mark.width), mark.text);
@@ -194,4 +199,18 @@ pub fn render_json(map: &SourceMap, diagnostics: &[Diagnostic]) -> String {
         })
         .collect();
     serde_json::to_string_pretty(&items).unwrap_or_default()
+}
+
+/// The most of a line that is shown.
+const SHOWN: usize = 160;
+
+/// The part of a long line around `column`, and how many columns it skips.
+fn clip(text: &str, column: usize) -> (String, usize) {
+    if text.chars().count() <= SHOWN {
+        return (text.to_string(), 0);
+    }
+    let from = column.saturating_sub(SHOWN / 2);
+    let shown: String = text.chars().skip(from).take(SHOWN).collect();
+    let lead = if from > 0 { "..." } else { "" };
+    (format!("{lead}{shown}..."), from.saturating_sub(lead.len()))
 }

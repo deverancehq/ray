@@ -3,6 +3,7 @@ use crate::Result;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+/// Where downloads and built pieces are kept.
 pub fn root() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("ROSELINE_CACHE") {
         return Ok(dir.into());

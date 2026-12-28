@@ -51,14 +51,6 @@ static void load(void) {
 
 typedef struct { Val headers; } Headers;
 
-static Val failure(const char *message, Val *error) {
-    Val out = rose_record(2);
-    PTR(Record, out)->fields[0] = 0;
-    PTR(Record, out)->fields[1] = rose_cstring(message);
-    *error = out;
-    return 0;
-}
-
 static size_t receive(char *data, size_t size, size_t count, void *buffer) {
     Buffer *b = buffer;
     if (b->len + size * count > ROSE_BODY_LIMIT) return 0; /* aborts the transfer */
@@ -125,16 +117,16 @@ static void *header_list(Val headers, bool *valid) {
 
 static Val request(Val url, Options options, const char *const *hosts, int64_t count, Val *error) {
     pthread_once(&once, load);
-    if (!ready) return failure("could not load libcurl.so.4", error);
+    if (!ready) return rose_status_error("could not load libcurl.so.4", error);
     const char *address = PTR(Text, url)->data;
-    if (strlen(address) != (size_t)PTR(Text, url)->len) return failure("invalid URL", error);
-    if (count && !allowed(address, hosts, count)) return failure("host not allowed by `uses network(...)`", error);
-    if (rose_cancelled()) return failure("cancelled: another task failed", error);
+    if (strlen(address) != (size_t)PTR(Text, url)->len) return rose_status_error("invalid URL", error);
+    if (count && !allowed(address, hosts, count)) return rose_status_error("host not allowed by `uses network(...)`", error);
+    if (rose_cancelled()) return rose_status_error("cancelled: another task failed", error);
     bool valid;
     void *list = header_list(options.headers, &valid);
-    if (!valid) { curl.list_free(list); return failure("invalid header", error); }
+    if (!valid) { curl.list_free(list); return rose_status_error("invalid header", error); }
     CURL *h = curl.init();
-    if (!h) { curl.list_free(list); return failure("could not start the request", error); }
+    if (!h) { curl.list_free(list); return rose_status_error("could not start the request", error); }
     Buffer response = {0};
     Headers headers = { rose_map_new(&rose_type_text) };
     curl.set(h, 10002, address);                /* URL */
@@ -164,7 +156,7 @@ static Val request(Val url, Options options, const char *const *hosts, int64_t c
     if (code) {
         rose_free(response.data);
         rose_release(headers.headers, &rose_type_headers);
-        return failure(curl.message(code), error);
+        return rose_status_error(curl.message(code), error);
     }
     Val out = rose_record(3);
     PTR(Record, out)->fields[0] = status;
@@ -185,7 +177,7 @@ Val rose_http_request(Val method, Val url, Val body, Val headers, int64_t timeou
                       int64_t count, Val *error) {
     const Text *name = PTR(Text, method), *content = PTR(Text, body);
     if (!name->len || name->len > 20 || strspn(name->data, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != (size_t)name->len)
-        return failure("invalid method: use `GET`, `PUT`, ...", error);
-    if (timeout <= 0) return failure("the timeout must be positive", error);
+        return rose_status_error("invalid method: use `GET`, `PUT`, ...", error);
+    if (timeout <= 0) return rose_status_error("the timeout must be positive", error);
     return request(url, (Options){ name->data, content->len ? content : 0, headers, timeout }, hosts, count, error);
 }

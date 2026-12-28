@@ -96,6 +96,10 @@ Val rose_buffer_text(Buffer *b);
 /* Where a panic of this thread goes back to, instead of ending the program. */
 extern _Thread_local jmp_buf *rose_recovery;
 _Noreturn void rose_panic(const char *message, const char *at);
+/* Set `*error` to the `Error { message }` of a library, and return 0. */
+Val rose_error(const char *message, Val *error);
+/* The same for `http.Error { status, message }`, with no status. */
+Val rose_status_error(const char *message, Val *error);
 
 /* system.c */
 void rose_guard_stack(void);

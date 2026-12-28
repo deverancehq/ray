@@ -109,7 +109,7 @@ static void keep_freed_memory(void) {
 /* A crash in a Rose program is almost always recursion that went too deep:
  * say so instead of dying in silence. */
 static void crashed(int signal) {
-    static const char message[] = "panic: the program crashed; the usual cause is recursion that is too deep\n";
+    static const char message[] = "panic: the program crashed: recursion that is too deep, or a fault in Roseline itself\n";
     ssize_t written = write(2, message, sizeof message - 1);
     (void)written;
     (void)signal;
@@ -156,29 +156,22 @@ Val rose_process_exit(int64_t status) {
     _Exit((int)status);
 }
 
-static Val process_error(const char *message, Val *error) {
-    Val out = rose_record(1);
-    PTR(Record, out)->fields[0] = rose_cstring(message);
-    *error = out;
-    return 0;
-}
-
 /* Runs a program directly, without a shell, capturing both outputs. */
 Val rose_process_run(Val program, Val arguments, Val *error) {
-    if (rose_cancelled()) return process_error(CANCELLED, error);
+    if (rose_cancelled()) return rose_error(CANCELLED, error);
     List *list = PTR(List, arguments);
     char **argv = rose_alloc((size_t)(list->len + 2) * sizeof *argv);
     bool cut = strlen(BYTES(program)) != (size_t)PTR(Text, program)->len;
     for (int64_t i = 0; i < list->len; i++) cut = cut || strlen(BYTES(list->items[i])) != (size_t)PTR(Text, list->items[i])->len;
     if (cut) {
         rose_free(argv);
-        return process_error("a program name or argument holds a NUL character", error);
+        return rose_error("a program name or argument holds a NUL character", error);
     }
     argv[0] = BYTES(program);
     for (int64_t i = 0; i < list->len; i++) argv[i + 1] = BYTES(list->items[i]);
     int out[2], err[2];
-    if (pipe2(out, O_CLOEXEC)) { rose_free(argv); return process_error(strerror(errno), error); }
-    if (pipe2(err, O_CLOEXEC)) { close(out[0]); close(out[1]); rose_free(argv); return process_error(strerror(errno), error); }
+    if (pipe2(out, O_CLOEXEC)) { rose_free(argv); return rose_error(strerror(errno), error); }
+    if (pipe2(err, O_CLOEXEC)) { close(out[0]); close(out[1]); rose_free(argv); return rose_error(strerror(errno), error); }
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_adddup2(&actions, out[1], 1);
@@ -189,12 +182,21 @@ Val rose_process_run(Val program, Val arguments, Val *error) {
     posix_spawn_file_actions_addclose(&actions, err[1]);
     pid_t pid;
     fflush(stdout);
-    int code = posix_spawnp(&pid, argv[0], &actions, 0, argv, environ);
+    /* A server ignores SIGPIPE; the programs it runs must not inherit that. */
+    posix_spawnattr_t attributes;
+    posix_spawnattr_init(&attributes);
+    sigset_t defaults;
+    sigemptyset(&defaults);
+    sigaddset(&defaults, SIGPIPE);
+    posix_spawnattr_setsigdefault(&attributes, &defaults);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF);
+    int code = posix_spawnp(&pid, argv[0], &actions, &attributes, argv, environ);
+    posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);
     close(out[1]);
     close(err[1]);
     rose_free(argv);
-    if (code) { close(out[0]); close(err[0]); return process_error(strerror(code), error); }
+    if (code) { close(out[0]); close(err[0]); return rose_error(strerror(code), error); }
 
     Buffer captured[2] = {{0}};
     struct pollfd fds[2] = { { out[0], POLLIN, 0 }, { err[0], POLLIN, 0 } };
@@ -221,7 +223,7 @@ Val rose_process_run(Val program, Val arguments, Val *error) {
     if (stopped) {
         rose_free(captured[0].data);
         rose_free(captured[1].data);
-        return process_error(CANCELLED, error);
+        return rose_error(CANCELLED, error);
     }
     Val result = rose_record(3);
     PTR(Record, result)->fields[0] = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);

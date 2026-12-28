@@ -265,22 +265,14 @@ static void *serve(void *argument) {
     return 0;
 }
 
-static Val failure(const char *message, Val *error) {
-    Val out = rose_record(2);
-    PTR(Record, out)->fields[0] = 0;
-    PTR(Record, out)->fields[1] = rose_cstring(message);
-    *error = out;
-    return 0;
-}
-
 /* Only returns when it cannot listen or the task is cancelled. */
 static Val listen_on(Val address, int64_t port, void *tls, Val handler, Val *error) {
-    if (port < 1 || port > 65535) return failure("the port must be between 1 and 65535", error);
+    if (port < 1 || port > 65535) return rose_status_error("the port must be between 1 and 65535", error);
     char service[16];
     snprintf(service, sizeof service, "%d", (int)port);
     struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM, .ai_flags = AI_PASSIVE }, *found;
     int code = getaddrinfo(PTR(Text, address)->data, service, &hints, &found);
-    if (code) return failure(gai_strerror(code), error);
+    if (code) return rose_status_error(gai_strerror(code), error);
     int listener = socket(found->ai_family, found->ai_socktype | SOCK_CLOEXEC, found->ai_protocol);
     int yes = 1;
     if (listener >= 0) setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
@@ -288,7 +280,7 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, Val *err
         const char *message = strerror(errno);
         freeaddrinfo(found);
         if (listener >= 0) close(listener);
-        return failure(message, error);
+        return rose_status_error(message, error);
     }
     freeaddrinfo(found);
 
@@ -328,7 +320,7 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, Val *err
     __atomic_store_n(&server.stopping, true, __ATOMIC_RELAXED);
     for (int i = 0; i < CONNECTIONS; i++) sem_wait(&server.slots); /* let requests finish */
     sem_destroy(&server.slots);
-    return failure("cancelled: another task failed", error);
+    return rose_status_error("cancelled: another task failed", error);
 }
 
 Val rose_http_serve(Val address, int64_t port, Val handler, Val *error) {
@@ -338,6 +330,6 @@ Val rose_http_serve(Val address, int64_t port, Val handler, Val *error) {
 Val rose_http_serveSecure(Val address, int64_t port, Val certificate, Val key, Val handler, Val *error) {
     const char *why = 0;
     void *tls = rose_tls_server(PTR(Text, certificate)->data, PTR(Text, key)->data, &why);
-    if (!tls) return failure(why, error);
+    if (!tls) return rose_status_error(why, error);
     return listen_on(address, port, tls, handler, error);
 }

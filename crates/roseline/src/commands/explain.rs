@@ -69,7 +69,7 @@ reference of the language is SPEC.md."),
 None can use what another produces."),
     ("import", "Modules are imported whole and used through their last name.
 
-    import std.files       // files.read(...)
+    import files           // files.read(...)
     import source.users               // used as users.find
     import source.users { User, find } // used as User and find
     import stripe          // a dependency of roseline.toml"),
