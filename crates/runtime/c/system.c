@@ -191,8 +191,14 @@ Val rose_process_run(Val program, Val arguments, Val *error) {
 
     Buffer captured[2] = {{0}};
     struct pollfd fds[2] = { { out[0], POLLIN, 0 }, { err[0], POLLIN, 0 } };
+    bool stopped = false;
     for (int open_streams = 2; open_streams > 0;) {
-        if (poll(fds, 2, -1) < 0 && errno != EINTR) break;
+        if (rose_cancelled()) {
+            stopped = true;
+            kill(pid, SIGKILL);
+            break;
+        }
+        if (poll(fds, 2, 50) < 0 && errno != EINTR) break;
         for (int i = 0; i < 2; i++) {
             if (fds[i].fd < 0 || !(fds[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
             char chunk[65536];
@@ -205,6 +211,11 @@ Val rose_process_run(Val program, Val arguments, Val *error) {
     close(err[0]);
     int status = 0;
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    if (stopped) {
+        rose_free(captured[0].data);
+        rose_free(captured[1].data);
+        return process_error(CANCELLED, error);
+    }
     Val result = rose_record(3);
     PTR(Record, result)->fields[0] = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
     PTR(Record, result)->fields[1] = rose_buffer_text(&captured[0]);

@@ -73,6 +73,9 @@ pub struct Index {
     pub type_hints: Vec<(Span, String)>,
     /// What fits at `CURSOR`, when the source has one.
     pub completions: Vec<Item>,
+    /// Symbols that are one thing to rename: a method of an interface and the
+    /// functions that answer to it.
+    pub related: Vec<(usize, usize)>,
     by_definition: HashMap<(Span, SymbolKind), usize>,
     builtins: HashMap<String, usize>,
 }
@@ -117,6 +120,24 @@ impl Index {
             .filter(|o| o.span.file == file && o.span.start <= offset && offset <= o.span.end)
             .min_by_key(|o| o.span.end - o.span.start)
             .copied()
+    }
+
+    /// The symbol and everything that has to be renamed with it.
+    pub fn group(&self, symbol: usize) -> Vec<usize> {
+        let mut found = vec![symbol];
+        let mut next = 0;
+        while next < found.len() {
+            let one = found[next];
+            for &(a, b) in &self.related {
+                for (this, other) in [(a, b), (b, a)] {
+                    if this == one && !found.contains(&other) {
+                        found.push(other);
+                    }
+                }
+            }
+            next += 1;
+        }
+        found
     }
 
     /// Every place a symbol is written, without repeats.

@@ -234,6 +234,7 @@ static void *serve(void *argument) {
     close(c->socket);
     sem_post(&server->slots);
     free(c);
+    __atomic_sub_fetch(&rose_running, 1, __ATOMIC_SEQ_CST);
     return 0;
 }
 
@@ -282,6 +283,7 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, Val *err
         if (!c) { close(socket); sem_post(&server.slots); continue; }
         *c = (Connection){ socket, 0, &server };
         pthread_t thread;
+        __atomic_add_fetch(&rose_running, 1, __ATOMIC_SEQ_CST);
         if (pthread_create(&thread, 0, serve, c)) serve(c);
         else pthread_detach(thread);
     }

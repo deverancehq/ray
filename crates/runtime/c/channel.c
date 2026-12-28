@@ -35,25 +35,45 @@ Val rose_channels_channel(int64_t capacity, const RoseType *capacity_type) {
     return VAL(q);
 }
 
-/* False when the task was cancelled. The lock is held. */
-static bool waited(Queue *q) {
-    /* With no thread ever started, nobody can wake us. */
-    if (!rose_threaded) rose_panic("the channel would wait forever: nothing else is running", "");
+/* How many threads are waiting on a channel, and how often one moved. */
+static int blocked;
+static uint64_t moves;
+
+/* False when the task was cancelled. The lock is held. `stuck` counts the turns
+ * in a row in which every thread that runs was waiting and nothing moved. */
+static bool waited(Queue *q, int *stuck, uint64_t *seen) {
     if (rose_cancelled()) return false;
+    int waiting = __atomic_add_fetch(&blocked, 1, __ATOMIC_SEQ_CST);
+    uint64_t now = __atomic_load_n(&moves, __ATOMIC_SEQ_CST);
+    *stuck = waiting >= __atomic_load_n(&rose_running, __ATOMIC_SEQ_CST) && now == *seen ? *stuck + 1 : 0;
+    *seen = now;
+    if (*stuck > 25) {
+        pthread_mutex_unlock(&q->lock);
+        __atomic_sub_fetch(&blocked, 1, __ATOMIC_SEQ_CST);
+        rose_panic("the channel would wait forever: every task is waiting", "");
+    }
     struct timespec until;
     clock_gettime(CLOCK_REALTIME, &until);
     until.tv_nsec += 20 * 1000 * 1000;
     if (until.tv_nsec >= 1000000000) { until.tv_sec++; until.tv_nsec -= 1000000000; }
     pthread_cond_timedwait(&q->changed, &q->lock, &until);
+    __atomic_sub_fetch(&blocked, 1, __ATOMIC_SEQ_CST);
     return true;
+}
+
+static void moved(Queue *q) {
+    __atomic_add_fetch(&moves, 1, __ATOMIC_SEQ_CST);
+    pthread_cond_broadcast(&q->changed);
 }
 
 void rose_channels_send(Val queue, Val value, const RoseType *queue_type, const RoseType *type) {
     (void)queue_type;
     Queue *q = PTR(Queue, queue);
     pthread_mutex_lock(&q->lock);
+    int stuck = 0;
+    uint64_t seen = 0;
     while (!q->closed && q->len == q->capacity) {
-        if (!waited(q)) {
+        if (!waited(q, &stuck, &seen)) {
             pthread_mutex_unlock(&q->lock);
             return;
         }
@@ -65,7 +85,7 @@ void rose_channels_send(Val queue, Val value, const RoseType *queue_type, const 
     if (rose_heap(type)) rose_retain(value);
     q->type = type;
     q->items[(q->head + q->len++) % q->capacity] = value;
-    pthread_cond_broadcast(&q->changed);
+    moved(q);
     pthread_mutex_unlock(&q->lock);
 }
 
@@ -74,12 +94,14 @@ Val rose_channels_receive(Val queue, const RoseType *queue_type) {
     Queue *q = PTR(Queue, queue);
     Val out = 0;
     pthread_mutex_lock(&q->lock);
-    while (!q->len && !q->closed && waited(q)) {}
+    int stuck = 0;
+    uint64_t seen = 0;
+    while (!q->len && !q->closed && waited(q, &stuck, &seen)) {}
     if (q->len) {
         out = rose_box(q->items[q->head]); /* the queue's reference moves */
         q->head = (q->head + 1) % q->capacity;
         q->len--;
-        pthread_cond_broadcast(&q->changed);
+        moved(q);
     }
     pthread_mutex_unlock(&q->lock);
     return out;
@@ -90,6 +112,6 @@ void rose_channels_close(Val queue, const RoseType *queue_type) {
     Queue *q = PTR(Queue, queue);
     pthread_mutex_lock(&q->lock);
     q->closed = true;
-    pthread_cond_broadcast(&q->changed);
+    moved(q);
     pthread_mutex_unlock(&q->lock);
 }

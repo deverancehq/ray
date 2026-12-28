@@ -48,7 +48,7 @@ pub fn rename(workspace: &mut Workspace, params: RenameParams) -> Result<Option<
     let old = analysis.index.symbols[symbol].name.clone();
 
     let mut spans: HashMap<u32, Vec<(usize, usize)>> = HashMap::new();
-    for o in analysis.index.uses(symbol) {
+    for o in analysis.index.group(symbol).into_iter().flat_map(|s| analysis.index.uses(s)) {
         let written = &analysis.source(o.span.file)[o.span.start as usize..o.span.end as usize];
         // Some occurrences cover more than the name; change only the name.
         if let Some(at) = written.rfind(&old).filter(|_| analysis.editable(o.span.file)) {

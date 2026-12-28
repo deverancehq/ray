@@ -19,6 +19,8 @@ pub struct Method {
     pub documentation: Option<String>,
     /// The function that picks the one of the value at hand.
     pub dispatcher: usize,
+    /// The function of each implementer, which shares its name.
+    pub answers: Vec<usize>,
 }
 
 pub struct Interface {
@@ -73,6 +75,7 @@ fn signature(env: &mut Env, module: usize, method: &ast::MethodSig) -> Method {
         uses: perms::declared(env, &method.uses),
         documentation: method.doc.clone(),
         dispatcher: 0,
+        answers: Vec::new(),
     }
 }
 
@@ -170,6 +173,9 @@ fn body_of(env: &mut Env, interface: usize, index: usize) -> Function {
     let mut arms = Vec::new();
     for (variant, &implementer) in implementers.iter().enumerate() {
         let Some(function) = concrete(env, interface, index, implementer) else { continue };
+        if let Some(found) = env.interfaces.get_mut(&interface) {
+            found.methods[index].answers.push(function);
+        }
         let value = locals.len();
         let ty = Type::Named(implementer);
         locals.push(Local { name: "value".into(), ty: ty.clone(), mutable: false });

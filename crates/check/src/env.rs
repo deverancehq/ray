@@ -96,6 +96,7 @@ pub struct Env<'a> {
     pub types_defined: bool,
     /// Fields, variants and implementers are all known.
     pub types_complete: bool,
+    pub expanded_too_far: bool,
     /// Keys named before then.
     pub key_checks: Vec<(Type, Span)>,
     pub generics: HashMap<usize, Generic<'a>>,
@@ -151,6 +152,7 @@ impl<'a> Env<'a> {
             pending_types: Vec::new(),
             types_defined: false,
             types_complete: false,
+            expanded_too_far: false,
             key_checks: Vec::new(),
             generics: HashMap::new(),
             function_instances: HashMap::new(),

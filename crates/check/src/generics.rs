@@ -36,8 +36,10 @@ pub fn instance(env: &mut Env, template: usize, args: Vec<Type>) -> usize {
     if let Some(id) = env.instances.get(&(template, args.clone())) {
         return *id;
     }
-    if env.program.types.len() > MAXIMUM {
-        if env.program.types.len() == MAXIMUM + 1 {
+    let made = env.instances.len() - env.generic_types.len().min(env.instances.len());
+    if made >= MAXIMUM {
+        if !env.expanded_too_far {
+            env.expanded_too_far = true;
             env.report(Diagnostic::error("type", Span::default(), "this generic type expands without end"));
         }
         return template;

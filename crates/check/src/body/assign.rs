@@ -126,11 +126,41 @@ impl FnContext<'_, '_> {
         node(ExprKind::Pop(Box::new(place)), Type::Optional(item), span)
     }
 
+    /// The type of a name, a field or an element, without checking anything.
+    fn written_type(&mut self, e: &ast::Expr) -> Option<Type> {
+        match &e.kind {
+            ast::ExprKind::Name(name) => self.find(name).map(|id| self.local(id).ty.clone()),
+            ast::ExprKind::Field { base, name, .. } => {
+                let ty = self.written_type(base)?;
+                self.record_field(&ty, name).map(|f| f.1)
+            }
+            ast::ExprKind::Index { base, .. } => {
+                let ty = self.written_type(base)?;
+                match repr(self.env, &ty) {
+                    Type::List(item) => Some(*item),
+                    Type::Map(_, value) => Some(*value),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `push`, `pop`, `remove` and `add` mean the built-in ones here: a
+    /// type of the user may have methods with those names.
+    pub fn may_be_collection(&mut self, base: &ast::Expr) -> bool {
+        let Some(ty) = self.written_type(base) else { return true };
+        matches!(repr(self.env, &ty), Type::List(_) | Type::Map(..) | Type::Unknown)
+    }
+
     /// `place.push(x)`, `place.pop()` or `place.remove(k)`.
     pub fn mutation(&mut self, e: &ast::Expr) -> Option<Stmt> {
         let ast::ExprKind::Call { callee, args, .. } = &e.kind else { return None };
         let ast::ExprKind::Field { base, name, .. } = &callee.kind else { return None };
         if !matches!(name.as_str(), "push" | "pop" | "remove" | "add") || self.module_prefix(base).is_some() {
+            return None;
+        }
+        if !self.may_be_collection(base) {
             return None;
         }
         let place = self.place(base)?;

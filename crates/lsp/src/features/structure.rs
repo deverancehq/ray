@@ -54,6 +54,13 @@ pub fn document_symbols(
                                 .map(|v| outline(a, &v.name, SymbolKind::ENUM_MEMBER, v.span, v.span, Vec::new()))
                                 .collect(),
                         ),
+                        TypeDef::Interface(methods) => (
+                            SymbolKind::INTERFACE,
+                            methods
+                                .iter()
+                                .map(|m| outline(a, &m.name, SymbolKind::METHOD, m.span, m.name_span, Vec::new()))
+                                .collect(),
+                        ),
                         _ => (SymbolKind::CLASS, Vec::new()),
                     };
                     outline(a, &t.name, kind, span, t.name_span, children)

@@ -268,7 +268,8 @@ static bool start(Connection *c, const char *user, const char *database, const c
             int32_t method = get32(body);
             if (method == 10) authenticated = scram(c, password, why, room);
             else if (method == 0 && authenticated) { /* proven by SCRAM */ }
-            else if (method == 0) authenticated = true; /* the server asks for nothing */
+            else if (method == 0 && !*password) authenticated = true; /* none was given, none is asked */
+            else if (method == 0) snprintf(why, room, "the server did not ask for the password, so it cannot be trusted: give an empty one to connect anyway");
             else snprintf(why, room, "only SCRAM-SHA-256 authentication is supported");
             if (why[0]) {
                 rose_free(body);

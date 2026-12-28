@@ -102,7 +102,10 @@ static bool parse_decimal(const char *data, size_t length, int64_t *out) {
             continue;
         }
         if (data[i] < '0' || data[i] > '9') return false;
-        if (after >= 6) continue; /* finer than a Decimal keeps */
+        if (after >= 6) {
+            if (data[i] != '0') return false; /* finer than a Decimal keeps */
+            continue;
+        }
         if (__builtin_mul_overflow(value, 10, &value) || __builtin_add_overflow(value, data[i] - '0', &value)) return false;
         digits++;
         if (after >= 0) after++;
@@ -129,14 +132,28 @@ bool rose_from_cell(const Cell *cell, const RoseType *t, Val *out, char *why, si
         if (cell->kind != CELL_INTEGER || (cell->integer != 0 && cell->integer != 1)) return wrong(t, cell, why, room);
         return *out = cell->integer, true;
     case K_FLOAT: {
-        if (cell->kind != CELL_FLOAT && cell->kind != CELL_INTEGER) return wrong(t, cell, why, room);
         double x = cell->kind == CELL_FLOAT ? cell->number : (double)cell->integer;
+        if (cell->kind == CELL_TEXT) { /* an exact number, such as a `sum` */
+            char copy[64], *end;
+            if (cell->length >= sizeof copy || !cell->length) return wrong(t, cell, why, room);
+            memcpy(copy, cell->data, cell->length);
+            copy[cell->length] = 0;
+            x = strtod(copy, &end);
+            if (*end) return wrong(t, cell, why, room);
+        } else if (cell->kind != CELL_FLOAT && cell->kind != CELL_INTEGER) {
+            return wrong(t, cell, why, room);
+        }
         return memcpy(out, &x, 8), true;
     }
     case K_DECIMAL: {
         int64_t value;
         if (cell->kind == CELL_TEXT && parse_decimal(cell->data, cell->length, &value)) return *out = value, true;
         if (cell->kind == CELL_INTEGER && !__builtin_mul_overflow(cell->integer, DECIMAL_SCALE, &value)) return *out = value, true;
+        /* SQLite keeps a `numeric` as floating point: exact to six places. */
+        if (cell->kind == CELL_FLOAT && cell->number > -9e9 && cell->number < 9e9) {
+            value = (int64_t)(cell->number * DECIMAL_SCALE + (cell->number < 0 ? -0.5 : 0.5));
+            if ((double)value / DECIMAL_SCALE == cell->number) return *out = value, true;
+        }
         return wrong(t, cell, why, room);
     }
     case K_TEXT:

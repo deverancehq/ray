@@ -95,6 +95,7 @@ void rose_guard_stack(void);
 
 /* task.c */
 bool rose_cancelled(void);
+extern int rose_running;
 
 extern const RoseType rose_type_text;
 extern const RoseType rose_type_integer;

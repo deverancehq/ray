@@ -10,6 +10,17 @@ use rose_hir::{Builtin, Expr, ExprKind, Type, TypeKind};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast;
 
+/// `start, end`, `from, to`, `minimum, maximum` and `first, second` read in only
+/// one order, so those two may be written without names.
+fn in_conventional_pair(params: &[(String, Type)], index: usize) -> bool {
+    const PAIRS: [(&str, &str); 4] = [("start", "end"), ("from", "to"), ("minimum", "maximum"), ("first", "second")];
+    let name = |i: usize| params.get(i).map(|p| p.0.as_str());
+    PAIRS.iter().any(|&(one, other)| {
+        (name(index) == Some(one) && name(index + 1) == Some(other))
+            || (name(index) == Some(other) && index > 0 && name(index - 1) == Some(one))
+    })
+}
+
 impl FnContext<'_, '_> {
     pub fn call(
         &mut self,
@@ -56,7 +67,7 @@ impl FnContext<'_, '_> {
                     let path = [prefix, name.clone()];
                     self.user_call(&path, args, *name_span, span)
                 }
-                None if name == "pop" && args.is_empty() => self.pop(base, span),
+                None if name == "pop" && args.is_empty() && self.may_be_collection(base) => self.pop(base, span),
                 None => {
                     let receiver = self.expr(base, None);
                     // A record field holding a function.
@@ -332,7 +343,7 @@ impl FnContext<'_, '_> {
         let Some(&module) = self.env.type_module.get(&declared) else { return Err(receiver) };
         let Some(symbol) = self.env.scopes[module].functions.get(name).copied() else { return Err(receiver) };
         let Some(function) = self.env.overload_for(symbol.item, declared) else { return Err(receiver) };
-        if !symbol.public && module != self.module {
+        if !symbol.public && module != self.module && !self.env.in_instance {
             return Err(receiver);
         }
         Ok(self.function_call(function, name, Some(receiver), args, span))
@@ -600,8 +611,7 @@ impl FnContext<'_, '_> {
                 continue;
             };
             let (name, ty) = &params[index];
-            // `start, end` and `from, to` read in only one order.
-            let conventional = matches!(params.first().map(|p| p.0.as_str()), Some("start" | "from" | "minimum" | "first"));
+            let conventional = in_conventional_pair(params, index);
             let shared = !conventional && params.iter().filter(|p| p.1 == *ty).count() > 1;
             if arg.name.is_none() && shared {
                 self.env.report(

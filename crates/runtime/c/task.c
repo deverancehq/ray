@@ -20,6 +20,9 @@ typedef struct {
 
 static _Thread_local Group *current;
 
+/* The threads that can still do something: not those waiting for tasks. */
+int rose_running = 1;
+
 /* Cooperative: checked by input and output operations. */
 bool rose_cancelled(void) {
     for (Group *g = current; g; g = g->parent)
@@ -50,6 +53,7 @@ static void *start(void *argument) {
     }
     rose_recovery = recovery;
     current = outer;
+    __atomic_sub_fetch(&rose_running, 1, __ATOMIC_SEQ_CST);
     return 0;
 }
 
@@ -62,11 +66,14 @@ int64_t rose_parallel(int64_t count, int64_t (**runs)(Val *), Val **envs) {
     bool *started = rose_alloc((size_t)count);
     for (int64_t i = 0; i < count; i++) {
         tasks[i] = (Task){ &group, runs[i], envs[i], i };
+        __atomic_add_fetch(&rose_running, 1, __ATOMIC_SEQ_CST);
         started[i] = pthread_create(&threads[i], 0, start, &tasks[i]) == 0;
         if (!started[i]) start(&tasks[i]); /* out of threads: run it here */
     }
+    __atomic_sub_fetch(&rose_running, 1, __ATOMIC_SEQ_CST);
     for (int64_t i = 0; i < count; i++)
         if (started[i]) pthread_join(threads[i], 0);
+    __atomic_add_fetch(&rose_running, 1, __ATOMIC_SEQ_CST);
     rose_free(started);
     rose_free(tasks);
     rose_free(threads);
@@ -142,9 +149,11 @@ Val rose_parallel_map(Val items, Val closure, const RoseType *item, const RoseTy
     rose_start_threads();
     pthread_t threads[WORKERS];
     int64_t wanted = list->len < WORKERS ? list->len : WORKERS, started = 0;
+    __atomic_add_fetch(&rose_running, (int)wanted - 1, __ATOMIC_SEQ_CST);
     while (started < wanted && pthread_create(&threads[started], 0, work, &map) == 0) started++;
     if (!started) work(&map); /* out of threads: do it here */
     for (int64_t i = 0; i < started; i++) pthread_join(threads[i], 0);
+    __atomic_sub_fetch(&rose_running, (int)wanted - 1, __ATOMIC_SEQ_CST);
     if (map.group.panicked) rose_panic("a task of this list panicked", "");
     if (!map.error) return out;
     rose_release(out, results);

@@ -260,9 +260,27 @@ fn method_symbols(env: &mut Env) {
     }
 }
 
+/// A method and what answers to it are renamed together.
+fn relate_methods(env: &mut Env) {
+    let pairs: Vec<(usize, usize)> = env
+        .interfaces
+        .values()
+        .flat_map(|i| i.methods.iter())
+        .flat_map(|m| m.answers.iter().map(move |&answer| (m.dispatcher, answer)))
+        .collect();
+    let symbols: Vec<(usize, usize)> = pairs
+        .iter()
+        .filter_map(|(a, b)| Some((*env.function_symbols.get(a)?, *env.function_symbols.get(b)?)))
+        .collect();
+    if let Some(index) = env.indexing() {
+        index.related = symbols;
+    }
+}
+
 /// The names listed by each `import` point at what they name.
 fn imported_names(env: &mut Env) {
     method_symbols(env);
+    relate_methods(env);
     let listed: Vec<(usize, usize, String, Span)> =
         env.imported.iter().map(|((module, name), i)| (*module, i.target, name.clone(), i.span)).collect();
     for (_, target, name, span) in listed {
