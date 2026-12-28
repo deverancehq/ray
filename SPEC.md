@@ -85,11 +85,50 @@ match try load("42") {
 
 `match` is exhaustive.
 
+## `match` as a value
+
+The last expression of each arm is its result. An arm may also `return`, `fail`, `break` or `continue`.
+
+```rose
+area = match shape {
+  Circle(radius) => 3 * radius * radius
+  Square(side) => side * side
+}
+```
+
+## Anonymous functions
+
+```rose
+numbers.map(n => n * 10)
+handler: (Integer, Integer) => Integer = (a, b) => a + b
+build = (name: Text) => {
+  return "hi {name}"
+}
+```
+
+- A function type is written `(A, B) => C`. A named function is also a value.
+- Parameter types come from the context, or are written.
+- They capture by value: captured variables are read-only inside.
+- They cannot fail: use `match try` inside, or a `for` loop.
+- Their permissions are charged to the function that writes them, which is where the value is created.
+
+## Generics
+
+```rose
+type Tree<T> = Leaf | Node(value: T, left: Tree<T>, right: Tree<T>)
+
+function first<T>(items: List<T>): T? {
+  ...
+}
+```
+
+Type arguments are inferred. A generic function is checked once, where `T` supports only what every type does (copying, `==`, showing it), and compiled once per set of types.
+
 ## Permissions
 
 `uses` declares what a function may touch. Without `uses`, nothing.
 
-The list is fixed: `console`, `files`, `network`, `environment`, `process`, `clock`, `random`.
+The list is fixed: `console`, `files`, `network` (outgoing), `listen` (accepting connections), `environment`, `process`, `clock`, `random`.
 
 - A caller must declare the permissions of what it calls.
 - `network("host")` is checked at compile time when the URL is known, and at run time when it is dynamic.
@@ -152,6 +191,8 @@ One binary: `roseline new | add | check | test | run | build | format | doc | ho
 
 `check` does not use LLVM and accepts `--json` and `--fix`. There is no separate linter.
 
+In a project, `check` is incremental: a module is rechecked when its source or the signatures of what it imports change. `--full` checks everything.
+
 ## Statements and operators
 
 `if`/`else`, `for x in list`, `for i in range(0, n)`, `while`, `break`, `continue`, `return`, `match`, `parallel`. `_ = expression` discards a result; leaving it unused is an error.
@@ -166,25 +207,55 @@ Without import: `print` (permission `console`), `range`.
 
 | Type | Members |
 |---|---|
-| `Text` | `length`, `contains`, `startsWith`, `endsWith`, `split`, `trim`, `toUpperCase`, `toLowerCase`, `replace`, `slice`, `toInteger`, `toDecimal`, `toFloat` |
-| `List<T>` | `length`, `[i]`, `get`, `contains`, `join`, `push`, `pop` |
-| `Map<K, V>` | `length`, `[k]`, `get`, `has`, `keys`, `remove` |
+| `Text` | `length`, `contains`, `indexOf`, `startsWith`, `endsWith`, `split`, `trim`, `repeat`, `toUpperCase`, `toLowerCase`, `replace`, `slice`, `toInteger`, `toDecimal`, `toFloat`, `json<T>()` |
+| `List<T>` | `length`, `[i]`, `get`, `contains`, `indexOf`, `join`, `push`, `pop`, `slice`, `reverse`, `sort`, `sortBy`, `map`, `filter`, `find`, `any`, `all`, `count`, `reduce` |
+| `Map<K, V>` | `length`, `[k]`, `get`, `has`, `keys`, `values`, `remove` |
 
 | Module | Functions | Permission |
 |---|---|---|
-| `std.http` | `get`, `post` | `network` |
-| `std.json` | `encode` (and `response.json<T>()`) | |
+| `std.http` | `get`, `post`, `request` | `network` |
+| `std.http` | `serve` | `listen` |
+| `std.http` | `reply` | |
+| `std.json` | `encode` (and `.json<T>()` on text, requests and responses) | |
 | `std.files` | `read`, `write`, `exists`, `remove`, `list` | `files` |
 | `std.environment` | `get` | `environment` |
 | `std.process` | `run`, `arguments`, `exit` | `process` |
+| `std.process` | `readLine` | `console` |
 | `std.clock` | `now`, `sleep` | `clock` |
 | `std.random` | `integer` | `random` |
+| `std.math` | `absolute`, `minimum`, `maximum`, `squareRoot`, `power`, `floor`, `ceiling`, `round` | |
+
+## HTTP
+
+```rose
+response = try http.request(
+  method: "PUT",
+  url: "https://api.example.com/users/1",
+  body: json.encode(user),
+  headers: headers,
+  timeout: 5000,
+)
+```
+
+The timeout is in milliseconds. A response has `status`, `body` and `headers` (names in lower case).
+
+```rose
+match try http.serve(address: "127.0.0.1", port: 8080, handler: request => http.reply(status: 200, body: request.path)) {
+  _ => print("stopped")
+  error: HttpError => print(error.message)
+}
+```
+
+- A request has `method`, `path`, `query`, `headers` and `body`; a reply has `status`, `headers` and `body`.
+- One thread per connection, at most 64 at once, one request per connection.
+- Limits: 64 KiB of headers, 10 MiB of body, 30 seconds to send a request. `Transfer-Encoding` is rejected.
+- There is no TLS: put a proxy in front. A panic in a handler stops the whole server.
 
 Library errors: `HttpError { status, message }`, `JsonError { message }`, `FileError { path, message }`, `ProcessError { message }`.
 
 ## Not in this version
 
-User-defined generic functions, anonymous functions, `interface`, FFI, `match` as an expression, a package registry, LSP, incremental `check`.
+`interface`, FFI, anonymous functions that fail, dates and time zones, TLS in the server, a package registry, LSP.
 
 ## Known limits
 

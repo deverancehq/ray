@@ -27,6 +27,12 @@ The criterion is balanced coupling: what shares a lot of knowledge lives togethe
 
 `codegen` and `runtime` share the memory layout of objects (`crates/runtime/c/rose.h`). That strong coupling is deliberate: they change together.
 
+## Generics and functions
+
+Generics are resolved entirely in `check`: each set of types becomes an ordinary function and type in `hir`, so `codegen` knows nothing about them. An anonymous function becomes an ordinary function whose captures are trailing parameters; its value is a record of code and captures.
+
+The list methods are written in Rose (`crates/check/std/list.rose`) and compiled like any module.
+
 ## Memory
 
 Every reference has one owner: a variable, a temporary or a collection. Early exits release every slot of the function (emptying a slot sets it to zero). `hir/moves.rs` marks the last use to transfer instead of copy, and writes copy only when there is more than one owner.

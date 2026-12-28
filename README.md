@@ -10,6 +10,7 @@ function main() uses console {
 
 - What can fail (`fails`) or touch the system (`uses`) is in the signature.
 - No `null`, exceptions, classes or memory annotations.
+- Generics, anonymous functions, `match` as a value, HTTP client and server.
 - Every compiler error says how to fix it, also as JSON.
 
 The language reference is in [SPEC.md](SPEC.md) and the architecture in [docs/architecture.md](docs/architecture.md).
