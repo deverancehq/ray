@@ -83,6 +83,9 @@ impl FnContext<'_, '_> {
             let mut d = Diagnostic::error("type", span, format!("`{}` does not work on `{name}`", op.symbol()));
             if base == Type::Text && op == A::Add {
                 d = d.help("join texts with interpolation: \"{a}{b}\"");
+                if let Some((at, replacement)) = interpolation(left, right) {
+                    d = d.fix(at, replacement);
+                }
             }
             self.env.report(d);
         }
@@ -122,4 +125,27 @@ fn widen(mut e: Expr, to: Type) -> Expr {
     };
     e.ty = to;
     e
+}
+
+/// The edit that turns `a + b` into one text, when both sides are simple.
+fn interpolation(left: &ast::Expr, right: &ast::Expr) -> Option<(Span, String)> {
+    fn path(e: &ast::Expr) -> Option<String> {
+        match &e.kind {
+            ast::ExprKind::Name(name) => Some(name.clone()),
+            ast::ExprKind::Field { base, name, .. } => Some(format!("{}.{name}", path(base)?)),
+            _ => None,
+        }
+    }
+    let literal = |e: &ast::Expr| matches!(e.kind, ast::ExprKind::Text(_));
+    // Positions just inside the quotes of a literal.
+    let inside_end = Span { start: left.span.end.saturating_sub(1), ..left.span };
+    let inside_start = right.span.start + 1;
+    match (literal(left), literal(right)) {
+        (true, true) => Some((Span { end: inside_start, ..inside_end }, String::new())),
+        (true, false) => Some((Span { end: right.span.end, ..inside_end }, format!("{{{}}}\"", path(right)?))),
+        (false, true) => Some((Span { end: inside_start, ..left.span }, format!("\"{{{}}}", path(left)?))),
+        (false, false) => {
+            Some((left.span.to(right.span), format!("\"{{{}}}{{{}}}\"", path(left)?, path(right)?)))
+        }
+    }
 }

@@ -1,0 +1,9 @@
+error[type]: `f` takes 1 argument, but 2 were given
+ --> too_many.rose:6:12
+  |
+6 |   _ = f(1, 2)
+  |            ^ one too many
+  = help: it takes: (a)
+
+1 error
+for more about an error: `roseline explain type`

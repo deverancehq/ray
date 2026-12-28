@@ -60,6 +60,26 @@ impl FnContext<'_, '_> {
             }
         } else if repr(self.env, expected) == repr(self.env, &value.ty) {
             d = d.help(format!("convert with `{want}(...)`"));
+        } else if *expected == Type::Boolean {
+            d = d.note("only a `Boolean` is true or false");
+            let end = Span { start: value.span.end, ..value.span };
+            d = match repr(self.env, &value.ty) {
+                Type::Integer => d.help("compare it: `!= 0`").suggest(end, " != 0"),
+                Type::Text => d.help("compare it: `!= \"\"`").suggest(end, " != \"\""),
+                Type::List(_) | Type::Map(..) => d.help("ask for its size: `.length > 0`").suggest(end, ".length > 0"),
+                Type::Optional(_) => d.help("`match value { found: Type => ... none => ... }`"),
+                _ => d,
+            };
+        } else if is_number(&repr(self.env, expected)) && is_number(&repr(self.env, &value.ty)) {
+            d = d.note("numbers never convert by themselves");
+            d = if repr(self.env, expected) == Type::Integer {
+                // Never suggest only the conversion that throws decimals away.
+                d.help(format!(
+                    "make the other side `{got}` with `{got}(...)`; `Integer(...)` here would drop the decimals"
+                ))
+            } else {
+                d.help(format!("write `{want}(...)` around it"))
+            };
         }
         self.env.report(d);
         unknown(value.span)
@@ -319,6 +339,10 @@ impl FnContext<'_, '_> {
             Some(Type::Map(key, value)) => Some((*key, *value)),
             _ => None,
         };
+        if let Some(error) = self.object_literal(entries, wanted, span) {
+            self.env.report(error);
+            return unknown(span);
+        }
         let mut values = Vec::new();
         for (key, value) in entries {
             let key = self.expr(key, types.as_ref().map(|t| &t.0));
@@ -341,6 +365,36 @@ impl FnContext<'_, '_> {
             _ => Type::Map(Box::new(key), Box::new(value)),
         };
         node(ExprKind::Map(values), ty, span)
+    }
+
+    /// `{ name: value }` with names that are not variables is a TypeScript object.
+    fn object_literal(&mut self, entries: &[(ast::Expr, ast::Expr)], wanted: Option<&Type>, span: Span) -> Option<Diagnostic> {
+        let names: Vec<String> = entries
+            .iter()
+            .filter_map(|(key, _)| match &key.kind {
+                ast::ExprKind::Name(name) => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        if names.len() != entries.len() || names.is_empty() || names.iter().any(|n| self.find(n).is_some()) {
+            return None;
+        }
+        // The expected type, or a record with exactly these fields.
+        let fits = |ty: &usize| {
+            let fields = self.field_names(&Type::Named(*ty));
+            fields.len() == names.len() && names.iter().all(|n| fields.contains(n))
+        };
+        let expected = match wanted {
+            Some(Type::Named(id)) => Some(*id),
+            _ => self.env.scopes[self.module].types.values().map(|s| s.item).filter(fits).min(),
+        };
+        let record = expected.map_or_else(|| "Type".to_string(), |id| self.env.type_name(&Type::Named(id)));
+        let fields = names.iter().map(|n| format!("{n}: ...")).collect::<Vec<_>>().join(", ");
+        Some(
+            Diagnostic::error("type", span, "Rose has no object literals")
+                .note("braces write a `Map`, whose keys are values: `{\"name\": value}`")
+                .help(format!("build the record: `{record}({fields})`")),
+        )
     }
 
     fn try_expr(&mut self, value: &ast::Expr, or_fail: Option<&ast::OrFail>, expected: Option<&Type>, span: Span) -> Expr {
@@ -397,6 +451,10 @@ impl FnContext<'_, '_> {
         };
         node(ExprKind::Try { call: Box::new(call), on_error }, ty, span)
     }
+}
+
+fn is_number(ty: &Type) -> bool {
+    matches!(ty, Type::Integer | Type::Decimal | Type::Float)
 }
 
 /// Six decimal places, scaled into an `i64`.

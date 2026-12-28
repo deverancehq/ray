@@ -1,0 +1,9 @@
+error[syntax]: Rose has no three-part `for`
+ --> c_for.rose:2:12
+  |
+2 |   for i = 0; i < 3; i++ {
+  |            ^
+  = help: write `for i in range(0, n)` or `for item in list`; `while` for the rest
+
+1 error
+for more about an error: `roseline explain syntax`

@@ -1,0 +1,9 @@
+error[syntax]: Rose has no `??`
+ --> nullish.rose:3:11
+  |
+3 |   print(x ?? 0)
+  |           ^
+  = help: give the fallback in a `match`: `found: Type => found` and `none => fallback`
+
+1 error
+for more about an error: `roseline explain syntax`

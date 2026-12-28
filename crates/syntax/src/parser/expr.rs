@@ -83,6 +83,8 @@ impl Parser<'_> {
             } else if let Some(type_args) = self.type_args() {
                 self.expect("(")?;
                 ExprKind::Call { callee: Box::new(expr), type_args, args: self.list(")", Self::arg)? }
+            } else if self.is("?") {
+                return Err(self.question_mark());
             } else {
                 return Ok(expr);
             };
@@ -153,9 +155,9 @@ impl Parser<'_> {
                 ExprKind::None
             }
             TokenKind::Punct("(") => {
-                self.advance();
+                let open = self.advance().span;
                 let inner = self.expr()?;
-                self.expect(")")?;
+                self.expect(")").map_err(|d| d.secondary(open, "opened here"))?;
                 ExprKind::Group(Box::new(inner))
             }
             TokenKind::Punct("[") => {

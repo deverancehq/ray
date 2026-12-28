@@ -109,11 +109,12 @@ impl Parser<'_> {
 
     /// Parses `item (, item)* [,]` up to and including `close`.
     fn list<T>(&mut self, close: &str, mut item: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
+        let open = self.previous_span();
         let mut items = Vec::new();
         while !self.eat(close) {
             items.push(item(self)?);
             if !self.eat(",") {
-                self.expect(close)?;
+                self.expect(close).map_err(|d| d.secondary(open, "opened here"))?;
                 break;
             }
         }

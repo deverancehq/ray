@@ -51,7 +51,7 @@ ages = {"ann": 31, "bob": 25}          // Map<Text, Integer>
 mutable seen: Map<Integer, Boolean> = {}
 ```
 
-- Escapes: `\n \t \r \" \\ \{ \}`. `{expression}` inside a text is interpolation and takes any value.
+- Escapes: `\n \t \r \" \\ \{ \} \$`. `{expression}` inside a text is interpolation and takes any value. `${` is an error, to catch the TypeScript form; write `\${` for a dollar before a value.
 - A trailing comma is allowed in any list written over several lines.
 - An empty `[]` or `{}` needs a type from its context or an annotation.
 

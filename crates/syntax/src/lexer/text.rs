@@ -6,6 +6,8 @@ pub(super) fn text(file: u32, src: &str, pos: &mut usize) -> Result<TokenKind, D
     let start = *pos;
     let mut parts = Vec::new();
     let mut literal = String::new();
+    // A `$` written as such, right before the current character.
+    let mut dollar = None;
     let mut chars = src[start + 1..].char_indices().map(|(i, c)| (i + start + 1, c));
     let unterminated = || {
         Diagnostic::error("syntax", Span::new(file, start, start + 1), "unterminated text")
@@ -13,7 +15,19 @@ pub(super) fn text(file: u32, src: &str, pos: &mut usize) -> Result<TokenKind, D
     };
 
     while let Some((i, c)) = chars.next() {
+        let after_dollar = dollar.take();
         match c {
+            '$' => {
+                dollar = Some(i);
+                literal.push('$');
+            }
+            '{' if after_dollar.is_some() => {
+                let at = after_dollar.unwrap_or(i);
+                return Err(Diagnostic::error("syntax", Span::new(file, at, i + 1), "interpolation is `{value}`, without `$`")
+                    .note("`${value}` would print a `$` before the value")
+                    .help("write `{value}`; for a real dollar sign, write `\\${value}`")
+                    .suggest(Span::new(file, at, at + 1), ""));
+            }
             '"' => {
                 *pos = i + 1;
                 if !literal.is_empty() || parts.is_empty() {
@@ -28,11 +42,11 @@ pub(super) fn text(file: u32, src: &str, pos: &mut usize) -> Result<TokenKind, D
                     'n' => '\n',
                     't' => '\t',
                     'r' => '\r',
-                    '"' | '\\' | '{' | '}' => escape,
+                    '"' | '\\' | '{' | '}' | '$' => escape,
                     _ => {
                         let span = Span::new(file, i, j + escape.len_utf8());
                         return Err(Diagnostic::error("syntax", span, "unknown escape")
-                            .help("the valid ones are \\n \\t \\r \\\" \\\\ \\{ \\}"));
+                            .help("the valid ones are \\n \\t \\r \\\" \\\\ \\{ \\} \\$"));
                     }
                 });
             }

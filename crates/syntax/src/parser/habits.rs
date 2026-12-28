@@ -4,6 +4,19 @@ use crate::TokenKind;
 use rose_source::Diagnostic;
 
 impl Parser<'_> {
+    /// `?` after a value: a ternary, `?.` or `??`.
+    pub(super) fn question_mark(&self) -> Diagnostic {
+        let next = |p: &str| matches!(self.peek_at(1), TokenKind::Punct(found) if *found == p);
+        let (message, help) = if next(".") {
+            ("Rose has no `?.`", "open the `T?` first: `match value { found: Type => ... none => ... }`")
+        } else if next("?") {
+            ("Rose has no `??`", "give the fallback in a `match`: `found: Type => found` and `none => fallback`")
+        } else {
+            ("Rose has no `condition ? a : b`", "`match` is a value: `match condition { true => a` / `_ => b }`")
+        };
+        self.error(message).help(help)
+    }
+
     /// The error for a statement or expression written by habit.
     pub(super) fn habit(&self) -> Option<Diagnostic> {
         if self.is("function") {

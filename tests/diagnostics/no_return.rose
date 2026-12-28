@@ -1,0 +1,7 @@
+function f(): Integer {
+  1
+}
+
+function main() uses console {
+  print(f())
+}

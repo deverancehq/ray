@@ -1,0 +1,6 @@
+function main() uses console {
+  x = 1
+  if x {
+    print(1 + 2.5)
+  }
+}

@@ -14,7 +14,7 @@ mod stmt;
 use crate::env::{Env, Signature};
 use context::FnContext;
 use rose_hir::{Test, Type};
-use rose_source::Diagnostic;
+use rose_source::{Diagnostic, Span};
 use rose_syntax::ast::{self, ItemKind};
 
 /// Prefix of the synthetic tests built from documentation examples.
@@ -94,10 +94,19 @@ fn function(env: &mut Env, module: usize, id: usize, f: &ast::Function, signatur
     body.locals.extend(ctx.close());
     if signature.ret != Type::Unit && !stmt::diverges(&body) {
         let ty = ctx.env.type_name(&signature.ret);
-        ctx.env.report(
-            Diagnostic::error("type", f.name_span, format!("`{}` does not return `{ty}` on every path", f.name))
-                .help("add a `return` at the end"),
-        );
+        let mut d = Diagnostic::error("type", f.name_span, format!("`{}` does not return `{ty}` on every path", f.name))
+            .help("add a `return` at the end");
+        if let Some(ast::Stmt { kind: ast::StmtKind::Expr(value), .. }) = f.body.stmts.last() {
+            // That line was meant as the result: one error says it all.
+            ctx.env.diagnostics.retain(|other| !(other.code == "unused" && other.span == value.span));
+            let at = Span { end: value.span.start, ..value.span };
+            d = d
+                .secondary(value.span, "this value is not returned")
+                .note("`return` is always written")
+                .help("write `return` before the value")
+                .fix(at, "return ");
+        }
+        ctx.env.report(d);
     }
     let locals = ctx.finish();
     let function = &mut env.program.functions[id];

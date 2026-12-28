@@ -26,6 +26,11 @@ pub fn lex(file: u32, source: &str, from: usize, to: usize) -> Result<(Vec<Token
         if c.is_whitespace() || c == ';' {
             if c == ';' {
                 let span = Span::new(file, pos, pos + 1);
+                let line = src[..pos].rsplit('\n').next().unwrap_or("").trim_start();
+                if line.starts_with("for ") || line.starts_with("for(") {
+                    return Err(Diagnostic::error("syntax", span, "Rose has no three-part `for`")
+                        .help("write `for i in range(0, n)` or `for item in list`; `while` for the rest"));
+                }
                 return Err(Diagnostic::error("syntax", span, "Rose does not use `;`")
                     .help("delete the `;`: each statement ends at the end of its line")
                     .fix(span, ""));

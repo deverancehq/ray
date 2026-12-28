@@ -298,7 +298,24 @@ impl FnContext<'_, '_> {
     ) -> Vec<Expr> {
         let mut slots: Vec<Option<&ast::Arg>> = params.iter().map(|_| None).collect();
         let mut named_seen = false;
+        let positional = args.iter().filter(|a| a.name.is_none()).count();
+        let mut counted = false;
         for (position, arg) in args.iter().enumerate() {
+            if arg.name.is_none() && positional > params.len() && position >= params.len() {
+                if !std::mem::replace(&mut counted, true) {
+                    let what = if is_data { "field" } else { "argument" };
+                    let plural = if params.len() == 1 { "" } else { "s" };
+                    let message =
+                        format!("`{callee}` takes {} {what}{plural}, but {} were given", params.len(), args.len());
+                    let list = params.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(", ");
+                    self.env.report(
+                        Diagnostic::error("type", arg.value.span, message)
+                            .label("one too many")
+                            .help(format!("it takes: ({list})")),
+                    );
+                }
+                continue;
+            }
             let index = match &arg.name {
                 Some(name) => {
                     named_seen = true;
