@@ -1,0 +1,67 @@
+import std.clock
+
+type Failure = Empty | Negative(value: Integer)
+
+type Cache<T> { values: Map<Text, T>, load: (Text) => T }
+
+function get<T>(cache: Cache<T>, key: Text): T {
+  return match cache.values.get(key) {
+    value: T => value
+    none => cache.load(key)
+  }
+}
+
+function largest<T>(items: List<T>, size: (T) => Integer): T fails Failure {
+  if items.length == 0 {
+    fail Empty
+  }
+  mutable best = items[0]
+  for item in items {
+    if size(item) < 0 {
+      fail Negative(value: size(item))
+    }
+    best = match size(item) > size(best) {
+      true => item
+      _ => best
+    }
+  }
+  return best
+}
+
+function twice<T>(value: T, change: (T) => T): T {
+  return change(change(value))
+}
+
+function main() uses clock, console {
+  suffix = "!"
+  cache = Cache(values: Map(), load: key => "{key}{suffix}")
+  print(get(cache: cache, key: "k"))
+  steps: List<(Integer) => Integer> = [n => n + 1, n => n * 10]
+  print(steps.reduce(initial: 1, combine: (total, step) => step(total)))
+  for words in [["a", "ccc", "bb"], []] {
+    match try largest(words, size: w => w.length) {
+      word: Text => print(word)
+      Empty => print("empty")
+      Negative(value) => print(value)
+    }
+  }
+  print(twice(value: "x", change: s => "{s}{suffix}"))
+  numbers = [1, 2, 3]
+  parallel {
+    a = numbers.map(n => {
+      clock.sleep(1)
+      return n * 2
+    })
+    b = numbers.map(n => match n {
+      1 => [suffix]
+      _ => numbers.map(m => "{m + n}")
+    })
+  }
+  print(a)
+  print(b)
+  x = match numbers.find(n => n > 5) {
+    found: Integer => found
+    none => -1
+  }
+  print(x)
+}

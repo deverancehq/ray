@@ -318,11 +318,12 @@ impl FnContext<'_, '_> {
         }
 
         let mut values: Vec<Option<Expr>> = params.iter().map(|_| None).collect();
-        // Anonymous functions go last: the other arguments type their parameters.
-        for lambdas in [false, true] {
+        // Other arguments type the parameters of anonymous functions, and
+        // those can tell what an empty `[]`, `Map()` or `none` holds.
+        for pass in 0..3 {
             for (i, arg) in slots.iter().enumerate() {
                 let Some(arg) = arg else { continue };
-                if matches!(arg.value.kind, ast::ExprKind::Lambda { .. }) != lambdas {
+                if turn(&arg.value) != pass {
                     continue;
                 }
                 values[i] = Some(self.argument(&arg.value, &params[i].1, variables, bound));
@@ -365,5 +366,23 @@ impl FnContext<'_, '_> {
         } else {
             self.coerce(checked, &known)
         }
+    }
+}
+
+/// When an argument is checked, so that types flow to where they are missing.
+fn turn(value: &ast::Expr) -> usize {
+    match &value.kind {
+        ast::ExprKind::Lambda { .. } => 1,
+        ast::ExprKind::None => 2,
+        ast::ExprKind::List(items) if items.is_empty() => 2,
+        ast::ExprKind::Call { callee, args, .. } => {
+            let map = matches!(&callee.kind, ast::ExprKind::Name(name) if name == "Map");
+            if map && args.is_empty() {
+                2
+            } else {
+                0
+            }
+        }
+        _ => 0,
     }
 }
