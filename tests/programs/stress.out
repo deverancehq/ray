@@ -1,0 +1,12 @@
+zkept goodzgood!
+zkept goodzgood!
+zkept goodzgood!
+malo bad
+1024
+b?
+200000
+Team(name: "A+", members: ["x", "y"], scores: {"x": 10})
+Team(name: "A", members: ["x"], scores: {})
+{"a":{"name":"A+","members":["x","y"],"scores":{"x":10}}}
+["a", "aa"]
+p!xyz

@@ -1,0 +1,4 @@
+// expect: unused
+function main() {
+  x = 1
+}

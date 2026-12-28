@@ -1,0 +1,10 @@
+// expect: error
+type E = | Nope
+
+function f() fails E {
+  fail Nope
+}
+
+function main() {
+  f()
+}

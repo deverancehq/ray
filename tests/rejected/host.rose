@@ -1,0 +1,8 @@
+// expect: permission
+import std.http
+
+function main() uses network("a.com") {
+  _ = try http.get("https://b.com/x")
+}
+
+function other() {}

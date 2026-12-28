@@ -1,0 +1,12 @@
+// expect: type
+type A = Text
+type B = Text
+
+function f(a: A): A {
+  return a
+}
+
+function main() uses console {
+  b: B = "x"
+  print(f(b))
+}

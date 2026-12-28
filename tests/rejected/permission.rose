@@ -1,0 +1,4 @@
+// expect: permission
+function main() {
+  print("a")
+}

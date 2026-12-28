@@ -1,0 +1,42 @@
+import std.clock
+import std.json
+import std.files
+import std.process
+
+type Missing = Gone(path: Text)
+
+function slow(name: Text, milliseconds: Integer): Text uses clock {
+  clock.sleep(milliseconds)
+  return "listo {name}"
+}
+
+function read(path: Text): Text fails Missing uses files {
+  return try files.read(path) or fail Gone(path: path)
+}
+
+function both(prefix: Text): Text fails Missing uses clock, files {
+  parallel {
+    a = slow(prefix, 100)
+    b = try read("/no/existe")
+  }
+  return "{a}{b}"
+}
+
+function main() uses clock, files, console, process {
+  start = clock.now()
+  name = "x"
+  parallel {
+    one = slow(name, 200)
+    two = slow("y", 200)
+  }
+  print("{one}, {two}, {clock.now() - start < 390}")
+  match try both("z") {
+    text: Text => print(text)
+    Gone(path) => print("falta {path}")
+  }
+  print(json.encode([Gone(path: "a\"b")]))
+  match try process.run("echo", ["hola"]) {
+    result: ProcessResult => print(result.output.trim())
+    error: ProcessError => print(error.message)
+  }
+}

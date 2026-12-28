@@ -1,0 +1,35 @@
+import std.environment
+import std.files
+import std.process
+import std.random
+
+type Id = Integer
+
+type Link { id: Id, next: Link? }
+
+type Failure = Broken(reason: Text)
+
+function length(link: Link): Integer {
+  match link.next {
+    next: Link => return 1 + length(next)
+    none => return 1
+  }
+}
+
+function main() fails Failure
+  uses console, environment, files, process, random
+{
+  chain = Link(id: 1, next: Link(id: 2, next: none))
+  print(length(chain))
+  path = "salida.txt"
+  _ = try files.write(path: path, content: "uno\ndos\n")
+    or fail Broken(reason: "escribir")
+  text = try files.read(path) or fail Broken(reason: "leer")
+  print(text.trim().split("\n"))
+  _ = try files.remove(path) or fail Broken(reason: "borrar")
+  print(files.exists(path))
+  print(environment.get("ROSE_NO_EXISTE"))
+  print(process.arguments())
+  print(random.integer(5, 5))
+  fail Broken(reason: "final {Integer(chain.id) + 1}")
+}
