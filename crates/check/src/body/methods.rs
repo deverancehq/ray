@@ -118,6 +118,16 @@ impl FnContext<'_, '_> {
                 let args = std::iter::once(receiver).chain(keys).collect();
                 return node(ExprKind::Builtin { builtin: Builtin::ListSortByKeys, args, hosts: Vec::new() }, ty, span);
             }
+            if name == "inParallel" && library == Some(self.module) {
+                let function = args.iter().map(|a| self.expr(&a.value, None)).next();
+                let Some(function) = function else { return unknown(span) };
+                let Type::Function(_, result, fails) = function.ty.clone() else { return unknown(span) };
+                let args = vec![receiver, function];
+                let kind = ExprKind::Builtin { builtin: Builtin::ListParallelMap, args, hosts: Vec::new() };
+                let mut call = node(kind, Type::List(result), span);
+                call.fails = fails.map(|f| *f);
+                return call;
+            }
             let function = library.and_then(|m| self.env.scopes[m].functions.get(name)).map(|s| s.item);
             if let Some(function) = function {
                 let call = self.generic_call(function, name, Some(receiver), args, span);

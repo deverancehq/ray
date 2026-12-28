@@ -1,0 +1,39 @@
+import std.clock
+
+type Oops = Bad(value: Integer)
+
+function slow(n: Integer): Text uses clock {
+  clock.sleep(100)
+  return "item {n}"
+}
+
+function check(n: Integer): Text fails Oops uses clock {
+  if n == 7 {
+    fail Bad(value: n)
+  }
+  clock.sleep(20)
+  return "ok {n}"
+}
+
+function main() uses clock, console {
+  start = clock.now()
+  labels = range(0, 100).parallelMap(slow)
+  print("{labels.length} {labels[0]} {labels[99]}")
+  print(clock.now() - start < 2000)
+
+  for _ in range(0, 3) {
+    match range(0, 200).parallelMap((n: Integer) => try check(n)) {
+      all: List<Text> => print(all.length)
+      Bad(value) => print("bad {value}")
+    }
+  }
+  match [1, 2].parallelMap((n: Integer) => try check(n)) {
+    all: List<Text> => print(all)
+    Bad(value) => print(value)
+  }
+  prefix = "p"
+  nested = [1, 2, 3].parallelMap(n => [n, n].parallelMap(m => "{prefix}{m}"))
+  print(nested)
+  empty: List<Integer> = []
+  print(empty.parallelMap(n => n))
+}

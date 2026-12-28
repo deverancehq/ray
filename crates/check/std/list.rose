@@ -101,3 +101,9 @@ public function sortBy<T, K, E>(items: List<T>, key: (T) => K fails E): List<T> 
   }
   return items.sortByKeys(keys)
 }
+
+/// Like `map`, with the calls running at once, at most 32 of them. The result
+/// keeps the order of the items. The first failure cancels the rest.
+public function parallelMap<T, U, E>(items: List<T>, transform: (T) => U fails E): List<U> fails E {
+  return try items.inParallel(transform)
+}

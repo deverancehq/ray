@@ -26,6 +26,7 @@ pub enum Builtin {
     ListJoin,
     ListSort,
     ListSortByKeys,
+    ListParallelMap,
     MapValues,
     TextRepeat,
     TextIndexOf,

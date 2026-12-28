@@ -56,3 +56,68 @@ int64_t rose_parallel(int64_t count, int64_t (**runs)(Val *), Val **envs) {
     rose_free(threads);
     return group.first_failure;
 }
+
+/* `parallelMap`: workers take the next index until none is left. */
+#define WORKERS 32
+
+typedef struct {
+    Group group;
+    const List *items;
+    Val *results;
+    Val closure;
+    const RoseType *item, *failure;
+    int64_t fallible;
+    int64_t next;
+    Val error;
+} Map_;
+
+static void *work(void *argument) {
+    Map_ *m = argument;
+    Group *outer = current;
+    current = &m->group;
+    void *code = (void *)(intptr_t)PTR(Record, m->closure)->fields[0];
+    /* Only its own failure stops the work: a result list must be complete. */
+    while (!__atomic_load_n(&m->group.cancelled, __ATOMIC_RELAXED)) {
+        int64_t i = __atomic_fetch_add(&m->next, 1, __ATOMIC_RELAXED);
+        if (i >= m->items->len) break;
+        Val item = m->items->items[i];
+        if (rose_heap(m->item->a)) rose_retain(item);
+        if (!m->fallible) {
+            m->results[i] = ((Val (*)(Val, Val))code)(m->closure, item);
+            continue;
+        }
+        Val error = 0;
+        Val result = ((Val (*)(Val, Val, Val *))code)(m->closure, item, &error);
+        if (!error) {
+            m->results[i] = result;
+            continue;
+        }
+        Val none = 0;
+        if (__atomic_compare_exchange_n(&m->error, &none, error, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+            __atomic_store_n(&m->group.cancelled, 1, __ATOMIC_RELAXED);
+        else
+            rose_release(error, m->failure);
+    }
+    current = outer;
+    return 0;
+}
+
+Val rose_parallel_map(Val items, Val closure, const RoseType *item, const RoseType *results,
+                      const RoseType *failure, int64_t fallible, Val *error) {
+    const List *list = PTR(List, items);
+    Val out = rose_list_new(list->len);
+    PTR(List, out)->len = list->len;
+    if (!list->len) return out;
+    __builtin_memset(PTR(List, out)->items, 0, (size_t)list->len * sizeof(Val));
+    Map_ map = { { current, 0, -1 }, list, PTR(List, out)->items, closure, item, failure, fallible, 0, 0 };
+    rose_threaded = true;
+    pthread_t threads[WORKERS];
+    int64_t wanted = list->len < WORKERS ? list->len : WORKERS, started = 0;
+    while (started < wanted && pthread_create(&threads[started], 0, work, &map) == 0) started++;
+    if (!started) work(&map); /* out of threads: do it here */
+    for (int64_t i = 0; i < started; i++) pthread_join(threads[i], 0);
+    if (!map.error) return out;
+    rose_release(out, results);
+    *error = map.error;
+    return 0;
+}
