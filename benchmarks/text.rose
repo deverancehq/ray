@@ -1,0 +1,9 @@
+import std.random
+
+function main() uses console, random {
+  mutable text = ""
+  for i in range(0, random.integer(minimum: 40000, maximum: 40000)) {
+    text = "{text}{i % 10}"
+  }
+  print(text.length)
+}

@@ -1,0 +1,12 @@
+import std.random
+
+function fib(n: Integer): Integer {
+  if n < 2 {
+    return n
+  }
+  return fib(n - 1) + fib(n - 2)
+}
+
+function main() uses console, random {
+  print(fib(random.integer(minimum: 35, maximum: 35)))
+}

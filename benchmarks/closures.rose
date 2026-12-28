@@ -1,0 +1,10 @@
+import std.random
+
+function main() uses console, random {
+  numbers = range(0, random.integer(minimum: 2000000, maximum: 2000000))
+  mutable total = 0
+  for round in range(0, 10) {
+    total = total + numbers.map(n => n * 3 + round).filter(n => n % 2 == 0).reduce(initial: 0, combine: (a, b) => a + b)
+  }
+  print(total)
+}

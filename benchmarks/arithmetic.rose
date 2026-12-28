@@ -1,0 +1,11 @@
+import std.random
+
+function main() uses console, random {
+  mutable seed = random.integer(minimum: 12345, maximum: 12345)
+  mutable sum = 0
+  for _ in range(0, 200000000) {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    sum = sum + seed % 1000
+  }
+  print(sum)
+}

@@ -1,0 +1,26 @@
+import std.random
+
+type Tree = Leaf | Node(left: Tree, right: Tree)
+
+function build(depth: Integer): Tree {
+  if depth == 0 {
+    return Leaf
+  }
+  return Node(left: build(depth - 1), right: build(depth - 1))
+}
+
+function count(tree: Tree): Integer {
+  return match tree {
+    Leaf => 1
+    Node(left, right) => count(left) + count(right)
+  }
+}
+
+function main() uses console, random {
+  depth = random.integer(minimum: 17, maximum: 17)
+  mutable total = 0
+  for _ in range(0, 40) {
+    total = total + count(build(depth))
+  }
+  print(total)
+}
