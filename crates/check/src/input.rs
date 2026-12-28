@@ -22,4 +22,6 @@ pub struct ModuleInput {
 pub struct Input {
     pub packages: Vec<PackageInput>,
     pub modules: Vec<ModuleInput>,
+    /// Module with the list functions written in Rose.
+    pub prelude: Option<usize>,
 }

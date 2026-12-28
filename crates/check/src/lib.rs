@@ -12,6 +12,9 @@ mod types;
 pub use body::EXAMPLE;
 pub use input::{Input, ModuleInput, PackageInput};
 
+/// Source of the list methods, to be parsed as one more module.
+pub const LIST_LIBRARY: &str = include_str!("../std/list.rose");
+
 use rose_hir::Program;
 use rose_source::Diagnostics;
 

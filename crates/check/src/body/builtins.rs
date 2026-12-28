@@ -54,6 +54,16 @@ fn entry(module: &str, name: &str) -> Option<Entry> {
             Some("process"),
         ),
         ("process", "arguments") => make(B::ProcessArguments, &[], list(), None, Some("process")),
+        ("process", "readLine") => {
+            make(B::ReadLine, &[], Type::Optional(Box::new(Text)), None, Some("console"))
+        }
+        ("math", "squareRoot") => make(B::MathSquareRoot, &[("value", Type::Float)], Type::Float, None, None),
+        ("math", "power") => {
+            make(B::MathPower, &[("base", Type::Float), ("exponent", Type::Float)], Type::Float, None, None)
+        }
+        ("math", "floor") => make(B::MathFloor, &[("value", Type::Float)], Integer, None, None),
+        ("math", "ceiling") => make(B::MathCeiling, &[("value", Type::Float)], Integer, None, None),
+        ("math", "round") => make(B::MathRound, &[("value", Type::Float)], Integer, None, None),
         ("process", "exit") => make(B::ProcessExit, &[("status", Integer)], Unit, None, Some("process")),
         ("clock", "now") => make(B::ClockNow, &[], Integer, None, Some("clock")),
         ("clock", "sleep") => make(B::ClockSleep, &[("milliseconds", Integer)], Unit, None, Some("clock")),
@@ -75,6 +85,9 @@ impl FnContext<'_, '_> {
             let kind = ExprKind::Builtin { builtin: Builtin::JsonEncode, args: vec![value], hosts: Vec::new() };
             return node(kind, Type::Text, span);
         }
+        if module == "math" && matches!(name, "absolute" | "minimum" | "maximum") {
+            return self.numeric(name, args, span);
+        }
         let Some(entry) = entry(module, name) else {
             self.env.report(Diagnostic::error("name", name_span, format!("`std.{module}` has no `{name}`")));
             return unknown(span);
@@ -91,6 +104,27 @@ impl FnContext<'_, '_> {
         let mut call = node(ExprKind::Builtin { builtin: entry.builtin, args, hosts }, entry.ret, span);
         call.fails = entry.fails.map(Type::Named);
         call
+    }
+
+    /// `math` functions that keep the type of their numbers.
+    fn numeric(&mut self, name: &str, args: &[ast::Arg], span: Span) -> Expr {
+        let (builtin, count) = match name {
+            "absolute" => (Builtin::MathAbsolute, 1),
+            "minimum" => (Builtin::MathMinimum, 2),
+            _ => (Builtin::MathMaximum, 2),
+        };
+        if args.len() != count {
+            self.error("type", span, format!("`math.{name}` takes {count} numbers"));
+            return unknown(span);
+        }
+        let first = self.expr(&args[0].value, None);
+        let ty = first.ty.clone();
+        if !matches!(crate::types::repr(self.env, &ty), Type::Integer | Type::Decimal | Type::Float | Type::Unknown) {
+            self.error("type", span, format!("`math.{name}` works on numbers"));
+        }
+        let mut values = vec![first];
+        values.extend(args[1..].iter().map(|a| self.expr(&a.value, Some(&ty))));
+        node(ExprKind::Builtin { builtin, args: values, hosts: Vec::new() }, ty, span)
     }
 
     /// Checks a literal URL now; returns the hosts to enforce when it runs.

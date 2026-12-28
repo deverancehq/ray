@@ -24,17 +24,27 @@ fn signature(receiver: &Type, name: &str) -> Option<(Builtin, Vec<(&'static str,
         (Text, "toInteger") => (B::TextToInteger, vec![], optional(Integer)),
         (Text, "toDecimal") => (B::TextToDecimal, vec![], optional(Type::Decimal)),
         (Text, "toFloat") => (B::TextToFloat, vec![], optional(Type::Float)),
+        (Text, "repeat") => (B::TextRepeat, vec![("times", Integer)], Text),
+        (Text, "indexOf") => (B::TextIndexOf, vec![("part", Text)], optional(Integer)),
         (Type::List(item), "get") => (B::ListGet, vec![("index", Integer)], optional((**item).clone())),
         (Type::List(item), "contains") => (B::ListContains, vec![("item", (**item).clone())], Boolean),
         (Type::List(item), "join") if **item == Text => (B::ListJoin, vec![("separator", Text)], Text),
         (Type::Map(key, value), "get") => (B::MapGet, vec![("key", (**key).clone())], optional((**value).clone())),
         (Type::Map(key, _), "has") => (B::MapHas, vec![("key", (**key).clone())], Boolean),
         (Type::Map(key, _), "keys") => (B::MapKeys, vec![], Type::List(key.clone())),
+        (Type::Map(_, value), "values") => (B::MapValues, vec![], Type::List(value.clone())),
         _ => return None,
     })
 }
 
 impl FnContext<'_, '_> {
+    fn require_ordered(&mut self, ty: &Type, span: Span) {
+        if !matches!(repr(self.env, ty), Type::Integer | Type::Decimal | Type::Float | Type::Text | Type::Unknown) {
+            let name = self.env.type_name(ty);
+            self.error("type", span, format!("`{name}` has no order; sort by a number or a text"));
+        }
+    }
+
     pub fn method(
         &mut self,
         receiver: Expr,
@@ -65,13 +75,41 @@ impl FnContext<'_, '_> {
             return call;
         }
         let base = repr(self.env, &receiver.ty);
+        if let Type::List(item) = &base {
+            if name == "sort" {
+                self.require_ordered(item, name_span);
+                let kind = ExprKind::Builtin { builtin: Builtin::ListSort, args: vec![receiver.clone()], hosts: Vec::new() };
+                self.arguments(name, &[], args, span, false);
+                return node(kind, receiver.ty, span);
+            }
+            // Only the library itself may sort by keys of any type.
+            let library = self.env.input.prelude;
+            if name == "sortByKeys" && library == Some(self.module) {
+                let keys = args.iter().map(|a| self.expr(&a.value, None)).collect::<Vec<_>>();
+                let ty = receiver.ty.clone();
+                let args = std::iter::once(receiver).chain(keys).collect();
+                return node(ExprKind::Builtin { builtin: Builtin::ListSortByKeys, args, hosts: Vec::new() }, ty, span);
+            }
+            let function = library.and_then(|m| self.env.scopes[m].functions.get(name)).map(|s| s.item);
+            if let Some(function) = function {
+                let call = self.generic_call(function, name, Some(receiver), args, span);
+                if name == "sortBy" {
+                    if let ExprKind::Call { args, .. } = &call.kind {
+                        if let Some(Type::Function(_, key)) = args.get(1).map(|a| &a.ty) {
+                            self.require_ordered(key, name_span);
+                        }
+                    }
+                }
+                return call;
+            }
+        }
         let Some((builtin, params, ret)) = signature(&base, name) else {
             let ty = self.env.type_name(&receiver.ty);
             let mut d = Diagnostic::error("type", name_span, format!("`{ty}` has no method `{name}`"));
             d = d.help(match name {
                 "push" | "pop" | "remove" => "it changes a variable, so it goes on its own line",
                 "length" => "it is a property: no parentheses",
-                "map" | "filter" | "reduce" | "forEach" => "there are no anonymous functions: use `for`",
+                "forEach" => "use `for item in list`",
                 "toString" => "use `Text(value)`",
                 _ => "run `roseline doc` to see the methods",
             });

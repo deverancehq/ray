@@ -56,6 +56,7 @@ bool rose_heap(const RoseType *t);
 /* text.c */
 Val rose_text(const char *data, int64_t len);
 Val rose_cstring(const char *s);
+int64_t rose_text_compare(Val a, Val b);
 
 /* list.c, map.c */
 Val rose_list_new(int64_t capacity);

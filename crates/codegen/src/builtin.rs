@@ -1,6 +1,6 @@
 //! Calls into the runtime. Arguments are borrowed and released afterwards.
 use crate::function::Lowering;
-use rose_hir::{Builtin, Expr, Type};
+use rose_hir::{BinaryOp, Builtin, Expr, Type};
 
 impl Lowering<'_, '_> {
     pub fn builtin(&mut self, e: &Expr, builtin: Builtin, args: &[Expr], hosts: &[String], error: Option<&str>) -> String {
@@ -33,6 +33,53 @@ impl Lowering<'_, '_> {
             B::TextToDecimal => self.call("rose_text_to_decimal", &a),
             B::TextToFloat => self.call("rose_text_to_float", &a),
             B::ListJoin => self.call("rose_list_join", &a),
+            B::ListSort => self.described("rose_list_sort", &a, &first),
+            B::ListSortByKeys => {
+                let items = self.emitter.descriptor(&args[0].ty);
+                let keys = self.emitter.descriptor(&args[1].ty);
+                let mut full = a.clone();
+                full.push(("ptr", &items));
+                full.push(("ptr", &keys));
+                self.call("rose_list_sort_by", &full)
+            }
+            B::MapValues => self.described("rose_map_values", &a, &first),
+            B::TextRepeat => self.call("rose_text_repeat", &a),
+            B::TextIndexOf => self.call("rose_text_index_of", &a),
+            B::MathAbsolute => {
+                if self.emitter.repr(&e.ty) == Type::Float {
+                    self.call("rose_float_absolute", &a)
+                } else {
+                    let negative = self.body.value(format!("icmp slt i64 {}, 0", v[0]));
+                    let (flip, done) = (self.body.label("negate"), self.body.label("absolute"));
+                    let result = self.body.alloca();
+                    self.store(&v[0], &result);
+                    self.body.branch(&negative, &flip, &done);
+                    self.body.start(&flip);
+                    let opposite = self.negate(&v[0], &e.ty, e.span);
+                    self.store(&opposite, &result);
+                    self.body.jump(&done);
+                    self.body.start(&done);
+                    self.load(&result)
+                }
+            }
+            B::MathMinimum | B::MathMaximum => {
+                let op = if builtin == B::MathMinimum { BinaryOp::Less } else { BinaryOp::Greater };
+                let first_wins = self.binary(op, &v[0], &v[1], &e.ty, e.span);
+                let condition = self.body.value(format!("icmp ne i64 {first_wins}, 0"));
+                self.body.value(format!("select i1 {condition}, i64 {}, i64 {}", v[0], v[1]))
+            }
+            B::MathSquareRoot => self.call("rose_square_root", &a),
+            B::MathPower => self.call("rose_power", &a),
+            B::MathFloor | B::MathCeiling | B::MathRound => {
+                let name = match builtin {
+                    B::MathFloor => "rose_floor",
+                    B::MathCeiling => "rose_ceiling",
+                    _ => "rose_round",
+                };
+                let whole = self.call(name, &a);
+                self.float_to_integer(&whole, e.span)
+            }
+            B::ReadLine => self.call("rose_read_line", &[]),
             B::MapHas => self.call("rose_map_has", &a),
             B::Range => self.call("rose_range", &a),
             B::ListLength | B::MapLength => {

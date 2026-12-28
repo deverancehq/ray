@@ -119,3 +119,12 @@ Val rose_map_keys(Val v, const RoseType *t) {
     }
     return out;
 }
+
+Val rose_map_values(Val v, const RoseType *t) {
+    Val out = rose_list_new(M(v)->len);
+    for (int64_t i = 0; i < M(v)->len; i++) {
+        if (rose_heap(t->b)) rose_retain(M(v)->values[i]);
+        rose_list_push(out, M(v)->values[i]);
+    }
+    return out;
+}

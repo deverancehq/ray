@@ -131,7 +131,7 @@ impl FnContext<'_, '_> {
         let shown = path.join(".");
         if let Some(function) = self.env.lookup(self.module, path, |s| &s.functions) {
             if self.env.generics.contains_key(&function) {
-                return self.generic_call(function, &shown, args, span);
+                return self.generic_call(function, &shown, None, args, span);
             }
             let signature = self.env.signatures[function].clone();
             for need in &signature.uses {
@@ -216,7 +216,15 @@ impl FnContext<'_, '_> {
         (generics::instance(self.env, template, types), fields)
     }
 
-    fn generic_call(&mut self, function: usize, name: &str, args: &[ast::Arg], span: Span) -> Expr {
+    /// `receiver` is the already checked first argument of a method call.
+    pub fn generic_call(
+        &mut self,
+        function: usize,
+        name: &str,
+        receiver: Option<Expr>,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
         let Some(generic) = self.env.generics.get(&function).cloned() else { return unknown(span) };
         let signature = self.env.signatures[function].clone();
         for need in &signature.uses {
@@ -226,7 +234,13 @@ impl FnContext<'_, '_> {
         if let Some(expected) = self.hint.clone() {
             generics::unify(self.env, &signature.ret, &expected, &generic.params, &mut bound);
         }
-        let args = self.inferred(name, &signature.params, &generic.params, &mut bound, args, span, false);
+        let mut params = signature.params.clone();
+        if let Some(receiver) = &receiver {
+            let first = params.remove(0).1;
+            generics::unify(self.env, &first, &receiver.ty, &generic.params, &mut bound);
+        }
+        let mut args = self.inferred(name, &params, &generic.params, &mut bound, args, span, false);
+        args.splice(0..0, receiver);
         let types: Vec<Type> = generic.params.iter().map(|p| bound.get(p).cloned().unwrap_or(Type::Unknown)).collect();
         if types.contains(&Type::Unknown) {
             return unknown(span);

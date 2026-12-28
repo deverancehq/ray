@@ -5,7 +5,7 @@ use rose_hir::{Field, Function, Type, TypeDef, TypeKind, Variant};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast::{self, ItemKind};
 
-pub const STD_MODULES: &[&str] = &["http", "json", "files", "environment", "process", "clock", "random"];
+pub const STD_MODULES: &[&str] = &["http", "json", "files", "environment", "process", "clock", "random", "math"];
 
 pub fn collect(env: &mut Env) {
     let input = env.input;

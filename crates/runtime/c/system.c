@@ -194,3 +194,20 @@ int64_t rose_random_integer(int64_t minimum, int64_t maximum) {
     } while (span && r >= limit);
     return (int64_t)((uint64_t)minimum + (span ? r % span : r));
 }
+
+/* One line of standard input without its ending; `none` at the end. */
+Val rose_read_line(void) {
+    fflush(stdout);
+    char *line = 0;
+    size_t capacity = 0;
+    ssize_t n = getline(&line, &capacity, stdin);
+    if (n < 0) {
+        free(line);
+        return 0;
+    }
+    if (n && line[n - 1] == '\n') n--;
+    if (n && line[n - 1] == '\r') n--;
+    Val out = rose_box(rose_text(line, n));
+    free(line);
+    return out;
+}

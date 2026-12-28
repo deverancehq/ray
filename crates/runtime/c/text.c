@@ -174,3 +174,20 @@ Val rose_text_to_float(Val v) {
     memcpy(&bits, &d, 8);
     return rose_box(bits);
 }
+
+Val rose_text_repeat(Val v, int64_t times) {
+    if (times <= 0 || !T(v)->len) return rose_text("", 0);
+    if (times > (1 << 28) / T(v)->len) rose_panic("`repeat` is too large", "");
+    Buffer b = {0};
+    for (int64_t i = 0; i < times; i++) rose_buffer_add(&b, T(v)->data, (size_t)T(v)->len);
+    return rose_buffer_text(&b);
+}
+
+/* Position in characters of the first occurrence. */
+Val rose_text_index_of(Val v, Val part) {
+    const char *hit = find(T(v)->data, T(v)->data + T(v)->len, part);
+    if (!hit) return 0;
+    int64_t n = 0;
+    for (const char *s = T(v)->data; s < hit; s++) n += starts_character(*s);
+    return rose_box(n);
+}
