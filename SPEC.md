@@ -169,7 +169,7 @@ match files.read("notes.txt") {
 }
 ```
 
-`try` always means "propagate": `match try find(id) { ... }` propagates the error and matches the value that is left.
+`try` applies to the call alone, so `try count() > 0` compares its result. It always means "propagate": `match try find(id) { ... }` propagates the error and matches the value that is left.
 
 `match` is exhaustive.
 
@@ -238,6 +238,16 @@ parallel {
 ```
 
 Each line is `name = call` or a call. The block ends when every task has finished, and the names are usable after it. If one fails, the others are cancelled. A task that cannot fail needs no `try`.
+
+## Functions that fail, and running at once
+
+A function type says what it may fail with: `(Text) => User fails LoadError`. An anonymous function takes that error from the context, or from what its body propagates. `map`, `filter`, `find`, `any`, `all`, `count`, `reduce` and `sortBy` fail with what their function fails with.
+
+`items.parallelMap(function)` is `map` with the calls running at once, at most 32 of them. It keeps the order, and the first failure cancels the rest.
+
+```rose
+users = try ids.parallelMap(id => try load(id))
+```
 
 ## Modules and packages
 
@@ -394,11 +404,13 @@ Library errors: `HttpError { status, message }`, `JsonError { message }`, `FileE
 
 ## Not in this version
 
-`interface`, FFI, anonymous functions that fail, dates and time zones, TLS in the server, LSP.
+`interface`, FFI, dates and time zones, TLS (in the server and for `net`), hashes and cryptography, databases, LSP.
 
 ## Known limits
 
 - `Decimal` keeps 6 decimal places and reaches about ±9.2 trillion.
 - `parallel` cancels cooperatively: network, files, processes and `clock.sleep` are interrupted; a pure computation loop is not.
 - `toUpperCase` and `toLowerCase` only change ASCII letters.
-- Very deep recursion exhausts the stack and the program ends without a message.
+- Recursion that is too deep ends the program with a message.
+- Source nested more than 500 levels is rejected.
+- `files` reaches any path and `process` can run anything: those two permissions are not fine-grained.
