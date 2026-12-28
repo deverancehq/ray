@@ -8,6 +8,8 @@ import os, pathlib, subprocess, sys, tempfile, time
 HERE = pathlib.Path(__file__).resolve().parent
 ROSELINE = os.environ.get("ROSELINE", "roseline")
 RUNS = 5
+# Passed to both programs as their only argument.
+INPUTS = {"arithmetic": 12345, "closures": 2000000, "fib": 35, "map": 1, "sort": 7, "text": 40000, "trees": 17}
 
 
 def build(command, cwd):
@@ -16,11 +18,11 @@ def build(command, cwd):
     return time.perf_counter() - start
 
 
-def measure(binary):
+def measure(binary, argument):
     best, peak, output = float("inf"), 0, b""
     for _ in range(RUNS):
         start = time.perf_counter()
-        child = subprocess.Popen([binary], stdout=subprocess.PIPE)
+        child = subprocess.Popen([binary, str(argument)], stdout=subprocess.PIPE)
         output = child.stdout.read()
         _, status, usage = os.wait4(child.pid, 0)
         child.returncode = os.waitstatus_to_exitcode(status)
@@ -40,8 +42,8 @@ with tempfile.TemporaryDirectory() as work:
         rust_build = build(
             ["rustc", "-C", "opt-level=3", "-C", "overflow-checks=on", "-o", rust, str(source.with_suffix(".rs"))], work
         )
-        a_time, a_memory, a_output = measure(rose)
-        b_time, b_memory, b_output = measure(rust)
+        a_time, a_memory, a_output = measure(rose, INPUTS[name])
+        b_time, b_memory, b_output = measure(rust, INPUTS[name])
         if a_output != b_output:
             sys.exit(f"{name}: different results: {a_output!r} and {b_output!r}")
         print(

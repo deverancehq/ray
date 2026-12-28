@@ -30,16 +30,18 @@ pub fn compile(target: &Target, entry: Entry, profile: Profile, output: &Path) -
     let ir = rose_codegen::emit(&program, entry, &location);
 
     let cache = cache_directory()?;
-    let optimisation = match profile {
-        Profile::Debug => "-O0",
-        Profile::Release => "-O3",
+    // Release builds optimise across the program and the runtime at once, so
+    // that list, map and counter operations are inlined into Rose code.
+    let (optimisation, runtime_flags): (&[&str], &[&str]) = match profile {
+        Profile::Debug => (&["-O0"], &["-O2"]),
+        Profile::Release => (&["-O3", "-flto"], &["-O3", "-flto"]),
     };
     // For Roseline's own tests: catches memory errors in generated programs.
     let sanitize: &[&str] = match std::env::var_os("ROSELINE_SANITIZE") {
         Some(_) => &["-fsanitize=address", "-g"],
         None => &[],
     };
-    let runtime = rose_runtime::objects(&cache, &[&["-O2"], sanitize].concat())?;
+    let runtime = rose_runtime::objects(&cache, &[runtime_flags, sanitize].concat())?;
     let source = output.with_extension("ll");
     let io = |e: std::io::Error| format!("{}: {e}", source.display());
     if let Some(parent) = output.parent() {
@@ -47,7 +49,8 @@ pub fn compile(target: &Target, entry: Entry, profile: Profile, output: &Path) -
     }
     std::fs::write(&source, ir).map_err(io)?;
     let result = Command::new("clang")
-        .args([optimisation, "-Wno-override-module"])
+        .args(optimisation)
+        .arg("-Wno-override-module")
         .args(sanitize)
         .arg(&source)
         .args(["-x", "none"])

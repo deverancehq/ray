@@ -1,8 +1,19 @@
-import std.random
+import std.process
 
-function main() uses console, random {
+/// Read at run time, so that no optimiser can assume anything about it.
+function input(): Integer uses process {
+  return match process.arguments().get(0) {
+    text: Text => match text.toInteger() {
+      number: Integer => number
+      none => 0
+    }
+    none => 0
+  }
+}
+
+function main() uses console, process {
   mutable text = ""
-  for i in range(0, random.integer(minimum: 40000, maximum: 40000)) {
+  for i in range(0, input()) {
     text = "{text}{i % 10}"
   }
   print(text.length)

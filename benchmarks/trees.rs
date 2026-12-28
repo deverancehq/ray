@@ -15,10 +15,14 @@ fn count(tree: &Tree) -> i64 {
     }
 }
 
+fn input() -> i64 {
+    std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(0)
+}
+
 fn main() {
     let mut total = 0;
     for _ in 0..40 {
-        total += count(&build(std::hint::black_box(17)));
+        total += count(&build(input()));
     }
     println!("{total}");
 }

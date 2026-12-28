@@ -3,6 +3,10 @@ fn fib(n: i64) -> i64 {
     fib(n - 1) + fib(n - 2)
 }
 
+fn input() -> i64 {
+    std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(0)
+}
+
 fn main() {
-    println!("{}", fib(std::hint::black_box(35)));
+    println!("{}", fib(input()));
 }

@@ -1,4 +1,4 @@
-import std.random
+import std.process
 
 type Tree = Leaf | Node(left: Tree, right: Tree)
 
@@ -16,8 +16,19 @@ function count(tree: Tree): Integer {
   }
 }
 
-function main() uses console, random {
-  depth = random.integer(minimum: 17, maximum: 17)
+/// Read at run time, so that no optimiser can assume anything about it.
+function input(): Integer uses process {
+  return match process.arguments().get(0) {
+    text: Text => match text.toInteger() {
+      number: Integer => number
+      none => 0
+    }
+    none => 0
+  }
+}
+
+function main() uses console, process {
+  depth = input()
   mutable total = 0
   for _ in range(0, 40) {
     total = total + count(build(depth))

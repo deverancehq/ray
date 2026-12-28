@@ -1,6 +1,6 @@
 # Benchmarks
 
-Pairs of equivalent programs in Rose and Rust. Both check integer overflow, hide their inputs from the optimiser and must print the same result.
+Pairs of equivalent programs in Rose and Rust. Both check integer overflow, take their inputs as arguments and must print the same result.
 
 ```bash
 python3 benchmarks/run.py

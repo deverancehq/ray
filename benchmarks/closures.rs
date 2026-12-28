@@ -1,5 +1,9 @@
+fn input() -> i64 {
+    std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(0)
+}
+
 fn main() {
-    let numbers: Vec<i64> = (0..std::hint::black_box(2_000_000)).collect();
+    let numbers: Vec<i64> = (0..input()).collect();
     let mut total: i64 = 0;
     for round in 0..10 {
         // Collected at each step, as the Rose version does.

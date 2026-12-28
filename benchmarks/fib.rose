@@ -1,4 +1,4 @@
-import std.random
+import std.process
 
 function fib(n: Integer): Integer {
   if n < 2 {
@@ -7,6 +7,17 @@ function fib(n: Integer): Integer {
   return fib(n - 1) + fib(n - 2)
 }
 
-function main() uses console, random {
-  print(fib(random.integer(minimum: 35, maximum: 35)))
+/// Read at run time, so that no optimiser can assume anything about it.
+function input(): Integer uses process {
+  return match process.arguments().get(0) {
+    text: Text => match text.toInteger() {
+      number: Integer => number
+      none => 0
+    }
+    none => 0
+  }
+}
+
+function main() uses console, process {
+  print(fib(input()))
 }
