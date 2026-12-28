@@ -37,6 +37,12 @@ static uint64_t hash(uint64_t h, Val v, const RoseType *t) {
         for (int64_t i = 0; i < variant->count; i++) h = hash(h, u->fields[i], variant->fields[i].type);
         return h;
     }
+    case K_MAP: { /* equality ignores the order, so the sum must too */
+        uint64_t sum = 0;
+        for (int64_t i = 0; i < PTR(Map, v)->len; i++)
+            sum += hash(hash(h, PTR(Map, v)->keys[i], t->a), PTR(Map, v)->values[i], t->b);
+        return mix(mix(h, sum), (uint64_t)PTR(Map, v)->len);
+    }
     default: return mix(h, (uint64_t)v * 0xff51afd7ed558ccdull);
     }
 }

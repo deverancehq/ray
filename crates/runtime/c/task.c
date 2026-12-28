@@ -6,6 +6,9 @@ typedef struct Group {
     struct Group *parent;
     int cancelled;
     int64_t first_failure;
+    /* Whoever waits can survive a panic, so the tasks must too. */
+    bool recovers;
+    int panicked;
 } Group;
 
 typedef struct {
@@ -24,16 +27,28 @@ bool rose_cancelled(void) {
     return false;
 }
 
+static void panicked(Group *group) {
+    __atomic_store_n(&group->panicked, 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&group->cancelled, 1, __ATOMIC_RELAXED);
+}
+
 static void *start(void *argument) {
     Task *task = argument;
     rose_guard_stack();
     Group *outer = current;
     current = task->group;
-    if (task->run(task->env)) {
-        int64_t expected = -1;
-        __atomic_compare_exchange_n(&task->group->first_failure, &expected, task->index, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
-        __atomic_store_n(&task->group->cancelled, 1, __ATOMIC_RELAXED);
+    jmp_buf back, *recovery = rose_recovery;
+    if (task->group->recovers && setjmp(back)) {
+        panicked(task->group);
+    } else {
+        if (task->group->recovers) rose_recovery = &back;
+        if (task->run(task->env)) {
+            int64_t expected = -1;
+            __atomic_compare_exchange_n(&task->group->first_failure, &expected, task->index, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+            __atomic_store_n(&task->group->cancelled, 1, __ATOMIC_RELAXED);
+        }
     }
+    rose_recovery = recovery;
     current = outer;
     return 0;
 }
@@ -41,7 +56,7 @@ static void *start(void *argument) {
 /* Returns the index of the first task that failed, or -1. */
 int64_t rose_parallel(int64_t count, int64_t (**runs)(Val *), Val **envs) {
     rose_start_threads();
-    Group group = { current, 0, -1 };
+    Group group = { .parent = current, .first_failure = -1, .recovers = rose_recovery != 0 };
     pthread_t *threads = rose_alloc((size_t)count * sizeof *threads);
     Task *tasks = rose_alloc((size_t)count * sizeof *tasks);
     bool *started = rose_alloc((size_t)count);
@@ -55,6 +70,7 @@ int64_t rose_parallel(int64_t count, int64_t (**runs)(Val *), Val **envs) {
     rose_free(started);
     rose_free(tasks);
     rose_free(threads);
+    if (group.panicked) rose_panic("a task of this block panicked", "");
     return group.first_failure;
 }
 
@@ -78,6 +94,16 @@ static void *work(void *argument) {
     Group *outer = current;
     current = &m->group;
     void *code = (void *)(intptr_t)PTR(Record, m->closure)->fields[0];
+    jmp_buf back, *recovery = rose_recovery;
+    if (m->group.recovers) {
+        if (setjmp(back)) {
+            panicked(&m->group);
+            rose_recovery = recovery;
+            current = outer;
+            return 0;
+        }
+        rose_recovery = &back;
+    }
     /* Only its own failure stops the work: a result list must be complete. */
     while (!__atomic_load_n(&m->group.cancelled, __ATOMIC_RELAXED)) {
         int64_t i = __atomic_fetch_add(&m->next, 1, __ATOMIC_RELAXED);
@@ -100,6 +126,7 @@ static void *work(void *argument) {
         else
             rose_release(error, m->failure);
     }
+    rose_recovery = recovery;
     current = outer;
     return 0;
 }
@@ -111,13 +138,14 @@ Val rose_parallel_map(Val items, Val closure, const RoseType *item, const RoseTy
     PTR(List, out)->len = list->len;
     if (!list->len) return out;
     __builtin_memset(PTR(List, out)->items, 0, (size_t)list->len * sizeof(Val));
-    Map_ map = { { current, 0, -1 }, list, PTR(List, out)->items, closure, item, failure, fallible, 0, 0 };
+    Map_ map = { { .parent = current, .first_failure = -1, .recovers = rose_recovery != 0 }, list, PTR(List, out)->items, closure, item, failure, fallible, 0, 0 };
     rose_start_threads();
     pthread_t threads[WORKERS];
     int64_t wanted = list->len < WORKERS ? list->len : WORKERS, started = 0;
     while (started < wanted && pthread_create(&threads[started], 0, work, &map) == 0) started++;
     if (!started) work(&map); /* out of threads: do it here */
     for (int64_t i = 0; i < started; i++) pthread_join(threads[i], 0);
+    if (map.group.panicked) rose_panic("a task of this list panicked", "");
     if (!map.error) return out;
     rose_release(out, results);
     *error = map.error;

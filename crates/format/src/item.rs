@@ -58,6 +58,7 @@ impl Printer<'_> {
         let multiline = self.broken(item.span.start, item.span.end);
         if matches!(decl.def, TypeDef::Native) {
             self.push(&format!("native type {}", decl.name));
+            self.type_params(&decl.type_params);
             return;
         }
         if let TypeDef::Interface(methods) = &decl.def {

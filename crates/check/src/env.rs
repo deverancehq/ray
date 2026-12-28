@@ -94,6 +94,10 @@ pub struct Env<'a> {
     /// Instances created before their generic type was defined.
     pub pending_types: Vec<usize>,
     pub types_defined: bool,
+    /// Fields, variants and implementers are all known.
+    pub types_complete: bool,
+    /// Keys named before then.
+    pub key_checks: Vec<(Type, Span)>,
     pub generics: HashMap<usize, Generic<'a>>,
     pub function_instances: HashMap<(usize, Vec<Type>), usize>,
     /// Instances still to check: (function, generic, types).
@@ -146,6 +150,8 @@ impl<'a> Env<'a> {
             instance_of: HashMap::new(),
             pending_types: Vec::new(),
             types_defined: false,
+            types_complete: false,
+            key_checks: Vec::new(),
             generics: HashMap::new(),
             function_instances: HashMap::new(),
             queue: Vec::new(),

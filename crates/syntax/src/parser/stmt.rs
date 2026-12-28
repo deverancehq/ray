@@ -15,6 +15,7 @@ impl Parser<'_> {
                 return Ok(Block { stmts, span: start.to(self.previous_span()) });
             }
             let depth = self.depth;
+            let before = self.pos;
             match self.stmt() {
                 Ok(stmt) => {
                     stmts.push(stmt);
@@ -29,6 +30,10 @@ impl Parser<'_> {
                     self.depth = depth;
                     self.skip_line();
                 }
+            }
+            // Whatever was wrong with it, the block moves on.
+            if self.pos == before && !self.is("}") {
+                self.advance();
             }
         }
         let end = self.expect("}")?;
@@ -77,7 +82,10 @@ impl Parser<'_> {
         let start = self.span();
         let depth = self.depth;
         self.deeper()?;
-        let kind = self.stmt_kind()?;
+        let outer = std::mem::replace(&mut self.statement, self.pos);
+        let kind = self.stmt_kind();
+        self.statement = outer;
+        let kind = kind?;
         self.depth = depth;
         Ok(Stmt { kind, span: start.to(self.previous_span()) })
     }

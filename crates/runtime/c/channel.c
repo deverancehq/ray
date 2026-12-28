@@ -23,7 +23,8 @@ static void destroy(Handle *handle) {
     rose_free(q->items);
 }
 
-Val rose_channels_open(int64_t capacity) {
+Val rose_channels_channel(int64_t capacity, const RoseType *capacity_type) {
+    (void)capacity_type;
     if (capacity < 1 || capacity > 1 << 24) rose_panic("a channel holds between 1 and 16777216 values", "");
     Queue *q = rose_alloc(sizeof *q);
     q->handle = (Handle){ 1, destroy, -1 };
@@ -47,7 +48,7 @@ static bool waited(Queue *q) {
     return true;
 }
 
-void rose_channels_push(Val queue, Val value, const RoseType *queue_type, const RoseType *type) {
+void rose_channels_send(Val queue, Val value, const RoseType *queue_type, const RoseType *type) {
     (void)queue_type;
     Queue *q = PTR(Queue, queue);
     pthread_mutex_lock(&q->lock);
@@ -68,10 +69,8 @@ void rose_channels_push(Val queue, Val value, const RoseType *queue_type, const 
     pthread_mutex_unlock(&q->lock);
 }
 
-Val rose_channels_pop(Val queue, Val witness, const RoseType *queue_type, const RoseType *witness_type) {
-    (void)witness;
+Val rose_channels_receive(Val queue, const RoseType *queue_type) {
     (void)queue_type;
-    (void)witness_type;
     Queue *q = PTR(Queue, queue);
     Val out = 0;
     pthread_mutex_lock(&q->lock);
@@ -86,7 +85,8 @@ Val rose_channels_pop(Val queue, Val witness, const RoseType *queue_type, const 
     return out;
 }
 
-void rose_channels_shut(Val queue) {
+void rose_channels_close(Val queue, const RoseType *queue_type) {
+    (void)queue_type;
     Queue *q = PTR(Queue, queue);
     pthread_mutex_lock(&q->lock);
     q->closed = true;

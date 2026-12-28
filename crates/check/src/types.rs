@@ -16,6 +16,11 @@ pub fn resolve(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
 
 /// A key has to be comparable by value for as long as it is stored.
 pub fn require_key(env: &mut Env, ty: &Type, span: Span) {
+    // While types are being declared, one mentioned here may still be empty.
+    if !env.types_complete {
+        env.key_checks.push((ty.clone(), span));
+        return;
+    }
     if !keyable(env, ty, &mut Vec::new()) {
         let name = env.type_name(ty);
         env.report(

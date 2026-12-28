@@ -1,36 +1,17 @@
-/// Holds what was sent and not yet received.
-public native type Queue
-
 /// Passes values from one task to another, in order. Copies of a channel are
 /// the same channel.
-public type Channel<T> { queue: Queue, of: T? }
-
-native function open(capacity: Integer): Queue
-
-native function push<T>(queue: Queue, value: T)
-
-native function pop<T>(queue: Queue, of: T?): T?
-
-native function shut(queue: Queue)
+public native type Channel<T>
 
 /// A channel that holds up to `capacity` values before `send` waits.
-public function channel<T>(capacity: Integer): Channel<T> {
-  return Channel(queue: open(capacity), of: none)
-}
+public native function channel<T>(capacity: Integer): Channel<T>
 
 /// Adds `value`, waiting while the channel is full. Sending on a closed
 /// channel stops the program.
-public function send<T>(channel: Channel<T>, value: T) {
-  push(channel.queue, value)
-}
+public native function send<T>(channel: Channel<T>, value: T)
 
 /// The next value, waiting for one; `none` once the channel is closed and
 /// empty.
-public function receive<T>(channel: Channel<T>): T? {
-  return pop(channel.queue, channel.of)
-}
+public native function receive<T>(channel: Channel<T>): T?
 
 /// Says that nothing more will be sent.
-public function close<T>(channel: Channel<T>) {
-  shut(channel.queue)
-}
+public native function close<T>(channel: Channel<T>)

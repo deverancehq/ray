@@ -19,6 +19,9 @@
 typedef struct {
     Handle handle;
     void *tls; /* SSL, or null for plain TCP */
+    /* OpenSSL allows one thread at a time on a session. */
+    pthread_mutex_t lock;
+    bool closed;
 } Connection;
 
 static struct {
@@ -35,6 +38,7 @@ static struct {
     long (*set)(void *, int, long, void *);
     int (*connect)(void *);
     int (*read)(void *, void *, int);
+    int (*pending)(const void *);
     int (*write)(void *, const void *, int);
     int (*shutdown)(void *);
     void (*free)(void *);
@@ -60,6 +64,7 @@ static void load(void) {
     *(void **)&ssl.set = dlsym(lib, "SSL_ctrl");
     *(void **)&ssl.connect = dlsym(lib, "SSL_connect");
     *(void **)&ssl.read = dlsym(lib, "SSL_read");
+    *(void **)&ssl.pending = dlsym(lib, "SSL_pending");
     *(void **)&ssl.write = dlsym(lib, "SSL_write");
     *(void **)&ssl.shutdown = dlsym(lib, "SSL_shutdown");
     *(void **)&ssl.free = dlsym(lib, "SSL_free");
@@ -79,15 +84,15 @@ static Val failure(const char *message, Val *error) {
     return 0;
 }
 
-static void close_connection(Handle *h) {
+/* Runs when the last reference goes, so no other task can be using it. */
+static void release_connection(Handle *h) {
     Connection *c = (Connection *)h;
     if (c->tls) {
         ssl.shutdown(c->tls);
         ssl.free(c->tls);
-        c->tls = 0;
     }
     if (h->descriptor >= 0) close((int)h->descriptor);
-    h->descriptor = -1;
+    pthread_mutex_destroy(&c->lock);
 }
 
 /* Connects without waiting longer than `timeout` milliseconds. */
@@ -140,7 +145,8 @@ static int open_socket(Val host, int64_t port, int64_t timeout, const char *cons
 
 static Val wrap(int socket, void *tls) {
     Connection *c = rose_alloc(sizeof *c);
-    *c = (Connection){ { 1, close_connection, socket }, tls };
+    *c = (Connection){ .handle = { 1, release_connection, socket }, .tls = tls };
+    pthread_mutex_init(&c->lock, 0);
     return VAL(c);
 }
 
@@ -186,15 +192,44 @@ Val rose_net_secure(Val host, int64_t port, int64_t timeout, const char *const *
     return wrap(s, session);
 }
 
+static bool closed(Connection *c) { return __atomic_load_n(&c->closed, __ATOMIC_SEQ_CST); }
+
+/* Waits for something to read without holding the session, so that another
+ * task can send or close meanwhile. */
+static const char *await(Connection *c) {
+    struct timeval limit = { 30, 0 };
+    socklen_t size = sizeof limit;
+    getsockopt((int)c->handle.descriptor, SOL_SOCKET, SO_RCVTIMEO, &limit, &size);
+    for (long left = limit.tv_sec * 1000 + limit.tv_usec / 1000;; left -= 50) {
+        if (closed(c)) return "the connection is closed";
+        if (rose_cancelled()) return "cancelled: another task failed";
+        if (c->tls) {
+            pthread_mutex_lock(&c->lock);
+            int buffered = ssl.pending(c->tls);
+            pthread_mutex_unlock(&c->lock);
+            if (buffered > 0) return 0;
+        }
+        struct pollfd ready = { (int)c->handle.descriptor, POLLIN, 0 };
+        if (poll(&ready, 1, 50) != 0) return 0;
+        if (left <= 0) return "timed out";
+    }
+}
+
 Val rose_net_send(Val connection, Val data, Val *error) {
     Connection *c = PTR(Connection, connection);
-    int s = (int)c->handle.descriptor;
-    if (s < 0) return failure("the connection is closed", error);
+    if (closed(c)) return failure("the connection is closed", error);
     const char *at = PTR(Text, data)->data;
     size_t left = (size_t)PTR(Text, data)->len;
     while (left) {
-        ssize_t sent = c->tls ? ssl.write(c->tls, at, left > (1 << 20) ? 1 << 20 : (int)left)
-                              : send(s, at, left, MSG_NOSIGNAL);
+        if (rose_cancelled()) return failure("cancelled: another task failed", error);
+        ssize_t sent;
+        if (c->tls) {
+            pthread_mutex_lock(&c->lock);
+            sent = ssl.write(c->tls, at, left > (1 << 20) ? 1 << 20 : (int)left);
+            pthread_mutex_unlock(&c->lock);
+        } else {
+            sent = send((int)c->handle.descriptor, at, left, MSG_NOSIGNAL);
+        }
         if (sent <= 0) return failure("could not send", error);
         at += sent;
         left -= (size_t)sent;
@@ -204,14 +239,21 @@ Val rose_net_send(Val connection, Val data, Val *error) {
 
 Val rose_net_receive(Val connection, int64_t limit, Val *error) {
     Connection *c = PTR(Connection, connection);
-    int s = (int)c->handle.descriptor;
-    if (s < 0) return failure("the connection is closed", error);
     if (limit < 1 || limit > RECEIVE_LIMIT) return failure("the limit must be between 1 and 16 MiB", error);
+    const char *why = await(c);
+    if (why) return failure(why, error);
     char *data = rose_alloc((size_t)limit);
     errno = 0;
-    ssize_t n = c->tls ? ssl.read(c->tls, data, (int)limit) : recv(s, data, (size_t)limit, 0);
-    if (n < 0 || (n == 0 && errno == EAGAIN)) {
-        const char *why = errno == EAGAIN ? "timed out" : "could not receive";
+    ssize_t n;
+    if (c->tls) {
+        pthread_mutex_lock(&c->lock);
+        n = ssl.read(c->tls, data, (int)limit);
+        pthread_mutex_unlock(&c->lock);
+    } else {
+        n = recv((int)c->handle.descriptor, data, (size_t)limit, 0);
+    }
+    if (n < 0 || (n == 0 && errno == EAGAIN) || (n == 0 && closed(c))) {
+        why = closed(c) ? "the connection is closed" : errno == EAGAIN ? "timed out" : "could not receive";
         rose_free(data);
         return failure(why, error);
     }
@@ -221,7 +263,9 @@ Val rose_net_receive(Val connection, int64_t limit, Val *error) {
 }
 
 Val rose_net_close(Val connection) {
-    close_connection(PTR(Handle, connection));
+    Connection *c = PTR(Connection, connection);
+    /* Wakes a task that is waiting to receive on it. */
+    if (!__atomic_exchange_n(&c->closed, true, __ATOMIC_SEQ_CST)) shutdown((int)c->handle.descriptor, SHUT_RDWR);
     return 0;
 }
 

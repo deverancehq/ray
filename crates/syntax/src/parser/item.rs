@@ -45,7 +45,8 @@ impl Parser<'_> {
             ItemKind::Type(self.interface()?)
         } else if native && self.eat("type") {
             let (name, name_span) = self.ident("the type name")?;
-            ItemKind::Type(TypeDecl { name, name_span, type_params: Vec::new(), def: TypeDef::Native, implements: Vec::new() })
+            let type_params = self.type_params()?;
+            ItemKind::Type(TypeDecl { name, name_span, type_params, def: TypeDef::Native, implements: Vec::new() })
         } else if self.eat("type") {
             ItemKind::Type(self.type_decl()?)
         } else if self.eat("function") {

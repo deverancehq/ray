@@ -97,6 +97,10 @@ pub fn collect(env: &mut Env) {
     }
     import_names(env, Kind::Values);
     crate::interfaces::dispatch(env);
+    env.types_complete = true;
+    for (ty, span) in std::mem::take(&mut env.key_checks) {
+        crate::types::require_key(env, &ty, span);
+    }
 }
 
 /// Which names of `import a.b { .. }` are brought in by a pass.

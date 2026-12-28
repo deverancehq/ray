@@ -34,7 +34,7 @@ pub fn parse(file: u32, source: &str) -> Parsed {
             }
         }
     };
-    let mut parser = Parser { source: &readable, file, tokens, pos: 0, comments: &comments, depth: 0, errors: Vec::new() };
+    let mut parser = Parser { source: &readable, file, tokens, pos: 0, statement: 0, comments: &comments, depth: 0, errors: Vec::new() };
     let mut module = empty;
     let mut diagnostics = Vec::new();
     while !parser.at_end() {
@@ -64,6 +64,8 @@ pub(crate) struct Parser<'a> {
     file: u32,
     tokens: Vec<Token>,
     pos: usize,
+    /// First token of the statement being read.
+    statement: usize,
     comments: &'a [Comment],
     /// How deep the tree being built is.
     depth: usize,

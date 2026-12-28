@@ -238,7 +238,9 @@ impl Parser<'_> {
     /// A value missing where one was being written: `f(name: )`, `1 + )`. Only
     /// right after what asks for it, so that the parser always moves forward.
     fn half_written(&self) -> bool {
-        let asks = self.pos > 0
+        // Something of this statement has to have been read: otherwise the
+        // parser would give back the same place again and again.
+        let asks = self.pos > self.statement
             && match &self.tokens[self.pos - 1].kind {
                 TokenKind::Punct(p) => !matches!(*p, ")" | "]" | "}" | "{"),
                 TokenKind::Keyword(k) => matches!(*k, "in" | "if" | "while" | "match" | "return" | "fail"),
@@ -299,7 +301,7 @@ impl Parser<'_> {
                     let (tokens, _) = lex(self.file, self.source, from, to)?;
                     let depth = self.depth;
                     let mut inner =
-                        Parser { source: self.source, file: self.file, tokens, pos: 0, comments: &[], depth, errors: Vec::new() };
+                        Parser { source: self.source, file: self.file, tokens, pos: 0, statement: 0, comments: &[], depth, errors: Vec::new() };
                     let expr = inner.expr()?;
                     if !inner.at_end() {
                         return Err(inner.error("unexpected code inside `{}`"));
