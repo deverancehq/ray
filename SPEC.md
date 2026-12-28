@@ -173,7 +173,7 @@ roseline add github.com/someone/stripe-rose@2.1.0
 
 `add` downloads the package, shows the permissions it asks for, records it in `roseline.toml` and pins its hash in `roseline.lock`. `check` and `build` download what is missing and verify the hash. Packages are stored once in `~/.cache/roseline/`, read-only; there is no `rose_modules`.
 
-There is no registry yet. Each package has a single version and there are no install scripts. A dependency cannot exceed its `allow`.
+There is no registry, by design: dependencies come from Git repositories. Each package has a single version and there are no install scripts. A dependency cannot exceed its `allow`.
 
 ## Documentation and tests
 
@@ -255,7 +255,7 @@ Library errors: `HttpError { status, message }`, `JsonError { message }`, `FileE
 
 ## Not in this version
 
-`interface`, FFI, anonymous functions that fail, dates and time zones, TLS in the server, a package registry, LSP.
+`interface`, FFI, anonymous functions that fail, dates and time zones, TLS in the server, LSP.
 
 ## Known limits
 
