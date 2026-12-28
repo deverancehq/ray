@@ -64,6 +64,8 @@ pub struct Variant {
 pub struct TypeExpr {
     pub path: Vec<String>,
     pub args: Vec<TypeExpr>,
+    /// The error of a function type, `(A) => B fails E`.
+    pub fails: Option<Box<TypeExpr>>,
     pub optional: bool,
     pub span: Span,
 }

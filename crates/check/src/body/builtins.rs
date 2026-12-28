@@ -61,7 +61,7 @@ fn entry(module: &str, name: &str) -> Option<Entry> {
             &[
                 ("address", Text),
                 ("port", Integer),
-                ("handler", Type::Function(vec![Type::Named(HTTP_REQUEST)], Box::new(Type::Named(HTTP_REPLY)))),
+                ("handler", Type::Function(vec![Type::Named(HTTP_REQUEST)], Box::new(Type::Named(HTTP_REPLY)), None)),
             ],
             Unit,
             Some(HTTP_ERROR),

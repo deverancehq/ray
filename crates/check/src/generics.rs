@@ -86,10 +86,12 @@ pub fn substitute(env: &mut Env, ty: &Type, bound: &Bindings) -> Type {
         Type::List(item) => Type::List(Box::new(substitute(env, item, bound))),
         Type::Optional(inner) => Type::Optional(Box::new(substitute(env, inner, bound))),
         Type::Map(k, v) => Type::Map(Box::new(substitute(env, k, bound)), Box::new(substitute(env, v, bound))),
-        Type::Function(params, result) => Type::Function(
-            params.iter().map(|p| substitute(env, p, bound)).collect(),
-            Box::new(substitute(env, result, bound)),
-        ),
+        Type::Function(params, result, fails) => {
+            let params = params.iter().map(|p| substitute(env, p, bound)).collect();
+            let result = Box::new(substitute(env, result, bound));
+            let fails = fails.as_ref().map(|f| substitute(env, f, bound)).filter(|f| *f != Type::Never);
+            Type::Function(params, result, fails.map(Box::new))
+        }
         _ => ty.clone(),
     }
 }
@@ -103,7 +105,10 @@ pub fn mentions(env: &Env, ty: &Type, variables: &[usize]) -> bool {
         }
         Type::List(t) | Type::Optional(t) => mentions(env, t, variables),
         Type::Map(k, v) => mentions(env, k, variables) || mentions(env, v, variables),
-        Type::Function(p, r) => p.iter().any(|p| mentions(env, p, variables)) || mentions(env, r, variables),
+        Type::Function(p, r, f) => {
+            let fails = f.as_ref().is_some_and(|f| mentions(env, f, variables));
+            fails || p.iter().any(|p| mentions(env, p, variables)) || mentions(env, r, variables)
+        }
         _ => false,
     }
 }
@@ -113,7 +118,9 @@ pub fn unknown_inside(ty: &Type) -> bool {
         Type::Unknown => true,
         Type::List(t) | Type::Optional(t) => unknown_inside(t),
         Type::Map(k, v) => unknown_inside(k) || unknown_inside(v),
-        Type::Function(p, r) => p.iter().any(unknown_inside) || unknown_inside(r),
+        Type::Function(p, r, f) => {
+            f.as_ref().is_some_and(|f| unknown_inside(f)) || p.iter().any(unknown_inside) || unknown_inside(r)
+        }
         _ => false,
     }
 }
@@ -133,11 +140,14 @@ pub fn unify(env: &Env, pattern: &Type, actual: &Type, variables: &[usize], boun
             unify(env, pk, ak, variables, bound);
             unify(env, pv, av, variables, bound);
         }
-        (Type::Function(pp, pr), Type::Function(ap, ar)) => {
+        (Type::Function(pp, pr, pf), Type::Function(ap, ar, af)) => {
             for (p, a) in pp.iter().zip(ap) {
                 unify(env, p, a, variables, bound);
             }
             unify(env, pr, ar, variables, bound);
+            if let Some(p) = pf {
+                unify(env, p, af.as_deref().unwrap_or(&Type::Never), variables, bound);
+            }
         }
         (Type::Named(p), Type::Named(a)) => {
             if let (Some((pt, pa)), Some((at, aa))) = (env.instance_of.get(p), env.instance_of.get(a)) {
@@ -159,7 +169,7 @@ pub fn signature(env: &mut Env, function: usize, types: &[Type]) -> Signature {
     let bound: Bindings = params.into_iter().zip(types.iter().cloned()).collect();
     signature.params = signature.params.into_iter().map(|(n, t)| (n, substitute(env, &t, &bound))).collect();
     signature.ret = substitute(env, &signature.ret, &bound);
-    signature.fails = signature.fails.map(|t| substitute(env, &t, &bound));
+    signature.fails = signature.fails.map(|t| substitute(env, &t, &bound)).filter(|t| *t != Type::Never);
     signature
 }
 

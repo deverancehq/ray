@@ -76,7 +76,9 @@ fn instances(env: &mut Env) {
         let Some(info) = env.generics.get(&generic).cloned() else { continue };
         let signature = crate::generics::signature(env, generic, &types);
         crate::generics::bind(env, &info.ast.type_params, &types);
+        env.in_instance = true;
         function(env, info.module, id, info.ast, signature);
+        env.in_instance = false;
         env.type_params.clear();
     }
 }

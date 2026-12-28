@@ -38,7 +38,7 @@ impl Emitter<'_> {
         self.descriptors.insert(ty.clone(), name.clone());
         let (mut a, mut b, mut count, mut variants) = ("null".to_string(), "null".to_string(), 0, "null".to_string());
         let (kind_name, shown) = match &ty {
-            Type::Unit | Type::Unknown => ("unit", "Unit".to_string()),
+            Type::Unit | Type::Never | Type::Unknown => ("unit", "Unit".to_string()),
             Type::Integer => ("integer", "Integer".into()),
             Type::Decimal => ("decimal", "Decimal".into()),
             Type::Float => ("float", "Float".into()),

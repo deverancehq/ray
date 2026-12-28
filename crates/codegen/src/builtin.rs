@@ -118,7 +118,7 @@ impl Lowering<'_, '_> {
             B::HttpServe => {
                 // The runtime releases each reply, so it needs its descriptor.
                 let reply = match &args[2].ty {
-                    Type::Function(_, reply) => self.emitter.descriptor(reply),
+                    Type::Function(_, reply, _) => self.emitter.descriptor(reply),
                     _ => "null".into(),
                 };
                 let mut full = a.clone();

@@ -18,7 +18,8 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
     let mut args: Vec<Type> = expr.args.iter().map(|a| resolve(env, module, a)).collect();
     if name.is_empty() {
         let result = args.pop().unwrap_or(Type::Unknown);
-        return Type::Function(args, Box::new(result));
+        let fails = expr.fails.as_ref().map(|f| resolve(env, module, f)).filter(|f| *f != Type::Never);
+        return Type::Function(args, Box::new(result), fails.map(Box::new));
     }
     if let Some(bound) = env.type_params.get(&name).filter(|_| args.is_empty()) {
         return bound.clone();

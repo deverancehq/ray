@@ -9,7 +9,9 @@ impl Parser<'_> {
             let mut args = self.list(")", Self::type_expr)?;
             self.expect("=>")?;
             args.push(self.type_expr()?);
-            return Ok(TypeExpr { path: Vec::new(), args, optional: false, span: start.to(self.previous_span()) });
+            let fails = if self.eat("fails") { Some(Box::new(self.type_expr()?)) } else { None };
+            let span = start.to(self.previous_span());
+            return Ok(TypeExpr { path: Vec::new(), args, fails, optional: false, span });
         }
         let mut path = vec![self.ident("a type")?.0];
         while self.eat(".") {
@@ -20,6 +22,6 @@ impl Parser<'_> {
             return Err(self.error("lists are written `List<T>`"));
         }
         let optional = self.eat("?");
-        Ok(TypeExpr { path, args, optional, span: start.to(self.previous_span()) })
+        Ok(TypeExpr { path, args, fails: None, optional, span: start.to(self.previous_span()) })
     }
 }

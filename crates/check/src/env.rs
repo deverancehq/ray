@@ -72,6 +72,8 @@ pub struct Env<'a> {
     pub function_instances: HashMap<(usize, Vec<Type>), usize>,
     /// Instances still to check: (function, generic, types).
     pub queue: Vec<(usize, usize, Vec<Type>)>,
+    /// A generic instance is being checked: its template already passed.
+    pub in_instance: bool,
     pub constants: Vec<Constant<'a>>,
     /// Constants being expanded, to find the ones defined with themselves.
     pub expanding: Vec<usize>,
@@ -102,6 +104,7 @@ impl<'a> Env<'a> {
             generics: HashMap::new(),
             function_instances: HashMap::new(),
             queue: Vec::new(),
+            in_instance: false,
             constants: Vec::new(),
             expanding: Vec::new(),
             type_module: HashMap::new(),
@@ -151,10 +154,12 @@ impl<'a> Env<'a> {
             Type::Map(k, v) => format!("Map<{}, {}>", self.type_name(k), self.type_name(v)),
             Type::Optional(t) => format!("{}?", self.type_name(t)),
             Type::Named(id) => self.program.types[*id].name.clone(),
-            Type::Function(params, result) => {
+            Type::Function(params, result, fails) => {
                 let params = params.iter().map(|p| self.type_name(p)).collect::<Vec<_>>().join(", ");
-                format!("({params}) => {}", self.type_name(result))
+                let fails = fails.as_ref().map_or_else(String::new, |f| format!(" fails {}", self.type_name(f)));
+                format!("({params}) => {}{fails}", self.type_name(result))
             }
+            Type::Never => "Never".into(),
             Type::Unknown => "?".into(),
         }
     }

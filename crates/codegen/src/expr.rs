@@ -119,7 +119,12 @@ impl Lowering<'_, '_> {
                 v
             }
             ExprKind::Closure { function, captures } => self.closure(*function, captures, &e.ty),
-            ExprKind::Apply { callee, args } => self.apply(callee, args),
+            ExprKind::Apply { callee, args } => {
+                if e.fails.is_some() {
+                    unreachable!("fallible calls are lowered through `fallible`");
+                }
+                self.apply(callee, args, None)
+            }
             ExprKind::Try { call, on_error } => {
                 let (result, error) = self.fallible(call);
                 let failed = self.body.label("failed");
@@ -171,6 +176,7 @@ impl Lowering<'_, '_> {
         let result = match &e.kind {
             ExprKind::Call { function, args } => self.user_call(*function, args, Some(&slot)),
             ExprKind::Builtin { builtin, args, hosts } => self.builtin(e, *builtin, args, hosts, Some(&slot)),
+            ExprKind::Apply { callee, args } => self.apply(callee, args, Some(&slot)),
             _ => unreachable!("only calls can fail"),
         };
         let error = self.load(&slot);

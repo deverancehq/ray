@@ -16,9 +16,16 @@ impl FnContext<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Expr {
-        let (wanted, result) = match expected {
-            Some(Type::Function(p, r)) => (Some(p.clone()), Some((**r).clone())),
-            _ => (None, None),
+        let (wanted, result, fails) = match expected {
+            Some(Type::Function(p, r, f)) => (Some(p.clone()), Some((**r).clone()), f.as_deref().cloned()),
+            _ => (None, None, None),
+        };
+        // Which error it may fail with: the expected one, or whatever its body
+        // propagates when nothing fixes it yet (`Never` until then).
+        let error = match (expected, &fails) {
+            (Some(Type::Function(..)), None) => None,
+            (_, Some(known)) if !crate::generics::unknown_inside(known) => Some(known.clone()),
+            _ => Some(Type::Never),
         };
         if wanted.as_ref().is_some_and(|w| w.len() != params.len()) {
             self.error("type", span, format!("this function takes {} parameters", wanted.map_or(0, |w| w.len())));
@@ -45,10 +52,12 @@ impl FnContext<'_, '_> {
         let ret = result.clone().unwrap_or(if braced { Type::Unknown } else { Type::Unit });
 
         let saved = self.enter(ret.clone());
+        self.fails = error;
         let ids: Vec<_> =
             params.iter().zip(&types).map(|(p, t)| self.declare(&p.name, p.span, t.clone(), false, false)).collect();
         let (mut block, ret) = self.lambda_body(body, braced, result);
         block.locals.extend(self.close());
+        let fails = self.fails.take().filter(|f| *f != Type::Never);
         let (locals, captures) = self.leave(saved);
 
         let mut function = Function {
@@ -56,7 +65,7 @@ impl FnContext<'_, '_> {
             params: ids.into_iter().chain(captures.iter().map(|c| c.1)).collect(),
             locals,
             ret: ret.clone(),
-            fails: None,
+            fails: fails.clone(),
             body: block,
             span,
         };
@@ -70,7 +79,7 @@ impl FnContext<'_, '_> {
                 node(ExprKind::Local { id: outer, moved: false }, ty, span)
             })
             .collect();
-        node(ExprKind::Closure { function: index, captures }, Type::Function(types, Box::new(ret)), span)
+        node(ExprKind::Closure { function: index, captures }, Type::Function(types, Box::new(ret), fails.map(Box::new)), span)
     }
 
     /// The body and the type it returns.
@@ -104,7 +113,9 @@ impl FnContext<'_, '_> {
         if let Some(generic) = self.env.generics.get(&function).cloned() {
             // The expected function type says which instance is meant.
             let mut bound = Default::default();
-            let wanted = Type::Function(signature.params.iter().map(|p| p.1.clone()).collect(), Box::new(signature.ret.clone()));
+            let params = signature.params.iter().map(|p| p.1.clone()).collect();
+            let fails = signature.fails.clone().map(Box::new);
+            let wanted = Type::Function(params, Box::new(signature.ret.clone()), fails);
             if let Some(expected) = self.hint.clone() {
                 crate::generics::unify(self.env, &wanted, &expected, &generic.params, &mut bound);
             }
@@ -115,19 +126,16 @@ impl FnContext<'_, '_> {
             target = crate::generics::instantiate(self.env, function, &types);
             signature = crate::generics::signature(self.env, function, &types);
         }
-        if signature.fails.is_some() {
-            self.error("error", span, format!("`{name}` can fail, so it cannot be used as a value"));
-        }
         for need in &signature.uses {
             self.require(need.clone(), span);
         }
         let params = signature.params.into_iter().map(|p| p.1).collect();
-        let ty = Type::Function(params, Box::new(signature.ret));
+        let ty = Type::Function(params, Box::new(signature.ret), signature.fails.map(Box::new));
         node(ExprKind::Closure { function: target, captures: Vec::new() }, ty, span)
     }
 
     pub fn apply(&mut self, callee: Expr, args: &[ast::Arg], span: Span) -> Expr {
-        let Type::Function(params, result) = callee.ty.clone() else {
+        let Type::Function(params, result, fails) = callee.ty.clone() else {
             if callee.ty != Type::Unknown {
                 self.error("type", callee.span, "this cannot be called");
             }
@@ -138,6 +146,8 @@ impl FnContext<'_, '_> {
             return unknown(span);
         }
         let args = args.iter().zip(&params).map(|(a, t)| self.expr(&a.value, Some(t))).collect();
-        node(ExprKind::Apply { callee: Box::new(callee), args }, *result, span)
+        let mut call = node(ExprKind::Apply { callee: Box::new(callee), args }, *result, span);
+        call.fails = fails.map(|f| *f);
+        call
     }
 }

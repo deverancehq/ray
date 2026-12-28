@@ -35,8 +35,12 @@ impl FnContext<'_, '_> {
                     );
                     return None;
                 };
-                let expected = (fails != Type::Unknown).then_some(&fails);
-                Stmt::Fail(self.expr(e, expected))
+                let expected = (!matches!(fails, Type::Unknown | Type::Never)).then_some(&fails);
+                let error = self.expr(e, expected);
+                if fails == Type::Never {
+                    self.fails = Some(error.ty.clone());
+                }
+                Stmt::Fail(error)
             }
             StmtKind::If { cond, then, otherwise } => {
                 let cond = self.expr(cond, Some(&Type::Boolean));

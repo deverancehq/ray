@@ -1,17 +1,17 @@
 /// A new list with `transform` applied to every item.
-public function map<T, U>(items: List<T>, transform: (T) => U): List<U> {
+public function map<T, U, E>(items: List<T>, transform: (T) => U fails E): List<U> fails E {
   mutable result: List<U> = []
   for item in items {
-    result.push(transform(item))
+    result.push(try transform(item))
   }
   return result
 }
 
 /// The items that `keep` accepts, in order.
-public function filter<T>(items: List<T>, keep: (T) => Boolean): List<T> {
+public function filter<T, E>(items: List<T>, keep: (T) => Boolean fails E): List<T> fails E {
   mutable result: List<T> = []
   for item in items {
-    if keep(item) {
+    if try keep(item) {
       result.push(item)
     }
   }
@@ -19,37 +19,37 @@ public function filter<T>(items: List<T>, keep: (T) => Boolean): List<T> {
 }
 
 /// The first item that `matches` accepts.
-public function find<T>(items: List<T>, matches: (T) => Boolean): T? {
+public function find<T, E>(items: List<T>, matches: (T) => Boolean fails E): T? fails E {
   for item in items {
-    if matches(item) {
+    if try matches(item) {
       return item
     }
   }
   return none
 }
 
-public function any<T>(items: List<T>, matches: (T) => Boolean): Boolean {
+public function any<T, E>(items: List<T>, matches: (T) => Boolean fails E): Boolean fails E {
   for item in items {
-    if matches(item) {
+    if try matches(item) {
       return true
     }
   }
   return false
 }
 
-public function all<T>(items: List<T>, matches: (T) => Boolean): Boolean {
+public function all<T, E>(items: List<T>, matches: (T) => Boolean fails E): Boolean fails E {
   for item in items {
-    if !matches(item) {
+    if !(try matches(item)) {
       return false
     }
   }
   return true
 }
 
-public function count<T>(items: List<T>, matches: (T) => Boolean): Integer {
+public function count<T, E>(items: List<T>, matches: (T) => Boolean fails E): Integer fails E {
   mutable total = 0
   for item in items {
-    if matches(item) {
+    if try matches(item) {
       total = total + 1
     }
   }
@@ -57,10 +57,10 @@ public function count<T>(items: List<T>, matches: (T) => Boolean): Integer {
 }
 
 /// Folds the list from the left, starting with `initial`.
-public function reduce<T, U>(items: List<T>, initial: U, combine: (U, T) => U): U {
+public function reduce<T, U, E>(items: List<T>, initial: U, combine: (U, T) => U fails E): U fails E {
   mutable result = initial
   for item in items {
-    result = combine(result, item)
+    result = try combine(result, item)
   }
   return result
 }
@@ -94,10 +94,10 @@ public function indexOf<T>(items: List<T>, item: T): Integer? {
 }
 
 /// A stable sort by the value `key` returns for each item.
-public function sortBy<T, K>(items: List<T>, key: (T) => K): List<T> {
+public function sortBy<T, K, E>(items: List<T>, key: (T) => K fails E): List<T> fails E {
   mutable keys: List<K> = []
   for item in items {
-    keys.push(key(item))
+    keys.push(try key(item))
   }
   return items.sortByKeys(keys)
 }

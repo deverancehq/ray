@@ -411,7 +411,8 @@ impl FnContext<'_, '_> {
     /// `try` applied to an already checked call.
     pub fn propagate(&mut self, call: Expr, or_fail: Option<&ast::OrFail>, value_span: Span, span: Span) -> Expr {
         let Some(error_type) = call.fails.clone() else {
-            if call.ty != Type::Unknown {
+            // In an instance whose error is `Never`, the template's `try` is moot.
+            if call.ty != Type::Unknown && !self.env.in_instance {
                 self.env.report(
                     Diagnostic::error("error", span, "`try` is not needed: this cannot fail")
                         .fix(Span { end: value_span.start, ..span }, ""),
@@ -430,6 +431,12 @@ impl FnContext<'_, '_> {
             );
             return unknown(span);
         };
+        // A lambda takes the error type of the first thing it propagates.
+        let mut own = own;
+        if own == Type::Never && or_fail.is_none() {
+            own = error_type.clone();
+            self.fails = Some(own.clone());
+        }
         let ty = call.ty.clone();
         let on_error = match or_fail {
             None => {
@@ -449,8 +456,11 @@ impl FnContext<'_, '_> {
                     .binding
                     .as_ref()
                     .map(|(name, at)| self.declare(name, *at, error_type.clone(), false, true));
-                let expected = (own != Type::Unknown).then_some(&own);
+                let expected = (!matches!(own, Type::Unknown | Type::Never)).then_some(&own);
                 let error = self.expr(&or_fail.error, expected);
+                if own == Type::Never {
+                    self.fails = Some(error.ty.clone());
+                }
                 self.close();
                 Some(OnError { binding, error: Box::new(error) })
             }

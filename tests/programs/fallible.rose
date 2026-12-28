@@ -1,0 +1,55 @@
+type Oops = Negative(value: Integer) | Odd(value: Integer)
+
+type Step { run: (Integer) => Integer fails Oops }
+
+function half(n: Integer): Integer fails Oops {
+  if n % 2 != 0 {
+    fail Odd(value: n)
+  }
+  return n / 2
+}
+
+function apply(n: Integer, step: Step): Integer fails Oops {
+  return try step.run(n)
+}
+
+function show(numbers: List<Integer>) uses console {
+  checked = (x: Integer) => {
+    if x < 0 {
+      fail Negative(value: x)
+    }
+    return x
+  }
+  match numbers.map((n: Integer) => try half(n)) {
+    halves: List<Integer> => print(halves)
+    Odd(value) => print("odd {value}")
+    Negative(value) => print("negative {value}")
+  }
+  match numbers.map(half) {
+    halves: List<Integer> => print(halves)
+    _ => print("failed")
+  }
+  _ = checked
+}
+
+function main() uses console {
+  show([2, 4])
+  show([2, 3, 5])
+  plain = [1, 2].map(n => n * 2)
+  print(plain)
+  match apply(8, step: Step(run: half)) {
+    result: Integer => print(result)
+    _ => print("failed")
+  }
+  match [1, 2, 3].filter((n: Integer) => try half(n * 2) > 1) {
+    kept: List<Integer> => print(kept)
+    _ => print("failed")
+  }
+  total = [1, 2].reduce(initial: 0, combine: (sum, n) => sum + n)
+  print(total)
+  match [3].sortBy((n: Integer) => try half(n)) {
+    sorted: List<Integer> => print(sorted)
+    Odd(value) => print("odd {value}")
+    Negative(value) => print(value)
+  }
+}

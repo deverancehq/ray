@@ -13,7 +13,8 @@ impl Parser<'_> {
                 .error("Rose has no `try { } catch`")
                 .help("`try call()` propagates an error; `match call() { ... }` handles it"));
         }
-        let value = self.binary(1)?;
+        // `try` takes the call alone: `try f() > 1` compares its result.
+        let value = self.unary()?;
         let mut or_fail = None;
         if self.eat("or") {
             let mut binding = None;
@@ -25,7 +26,8 @@ impl Parser<'_> {
             or_fail = Some(OrFail { binding, error: Box::new(self.expr()?) });
         }
         let span = start.to(self.previous_span());
-        Ok(Expr { kind: ExprKind::Try { value: Box::new(value), or_fail }, span })
+        let tried = Expr { kind: ExprKind::Try { value: Box::new(value), or_fail }, span };
+        self.operators(tried, 1)
     }
 
     fn binary_op(&self) -> Option<BinaryOp> {
@@ -41,7 +43,12 @@ impl Parser<'_> {
     }
 
     fn binary(&mut self, min: u8) -> Result<Expr> {
-        let mut left = self.unary()?;
+        let left = self.unary()?;
+        self.operators(left, min)
+    }
+
+    /// The binary operators that follow `left`.
+    fn operators(&mut self, mut left: Expr, min: u8) -> Result<Expr> {
         while let Some(op) = self.binary_op().filter(|op| op.precedence() >= min) {
             self.advance();
             let right = self.binary(op.precedence() + 1)?;

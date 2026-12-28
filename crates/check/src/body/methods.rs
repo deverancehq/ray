@@ -123,7 +123,7 @@ impl FnContext<'_, '_> {
                 let call = self.generic_call(function, name, Some(receiver), args, span);
                 if name == "sortBy" {
                     if let ExprKind::Call { args, .. } = &call.kind {
-                        if let Some(Type::Function(_, key)) = args.get(1).map(|a| &a.ty) {
+                        if let Some(Type::Function(_, key, _)) = args.get(1).map(|a| &a.ty) {
                             self.require_ordered(key, name_span);
                         }
                     }

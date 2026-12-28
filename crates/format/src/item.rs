@@ -95,6 +95,10 @@ impl Printer<'_> {
             self.list(("(", ")"), params, false, |a| a.span, Self::type_expr);
             self.push(" => ");
             self.type_expr(result);
+            if let Some(fails) = &t.fails {
+                self.push(" fails ");
+                self.type_expr(fails);
+            }
             return;
         }
         self.push(&t.path.join("."));
