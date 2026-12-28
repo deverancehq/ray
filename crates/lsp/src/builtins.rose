@@ -44,36 +44,66 @@ permission clock
 /// Getting random values.
 permission random
 
+/// How many characters it has.
 Text.length: Integer
+/// Whether `part` is somewhere in it.
 Text.contains(part: Text): Boolean
+/// Where `part` first starts, or `none`.
 Text.indexOf(part: Text): Integer?
+/// Whether it begins with `prefix`.
 Text.startsWith(prefix: Text): Boolean
+/// Whether it ends with `suffix`.
 Text.endsWith(suffix: Text): Boolean
+/// The pieces between each `separator`.
 Text.split(separator: Text): List<Text>
+/// Without the spaces around it.
 Text.trim(): Text
+/// It, `times` in a row.
 Text.repeat(times: Integer): Text
+/// In capital letters.
 Text.toUpperCase(): Text
+/// In small letters.
 Text.toLowerCase(): Text
+/// With every `from` changed into `to`.
 Text.replace(from: Text, to: Text): Text
+/// The characters from `from` up to, not including, `to`.
 Text.slice(from: Integer, to: Integer): Text
+/// The integer it spells, or `none`.
 Text.toInteger(): Integer?
+/// The decimal it spells, or `none`.
 Text.toDecimal(): Decimal?
+/// The float it spells, or `none`.
 Text.toFloat(): Float?
+/// Reads it as JSON into `T`.
 Text.json<T>(): T
 
+/// How many bytes there are.
 Bytes.length: Integer
 
+/// How many items there are.
 List.length: Integer
+/// Adds `item` at the end.
 List.push(item: T)
+/// Takes the last item out, or `none` if empty.
 List.pop(): T?
+/// The item at `index`, or `none` outside the list.
 List.get(index: Integer): T?
+/// Whether `item` is in it.
 List.contains(item: T): Boolean
+/// The texts in order, with `separator` between.
 List.join(separator: Text): Text
+/// Puts the items in order.
 List.sort()
 
+/// How many keys there are.
 Map.length: Integer
+/// The value of `key`, or `none`.
 Map.get(key: K): V?
+/// Whether there is a value for `key`.
 Map.has(key: K): Boolean
+/// Every key.
 Map.keys(): List<K>
+/// Every value.
 Map.values(): List<V>
+/// Takes `key` and its value out.
 Map.remove(key: K)

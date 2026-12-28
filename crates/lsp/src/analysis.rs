@@ -43,13 +43,23 @@ fn write_libraries() -> Option<PathBuf> {
 impl Analysis {
     /// Analyses the project that holds `file`, or the file alone.
     pub fn new(file: &Path, overlay: &Overlay) -> Result<Analysis, String> {
+        Analysis::run(file, overlay, false)
+    }
+
+    /// Like `new`, but the bodies of other files are left unchecked, so their
+    /// diagnostics and uses are missing.
+    pub fn focused(file: &Path, overlay: &Overlay) -> Result<Analysis, String> {
+        Analysis::run(file, overlay, true)
+    }
+
+    fn run(file: &Path, overlay: &Overlay, focus: bool) -> Result<Analysis, String> {
         let directory = file.parent().unwrap_or(Path::new("."));
         let libraries = library_directory();
         // A bundled library opened by itself is not a program: it is read as
         // part of an empty one, which may not change it.
         let bundled = libraries.as_ref().is_some_and(|d| file.starts_with(d));
         let inside = |root: &Path| file.starts_with(root.join("source"));
-        let (loaded, root) = match find_root(directory).filter(|r| inside(r)) {
+        let (mut loaded, root) = match find_root(directory).filter(|r| inside(r)) {
             _ if bundled => {
                 let empty = directory.join("empty").join("main.rose");
                 let overlay = Overlay::from([(empty.clone(), String::new())]);
@@ -58,12 +68,7 @@ impl Analysis {
             Some(root) => (load_with(&resolve(&root)?, overlay)?, root),
             None => (load_file_with(file, overlay)?, directory.to_path_buf()),
         };
-        let (mut diagnostics, index) = rose_check::analyse(&loaded.input);
-        // While something does not parse, its errors matter more.
-        diagnostics.extend(loaded.diagnostics.iter().cloned());
-        diagnostics.sort_by_key(|d| (d.span.file, d.span.start));
-        diagnostics.dedup_by_key(|d| (d.span, d.code));
-        let paths = (0..loaded.map.len() as u32)
+        let paths: Vec<Option<PathBuf>> = (0..loaded.map.len() as u32)
             .map(|id| {
                 let shown = &loaded.map.file(id).path;
                 if let Ok(name) = shown.strip_prefix("rose") {
@@ -73,6 +78,16 @@ impl Analysis {
                 (absolute.is_file() || overlay.contains_key(&absolute)).then_some(absolute)
             })
             .collect();
+        if focus {
+            let others = loaded.input.modules.iter().enumerate();
+            let unchanged = others.filter(|(_, m)| paths[m.file as usize].as_deref() != Some(file)).map(|(i, _)| i);
+            loaded.input.unchanged = unchanged.collect();
+        }
+        let (mut diagnostics, index) = rose_check::analyse(&loaded.input);
+        // While something does not parse, its errors matter more.
+        diagnostics.extend(loaded.diagnostics.iter().cloned());
+        diagnostics.sort_by_key(|d| (d.span.file, d.span.start));
+        diagnostics.dedup_by_key(|d| (d.span, d.code));
         Ok(Analysis { loaded, diagnostics, index, paths, root })
     }
 

@@ -15,8 +15,8 @@ pub fn patched(source: &str, offset: usize) -> (String, usize) {
     let mut open = unclosed(&source[line_start..start]);
     // What the rest of the line already closes is not repeated.
     for c in rest.chars() {
-        if open.last() == Some(&c) {
-            open.pop();
+        if let Some(at) = open.iter().rposition(|&o| o == c) {
+            open.remove(at);
         }
     }
     let mut closers: String = open.iter().rev().collect();
@@ -28,28 +28,85 @@ pub fn patched(source: &str, offset: usize) -> (String, usize) {
     (out, start)
 }
 
-/// The closers the brackets opened in `line` still need.
+/// The closers that what `line` opened still needs: brackets, texts and the
+/// braces of an interpolation. Braces of blocks are not counted.
 fn unclosed(line: &str) -> Vec<char> {
     let mut open = Vec::new();
-    let mut quoted = false;
-    let mut previous = ' ';
-    for c in line.chars() {
-        if c == '"' && previous != '\\' {
-            quoted = !quoted;
-        }
-        if !quoted {
+    let mut escaped = false;
+    for (at, c) in line.char_indices() {
+        if open.last() == Some(&'"') {
             match c {
-                '(' => open.push(')'),
-                '[' => open.push(']'),
-                ')' | ']' => {
+                '"' if !escaped => {
                     open.pop();
                 }
+                '{' if !escaped => open.push('}'),
                 _ => {}
             }
+            escaped = c == '\\' && !escaped;
+            continue;
         }
-        previous = c;
+        match c {
+            '"' => open.push('"'),
+            '(' => open.push(')'),
+            '[' => open.push(']'),
+            // `List<`, not `a < b`: a type name right before it.
+            '<' if line[..at].rsplit(|c: char| !text::is_word(c)).next().is_some_and(|w| w.starts_with(char::is_uppercase)) => {
+                open.push('>')
+            }
+            ')' | ']' | '}' | '>' if open.last() == Some(&c) => {
+                open.pop();
+            }
+            _ => {}
+        }
     }
     open
+}
+
+/// The text with what the lines above `end` left open closed on each of them.
+fn closed_above(source: &str, end: usize) -> String {
+    let start = source[..end].rfind('\n').map_or(0, |i| i + 1);
+    let above: String = source[..start]
+        .split_inclusive('\n')
+        .map(|line| {
+            let code = line.trim_end_matches('\n');
+            let closers: String = unclosed(code.split("//").next().unwrap_or_default()).into_iter().rev().collect();
+            format!("{code}{closers}{}", &line[code.len()..])
+        })
+        .collect();
+    above + &source[start..]
+}
+
+/// Words that start something whose block may not be written yet.
+const HEADERS: &[&str] = &["if ", "for ", "while ", "match ", "function ", "public function ", "test ", "} else"];
+
+/// Ways of completing half written code, likeliest first: as it is, as the
+/// header of a block or an arm, and with earlier lines closed. Each costs an
+/// analysis, so only those that can help are tried.
+fn repairs(source: &str, offset: usize) -> Vec<String> {
+    let (changed, cursor) = patched(source, offset);
+    let line_start = changed[..cursor].rfind('\n').map_or(0, |i| i + 1);
+    let end = changed[cursor..].find('\n').map_or(changed.len(), |i| cursor + i);
+    let line = changed[line_start..end].trim();
+
+    let mut suffixes = Vec::new();
+    let header = HEADERS.iter().any(|h| line.starts_with(h)) || line.contains(" match ");
+    if header && !line.ends_with(['{', '}']) {
+        suffixes.extend([" {}", " {"]);
+    }
+    if !line.contains("=>") && inside_match(&changed[..line_start]) {
+        suffixes.push(" => {}");
+    }
+    let mut out = vec![changed.clone()];
+    for suffix in suffixes {
+        let mut repaired = changed.clone();
+        repaired.insert_str(end, suffix);
+        out.push(repaired);
+    }
+    let above = closed_above(source, offset);
+    if above != source {
+        out.push(patched(&above, offset + above.len() - source.len()).0);
+    }
+    out
 }
 
 /// Whether the innermost open block is the body of a `match`.
@@ -125,7 +182,7 @@ fn convert(item: &Item, source: &str) -> CompletionItem {
     };
     let mut out = plain(&item.label, kind, item.insert.as_deref());
     out.detail = (!item.detail.is_empty()).then(|| item.detail.clone());
-    out.documentation = item.documentation.clone().map(Documentation::String);
+    out.documentation = item.documentation.as_deref().map(crate::features::documented);
     // Names close by come first; what needs an import last.
     let rank = match item.kind {
         _ if item.import.is_some() => 3,
@@ -183,11 +240,20 @@ pub fn complete(workspace: &mut Workspace, params: CompletionParams) -> Result<V
     let line_start = source[..word].rfind('\n').map_or(0, |i| i + 1);
     let before = &source[line_start..word];
 
-    if before.trim_start().starts_with("//") {
+    let in_text = unclosed(before).last() == Some(&'"');
+    if in_text || before.trim_start().starts_with("//") {
         return Ok(Vec::new());
     }
     if before.trim_start().starts_with("import ") {
-        return Ok(modules(&current, file));
+        // After `import app.` only what follows is to be written.
+        let typed = before.trim_start().trim_start_matches("import ").trim_start();
+        let written = typed.rfind('.').map_or("", |i| &typed[..=i]);
+        let mut found = modules(&current, file);
+        found.retain_mut(|item| {
+            let rest = item.label.strip_prefix(written).map(str::to_string);
+            rest.map(|rest| item.label = rest).is_some()
+        });
+        return Ok(found);
     }
     let signature = !before.contains('{') && (before.contains(" uses ") || before.trim_start().starts_with("uses "));
     if signature {
@@ -198,14 +264,29 @@ pub fn complete(workspace: &mut Workspace, params: CompletionParams) -> Result<V
         return Ok(DECLARATIONS.iter().map(|(l, s)| plain(l, CompletionItemKind::SNIPPET, Some(s))).collect());
     }
 
-    let (changed, _) = patched(&source, offset);
-    let analysis = workspace.what_if(&[(path, changed)])?;
+    let mut analysis = None;
+    for changed in repairs(&source, offset) {
+        let tried = workspace.probe(&path, changed)?;
+        let found = !tried.index.completions.is_empty();
+        analysis = Some(tried);
+        if found {
+            break;
+        }
+    }
+    let analysis = analysis.ok_or("nothing to complete")?;
     let mut items: Vec<CompletionItem> =
         analysis.index.completions.iter().map(|item| convert(item, &source)).collect();
     // The parentheses are already there.
     if source[word_end..].starts_with('(') {
         for item in items.iter_mut().filter(|i| i.insert_text.as_deref().is_some_and(|t| t.contains('('))) {
             item.insert_text = None;
+            item.insert_text_format = None;
+        }
+    }
+    // `name|: value` renames the argument: the colon is there.
+    if source[word_end..].starts_with(':') {
+        for item in items.iter_mut().filter(|i| i.label.ends_with(':')) {
+            item.insert_text = Some(item.label.trim_end_matches(':').to_string());
             item.insert_text_format = None;
         }
     }
@@ -263,4 +344,18 @@ fn postfix(source: &str, line_start: usize, dot: usize) -> Vec<CompletionItem> {
             item
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closes_what_a_line_opened() {
+        let closers = |line: &str| unclosed(line).into_iter().rev().collect::<String>();
+        assert_eq!(closers("find(users: List<Us"), ">)");
+        assert_eq!(closers("print(\"a {b.c("), ")}\")");
+        assert_eq!(closers("if a < b {"), "");
+        assert_eq!(closers("x = \"\\{ (\" + [1"), "]");
+    }
 }

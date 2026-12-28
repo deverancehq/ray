@@ -520,3 +520,170 @@ fn completes_a_name_that_already_has_parentheses() {
         assert!(!item["insertText"].as_str().is_some_and(|t| t.contains('(')), "{item}");
     }
 }
+
+const SWEEP_MAIN: &str = include_str!("sweep/main.rose");
+const SWEEP_SHAPES: &str = include_str!("sweep/shapes.rose");
+
+const KEYWORDS: &str = "import type function public fails fail try or match if else for in while return mutable uses \
+                        test expect parallel true false none break continue";
+
+/// The words of a line that are code, with their columns: not comments, nor
+/// the text of strings, but what is between braces in one.
+fn code_words(line: &str) -> Vec<(usize, &str)> {
+    let (mut out, mut quoted, mut braces) = (Vec::new(), false, false);
+    let mut chars = line.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '"' if !braces => quoted = !quoted,
+            '{' if quoted => braces = true,
+            '}' if quoted => braces = false,
+            '/' if !quoted && line[at..].starts_with("//") => break,
+            _ if (!quoted || braces) && (c.is_ascii_alphabetic() || c == '_') => {
+                let mut end = at + 1;
+                while let Some(&(i, c)) = chars.peek() {
+                    if !(c.is_ascii_alphanumeric() || c == '_') {
+                        break;
+                    }
+                    end = i + 1;
+                    chars.next();
+                }
+                out.push((at, &line[at..end]));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// What the editor had closed by itself and is still after the cursor.
+fn autoclosed(typed: &str) -> String {
+    let mut open = Vec::new();
+    for c in typed.chars() {
+        match c {
+            '"' if open.last() == Some(&'"') => {
+                open.pop();
+            }
+            '"' => open.push('"'),
+            '(' => open.push(')'),
+            '[' => open.push(']'),
+            '{' => open.push('}'),
+            ')' | ']' | '}' if open.last() == Some(&c) => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    // The brace of a block comes with its own line.
+    if typed.trim_end().ends_with('{') {
+        open.pop();
+    }
+    open.into_iter().rev().collect()
+}
+
+/// Hover and definition on every name, and completion while each one is typed,
+/// both over existing code and as new code.
+#[test]
+fn every_name_can_be_explained_followed_and_completed() {
+    let sandbox = Sandbox::new("lsp-sweep");
+    sandbox.write("roseline.toml", "[package]\nname = \"sweep\"\n");
+    sandbox.write("source/shapes.rose", SWEEP_SHAPES);
+    sandbox.write("source/main.rose", SWEEP_MAIN);
+    let mut server = Server::start(&sandbox);
+    let mut missing = Vec::new();
+    for (file, source) in [("source/main.rose", SWEEP_MAIN), ("source/shapes.rose", SWEEP_SHAPES)] {
+        server.open(file, source);
+        let uri = server.uri(file);
+        let lines: Vec<&str> = source.lines().collect();
+        for (number, line) in lines.iter().enumerate() {
+            let mut previous = "";
+            for (column, word) in code_words(line) {
+                let before = &line[..column];
+                let declares = ["function", "type", "for", "mutable"].contains(&previous)
+                    || (before.trim().is_empty() || before == "public ") && line[column + word.len()..].starts_with(" = ");
+                previous = word;
+                if KEYWORDS.split(' ').any(|k| k == word) || before.trim_end() == "test" {
+                    continue;
+                }
+                let place = format!("{file}:{}:{} `{word}` in `{}`", number + 1, column + 1, line.trim());
+                let params = json!({ "textDocument": { "uri": uri }, "position": { "line": number, "character": column + 1 } });
+                let definition = server.request("textDocument/definition", params.clone());
+                if server.request("textDocument/hover", params).is_null() {
+                    missing.push(format!("hover {place}"));
+                }
+                if definition.is_null() {
+                    missing.push(format!("definition {place}"));
+                    continue;
+                }
+                let start = &definition["range"]["start"];
+                let itself = definition["uri"] == uri.as_str() && start["line"] == number && start["character"] == column;
+                if itself || declares || word.len() < 2 || before.starts_with("import ") {
+                    continue;
+                }
+                let typed = format!("{before}{}", &word[..2]);
+                let over = format!("{typed}{}", &line[column + word.len()..]);
+                let new = format!("{typed}{}", autoclosed(&typed));
+                for changed in [over, new] {
+                    let mut text = lines.clone();
+                    text[number] = &changed;
+                    server.change(file, &(text.join("\n") + "\n"));
+                    let at = json!({ "textDocument": { "uri": uri }, "position": { "line": number, "character": typed.len() } });
+                    let found = server.request("textDocument/completion", at);
+                    let named = format!("{word}:");
+                    if !labels(&found).iter().any(|l| l == word || *l == named) {
+                        missing.push(format!("completion of {place}, typed as `{}`", changed.trim()));
+                    }
+                }
+                server.change(file, source);
+            }
+        }
+    }
+    assert!(missing.is_empty(), "{} missing:\n{}", missing.len(), missing.join("\n"));
+}
+
+#[test]
+fn completes_over_what_is_left_open() {
+    let (_sandbox, mut server) = project("lsp-open");
+    let call = "  print(total([figure]) + origin.x)";
+    for (typed, wanted) in [
+        ("  x = (\n  print(\"a\")\n  tot", "total"),
+        ("  x = [1,\n  tot", "total"),
+        ("  print(\"{tot", "total"),
+        ("  if tot", "total"),
+        ("  for item in [figure] {\n  }\n  while fig", "figure"),
+    ] {
+        let text = MAIN.replace(call, typed);
+        server.change(M, &text);
+        let found = server.at("textDocument/completion", M, &text, typed, json!({}));
+        assert!(labels(&found).iter().any(|l| l == wanted), "{typed}: {found}");
+    }
+    // Plain text has no names to offer.
+    let text = MAIN.replace(call, "  print(\"tot");
+    server.change(M, &text);
+    let found = server.at("textDocument/completion", M, &text, "  print(\"tot", json!({}));
+    assert_eq!(found, json!([]), "{found}");
+    // Only what is not written yet is inserted after `import app.`.
+    let text = MAIN.replace("import app.shapes", "import app.sha");
+    server.change(M, &text);
+    let found = server.at("textDocument/completion", M, &text, "import app.sha", json!({}));
+    assert_eq!(labels(&found), ["shapes"]);
+}
+
+#[test]
+fn documentation_reaches_every_place_it_shows() {
+    let (_sandbox, mut server) = project("lsp-docs");
+    let text = MAIN.replace(
+        "  print(total([figure]) + origin.x)",
+        "  print(total([figure]) + origin.x)\n  _ = \"a\".trim()\n  _ = shapes.area(figure)",
+    );
+    server.change(M, &text);
+    let doc = "The surface it covers.";
+    let found = server.at("textDocument/completion", M, &text, "_ = shapes.ar", json!({}));
+    let item = found.as_array().expect("items").iter().find(|i| i["label"] == "area").expect("area");
+    assert_eq!(item["documentation"]["value"], doc, "{item}");
+    let found = server.at("textDocument/signatureHelp", M, &text, "_ = shapes.area(", json!({}));
+    assert_eq!(found["signatures"][0]["documentation"]["value"], doc, "{found}");
+    for (before, expected) in [("  pri", "Writes a line"), ("\"a\".tri", "Without the spaces")] {
+        let found = server.at("textDocument/hover", M, &text, before, json!({}));
+        assert!(found["contents"]["value"].as_str().is_some_and(|v| v.contains(expected)), "{before}: {found}");
+    }
+}

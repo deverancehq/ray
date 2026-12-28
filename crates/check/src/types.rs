@@ -23,8 +23,13 @@ fn written(expr: &TypeExpr) -> Span {
 }
 
 fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
-    if expr.path.last().is_some_and(|p| p == crate::index::CURSOR) {
-        crate::body::offer_types(env, module);
+    if expr.path.iter().any(|p| p == crate::index::CURSOR) {
+        // `shapes.|` asks for the types of that module alone.
+        let prefix = match expr.path.as_slice() {
+            [prefix, last] if last == crate::index::CURSOR => Some(prefix.as_str()),
+            _ => None,
+        };
+        crate::body::offer_types(env, module, prefix);
         return Type::Unknown;
     }
     let name = expr.path.join(".");

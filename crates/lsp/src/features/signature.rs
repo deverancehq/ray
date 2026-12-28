@@ -1,3 +1,4 @@
+use crate::builtins;
 use crate::features::completion::patched;
 use crate::text;
 use crate::workspace::Workspace;
@@ -10,7 +11,7 @@ pub fn help(workspace: &mut Workspace, params: SignatureHelpParams) -> Result<Op
     let offset = text::offset(&source, position.position);
     // The call is usually half written: complete it before looking.
     let (changed, cursor) = patched(&source, offset);
-    let analysis = workspace.what_if(&[(path.clone(), changed)])?;
+    let analysis = workspace.probe(&path, changed)?;
     let Some(file) = analysis.file(&path) else { return Ok(None) };
     let around = |start: u32, end: u32| start < cursor as u32 && cursor as u32 <= end;
     let call = analysis
@@ -25,10 +26,18 @@ pub fn help(workspace: &mut Workspace, params: SignatureHelpParams) -> Result<Op
         .iter()
         .find(|(span, ..)| span.start <= cursor as u32 && cursor as u32 <= span.end)
         .map_or(call.arguments.len(), |(_, parameter, _)| *parameter);
+    // The name before the parenthesis says what is called.
+    let written = &analysis.source(file)[call.span.start as usize..call.span.end as usize];
+    let callee = written.find('(').and_then(|paren| analysis.index.at(file, call.span.start + paren as u32));
+    let documentation = callee.and_then(|o| {
+        let symbol = &analysis.index.symbols[o.symbol];
+        let own = symbol.documentation.clone();
+        own.or_else(|| symbol.definition.is_none().then(|| builtins::documentation(&symbol.detail)).flatten())
+    });
     Ok(Some(SignatureHelp {
         signatures: vec![SignatureInformation {
             label: call.label.clone(),
-            documentation: call.documentation.clone().map(Documentation::String),
+            documentation: documentation.as_deref().map(crate::features::documented),
             parameters: Some(
                 call.parameters
                     .iter()

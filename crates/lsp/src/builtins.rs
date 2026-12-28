@@ -28,8 +28,18 @@ fn find(key: &str) -> Option<(u32, usize)> {
     })
 }
 
-/// Where the built-in that `detail` describes, as hover shows it, is listed.
-pub fn location(detail: &str) -> Option<Location> {
+/// The first type listed with `member`.
+fn any(member: &str) -> Option<(u32, usize)> {
+    SOURCE.lines().find_map(|text| {
+        let (base, rest) = text.split_once('.')?;
+        let named = rest.strip_prefix(member)?.starts_with(['(', ':', '<']);
+        named.then(|| find(&format!("{base}.{member}")))?
+    })
+}
+
+/// The line that lists the built-in `detail` describes, as hover shows it,
+/// and where its name ends.
+fn listed(detail: &str) -> Option<(u32, usize)> {
     let (what, rest) = detail.split_once(' ')?;
     let found = match what {
         "type" | "permission" => find(detail),
@@ -39,11 +49,26 @@ pub fn location(detail: &str) -> Option<Location> {
             let path = rest.split(['(', ':']).next()?;
             let base = path.split(['<', '.']).next()?;
             let member = path.rsplit('.').next()?;
-            find(&format!("{base}.{member}"))
+            // A type of yours over a built-in one, such as `type Id = Text`.
+            find(&format!("{base}.{member}")).or_else(|| any(member))
         }
         _ => None,
     };
-    let (line, end) = found?;
+    found
+}
+
+/// What is written above the line of a built-in.
+pub fn documentation(detail: &str) -> Option<String> {
+    let (line, _) = listed(detail)?;
+    let above: Vec<&str> = SOURCE.lines().take(line as usize).collect();
+    let lines = above.iter().rev().map_while(|l| l.strip_prefix("///"));
+    let mut lines: Vec<&str> = lines.map(str::trim_start).collect();
+    lines.reverse();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+pub fn location(detail: &str) -> Option<Location> {
+    let (line, end) = listed(detail)?;
     // The name is the last word of what was looked for.
     let written = &SOURCE.lines().nth(line as usize)?[..end];
     let start = written.rfind([' ', '.']).map_or(0, |i| i + 1);

@@ -1,3 +1,5 @@
+use crate::builtins;
+use crate::features::markdown;
 use crate::text;
 use crate::workspace::Workspace;
 use lsp_types::*;
@@ -9,8 +11,10 @@ pub fn hover(workspace: &mut Workspace, params: HoverParams) -> Result<Option<Ho
     let Some(found) = analysis.index.at(file, offset) else { return Ok(None) };
     let symbol = &analysis.index.symbols[found.symbol];
     let mut value = format!("```rose\n{}\n```", symbol.detail);
-    if let Some(documentation) = &symbol.documentation {
-        value.push_str(&format!("\n\n{documentation}"));
+    let documentation = symbol.documentation.clone();
+    let builtin = || symbol.definition.is_none().then(|| builtins::documentation(&symbol.detail)).flatten();
+    if let Some(documentation) = documentation.or_else(builtin) {
+        value.push_str(&format!("\n\n{}", markdown(&documentation)));
     }
     if let Some(span) = symbol.type_definition {
         if let Some(uri) = analysis.uri(span.file) {

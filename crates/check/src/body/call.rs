@@ -594,7 +594,9 @@ impl FnContext<'_, '_> {
             .collect();
         let label = format!("{callee}({})", shown.join(", "));
         self.env.record_call(Call { span, label, parameters: shown.clone(), arguments, documentation: None });
-        let typing = args.iter().any(|a| matches!(&a.value.kind, ast::ExprKind::Name(n) if n == CURSOR));
+        let typing = args.iter().any(|a| {
+            a.name.as_deref() == Some(CURSOR) || matches!(&a.value.kind, ast::ExprKind::Name(n) if n == CURSOR)
+        });
         if typing {
             for (i, (name, _)) in params.iter().enumerate() {
                 if slots[i].is_some_and(|a| a.name.is_some()) {

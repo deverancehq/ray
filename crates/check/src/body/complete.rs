@@ -39,18 +39,26 @@ impl FnContext<'_, '_> {
             self.offer_function(&name, id, None);
         }
         for name in constants {
-            self.env.offer(item(name, SymbolKind::Constant, "constant"));
+            let id = self.env.scopes[self.module].constants[&name].item;
+            let mut offered = item(name, SymbolKind::Constant, "constant");
+            offered.documentation = self.env.constant_documentation(id);
+            self.env.offer(offered);
         }
         for (name, ty) in types {
-            if matches!(self.env.program.types[ty].kind, TypeKind::Record(_)) {
-                let mut offered = item(name.clone(), SymbolKind::Type, "record");
+            // Records and `type Id = Text` are built by their name.
+            if matches!(self.env.program.types[ty].kind, TypeKind::Record(_) | TypeKind::Newtype(_)) {
+                let mut offered = item(name.clone(), SymbolKind::Type, "type");
                 offered.insert = Some(format!("{name}($1)$0"));
+                offered.documentation = self.env.documentation(self.env.type_symbol(ty));
                 self.env.offer(offered);
             }
         }
         for (name, ty) in variants {
             let detail = self.env.type_name(&Type::Named(ty));
-            self.env.offer(item(name, SymbolKind::Variant, detail));
+            let symbol = self.env.member_symbol(ty, &name, SymbolKind::Variant);
+            let mut offered = item(name, SymbolKind::Variant, detail);
+            offered.documentation = self.env.documentation(symbol);
+            self.env.offer(offered);
         }
         let imports: Vec<String> = self.env.imports[self.module].keys().cloned().collect();
         for name in imports {
@@ -78,6 +86,7 @@ impl FnContext<'_, '_> {
             &signature.params,
         );
         offered.import = import.map(str::to_string);
+        offered.documentation = self.env.function_documentation(id);
         self.env.offer(offered);
     }
 
@@ -86,19 +95,29 @@ impl FnContext<'_, '_> {
         let scope = &self.env.scopes[module];
         let functions: Vec<(String, usize)> =
             scope.functions.iter().filter(|(_, s)| s.public).map(|(n, s)| (n.clone(), s.item)).collect();
-        let types: Vec<String> = scope.types.iter().filter(|(_, s)| s.public).map(|(n, _)| n.clone()).collect();
-        let constants: Vec<String> = scope.constants.iter().filter(|(_, s)| s.public).map(|(n, _)| n.clone()).collect();
-        let variants: Vec<String> = scope.variants.iter().filter(|(_, s)| s.public).map(|(n, _)| n.clone()).collect();
+        let types: Vec<(String, usize)> =
+            scope.types.iter().filter(|(_, s)| s.public).map(|(n, s)| (n.clone(), s.item)).collect();
+        let constants: Vec<(String, usize)> =
+            scope.constants.iter().filter(|(_, s)| s.public).map(|(n, s)| (n.clone(), s.item)).collect();
+        let variants: Vec<(String, usize)> =
+            scope.variants.iter().filter(|(_, s)| s.public).map(|(n, s)| (n.clone(), s.item.0)).collect();
         for (name, id) in functions {
             self.offer_function(&name, id, import);
         }
-        let others = types
-            .into_iter()
-            .map(|n| (n, SymbolKind::Type))
-            .chain(constants.into_iter().map(|n| (n, SymbolKind::Constant)))
-            .chain(variants.into_iter().map(|n| (n, SymbolKind::Variant)));
-        for (name, kind) in others {
+        let mut others = Vec::new();
+        for (name, id) in types {
+            others.push((SymbolKind::Type, self.env.documentation(self.env.type_symbol(id)), name));
+        }
+        for (name, id) in constants {
+            others.push((SymbolKind::Constant, self.env.constant_documentation(id), name));
+        }
+        for (name, ty) in variants {
+            let symbol = self.env.member_symbol(ty, &name, SymbolKind::Variant);
+            others.push((SymbolKind::Variant, self.env.documentation(symbol), name));
+        }
+        for (kind, documentation, name) in others {
             let mut offered = item(name, kind, "");
+            offered.documentation = documentation;
             offered.import = import.map(str::to_string);
             self.env.offer(offered);
         }
@@ -111,7 +130,10 @@ impl FnContext<'_, '_> {
             if let TypeKind::Record(fields) = self.env.program.types[*id].kind.clone() {
                 for field in fields {
                     let detail = self.env.type_name(&field.ty);
-                    self.env.offer(item(field.name, SymbolKind::Field, detail));
+                    let symbol = self.env.member_symbol(*id, &field.name, SymbolKind::Field);
+                    let mut offered = item(field.name, SymbolKind::Field, detail);
+                    offered.documentation = self.env.documentation(symbol);
+                    self.env.offer(offered);
                 }
             }
             if let Some(&module) = self.env.type_module.get(&declared) {
@@ -156,6 +178,7 @@ impl FnContext<'_, '_> {
                 if fits {
                     let mut offered = item(&name, SymbolKind::Method, crate::record::signature(self.env, id, &name));
                     offered = call(offered, &signature.params[1..]);
+                    offered.documentation = self.env.function_documentation(id);
                     self.env.offer(offered);
                 }
             }
@@ -175,14 +198,27 @@ impl FnContext<'_, '_> {
                 if self.env.instance_of.get(first).map_or(*first, |i| i.0) == declared);
             if fits {
                 let offered = item(&name, SymbolKind::Method, crate::record::signature(self.env, id, &name));
-                let offered = call(offered, &signature.params[1..]);
+                let mut offered = call(offered, &signature.params[1..]);
+                offered.documentation = self.env.function_documentation(id);
                 self.env.offer(offered);
             }
         }
     }
 
     /// Types, where a type is expected.
-    pub fn offer_types(&mut self, module: usize) {
+    pub fn offer_types(&mut self, module: usize, prefix: Option<&str>) {
+        if let Some(&(ModuleRef::User(target), _)) = prefix.and_then(|p| self.env.imports[module].get(p)) {
+            for (name, symbol) in &self.env.scopes[target].types.clone() {
+                if symbol.public {
+                    self.env.offer(item(name.clone(), SymbolKind::Type, "type"));
+                }
+            }
+            return;
+        }
+        let modules: Vec<String> = self.env.imports[module].keys().cloned().collect();
+        for name in modules {
+            self.env.offer(item(name, SymbolKind::Module, "module"));
+        }
         for name in ["Text", "Integer", "Decimal", "Float", "Boolean", "Bytes", "List", "Map"] {
             self.env.offer(item(name, SymbolKind::Type, "built-in"));
         }

@@ -71,6 +71,14 @@ impl Workspace {
         found
     }
 
+    /// A quick look at `path` as if it read `text`: only its own bodies are
+    /// checked, enough to know what is written around the cursor.
+    pub fn probe(&self, path: &Path, text: String) -> Result<Analysis, String> {
+        let mut overlay = self.open.clone();
+        overlay.insert(path.to_path_buf(), text);
+        Analysis::focused(path, &overlay)
+    }
+
     /// An analysis of the project with one file replaced, without keeping it.
     pub fn what_if(&self, changes: &[(PathBuf, String)]) -> Result<Analysis, String> {
         let mut overlay = self.open.clone();

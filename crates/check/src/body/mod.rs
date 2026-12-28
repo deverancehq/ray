@@ -21,8 +21,8 @@ use rose_syntax::ast::{self, ItemKind};
 /// Prefix of the synthetic tests built from documentation examples.
 pub const EXAMPLE: char = '\u{1}';
 
-pub fn offer_types(env: &mut Env, module: usize) {
-    FnContext::bare(env, module).offer_types(module);
+pub fn offer_types(env: &mut Env, module: usize, prefix: Option<&str>) {
+    FnContext::bare(env, module).offer_types(module, prefix);
 }
 
 pub fn check_all(env: &mut Env) {

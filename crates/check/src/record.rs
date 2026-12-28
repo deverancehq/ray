@@ -65,6 +65,20 @@ impl Env<'_> {
         }
     }
 
+    /// The documentation of a symbol, for the list of completions.
+    pub fn documentation(&self, symbol: Option<usize>) -> Option<String> {
+        self.index.as_ref()?.symbols[symbol?].documentation.clone()
+    }
+
+    pub fn function_documentation(&self, id: usize) -> Option<String> {
+        self.documentation(self.function_symbols.get(&id).copied())
+    }
+
+    pub fn constant_documentation(&self, id: usize) -> Option<String> {
+        let at = self.constants[id].name_span;
+        self.documentation(self.index.as_ref()?.find(at, SymbolKind::Constant))
+    }
+
     /// Something the language itself gives, which only has an explanation.
     pub fn record_builtin_at(&mut self, at: Span, kind: SymbolKind, detail: &str, documentation: Option<&str>) {
         let symbol = self.declare_symbol(detail, kind, None, detail.to_string());
