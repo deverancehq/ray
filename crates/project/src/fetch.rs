@@ -12,10 +12,11 @@ pub struct Request<'a> {
 }
 
 impl Request<'_> {
+    /// Shorthands are expanded, so both spellings are one package.
     pub fn source(&self) -> String {
         match self.member {
-            Some(member) => format!("{}#{member}", self.git),
-            None => self.git.to_string(),
+            Some(member) => format!("{}#{member}", expand(self.git)),
+            None => expand(self.git),
         }
     }
 }
@@ -79,6 +80,26 @@ fn clone(url: &str, tag: &str, into: &Path) -> bool {
         .is_ok_and(|s| s.success())
 }
 
+/// `github/a/b` stands for `github.com/a/b`.
+const PROVIDERS: &[(&str, &str)] = &[
+    ("github", "github.com"),
+    ("gitlab", "gitlab.com"),
+    ("bitbucket", "bitbucket.org"),
+    ("codeberg", "codeberg.org"),
+    ("sourcehut", "git.sr.ht"),
+    ("gitea", "gitea.com"),
+    ("gitee", "gitee.com"),
+    ("huggingface", "huggingface.co"),
+];
+
+fn expand(git: &str) -> String {
+    let shorthand = git.split_once('/').and_then(|(name, path)| {
+        let host = PROVIDERS.iter().find(|p| p.0 == name)?.1;
+        Some(format!("{host}/{path}"))
+    });
+    shorthand.unwrap_or_else(|| git.to_string())
+}
+
 /// `github.com/a/b` is shorthand for its HTTPS URL.
 fn url(git: &str) -> String {
     if git.contains("://") || git.starts_with('/') || git.contains('@') {
@@ -89,7 +110,7 @@ fn url(git: &str) -> String {
 }
 
 fn download(request: &Request, work: &Path, store: &Path) -> Result<(PathBuf, String)> {
-    let url = url(request.git);
+    let url = url(&expand(request.git));
     let version = request.version;
     let tags = match request.member {
         Some(member) => vec![format!("{member}@{version}")],
@@ -156,4 +177,18 @@ fn find_member(repository: &Path, name: &str) -> Result<PathBuf> {
         }
     }
     Err(format!("the repository has no package `{name}` in its workspace"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_shorthands_become_https_urls() {
+        assert_eq!(url(&expand("github/a/b")), "https://github.com/a/b");
+        assert_eq!(url(&expand("sourcehut/~a/b")), "https://git.sr.ht/~a/b");
+        for untouched in ["github.com/a/b", "https://example.com/a", "/srv/github/a", "git@github.com:a/b"] {
+            assert_eq!(expand(untouched), untouched);
+        }
+    }
 }

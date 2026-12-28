@@ -13,7 +13,7 @@ pub struct Spec {
 
 /// `host/owner/repository[#member]@version`
 pub fn parse_spec(spec: &str) -> Result<Spec> {
-    let usage = "use `roseline add host/user/repo@1.2.0` (or `repo#package@1.2.0` for a monorepo)";
+    let usage = "use `roseline add github/user/repo@1.2.0` (or `repo#package@1.2.0` for a monorepo)";
     let (source, version) = spec.rsplit_once('@').ok_or(usage)?;
     let (git, member) = match source.split_once('#') {
         Some((git, member)) => (git, Some(member.to_string())),

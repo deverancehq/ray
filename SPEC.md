@@ -171,6 +171,21 @@ stripe = { git = "https://github.com/someone/stripe-rose", version = "2.1.0", al
 roseline add github.com/someone/stripe-rose@2.1.0
 ```
 
+A provider name can replace its host: `github/someone/stripe-rose`. The same works in `git =`.
+
+| Shorthand | Host |
+|---|---|
+| `github/` | `github.com` |
+| `gitlab/` | `gitlab.com` |
+| `bitbucket/` | `bitbucket.org` |
+| `codeberg/` | `codeberg.org` |
+| `sourcehut/` | `git.sr.ht` |
+| `gitea/` | `gitea.com` |
+| `gitee/` | `gitee.com` |
+| `huggingface/` | `huggingface.co` |
+
+Any other host or URL is written in full.
+
 `add` downloads the package, shows the permissions it asks for, records it in `roseline.toml` and pins its hash in `roseline.lock`. `check` and `build` download what is missing and verify the hash. Packages are stored once in `~/.cache/roseline/`, read-only; there is no `rose_modules`.
 
 There is no registry, by design: dependencies come from Git repositories. Each package has a single version and there are no install scripts. A dependency cannot exceed its `allow`.
