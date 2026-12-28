@@ -436,3 +436,118 @@ fn a_limited_permission_reaches_only_what_it_names() {
         assert!(!refused.status.success() && text(&refused).contains("no permission"), "{}", text(&refused));
     }
 }
+
+/// Opens a WebSocket by hand, with the key and answer of RFC 6455.
+fn upgrade(port: u16) -> std::net::TcpStream {
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(20))).expect("timeout");
+    let request = "GET /chat HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+    stream.write_all(request.as_bytes()).expect("send");
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        stream.read_exact(&mut byte).expect("head");
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8_lossy(&head);
+    assert!(head.starts_with("HTTP/1.1 101") && head.contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), "{head}");
+    stream
+}
+
+/// A masked frame with a mask of zeros, which leaves the payload as it is.
+fn frame(first: u8, payload: &str) -> Vec<u8> {
+    let mut out = vec![first, 0x80 | payload.len() as u8, 0, 0, 0, 0];
+    out.extend_from_slice(payload.as_bytes());
+    out
+}
+
+fn answer(stream: &mut std::net::TcpStream) -> (u8, Vec<u8>) {
+    let mut head = [0; 2];
+    stream.read_exact(&mut head).expect("frame");
+    let mut payload = vec![0; head[1] as usize];
+    stream.read_exact(&mut payload).expect("payload");
+    (head[0], payload)
+}
+
+#[test]
+fn a_web_socket_talks_both_ways_and_rejects_bad_frames() {
+    let sandbox = Sandbox::new("websocket");
+    let port = std::net::TcpListener::bind("127.0.0.1:0").expect("port").local_addr().expect("address").port();
+    let source = format!(
+        r#"import http
+import process
+import websockets
+
+function echo(socket: websockets.Socket) {{
+  while true {{
+    match socket.receive() {{
+      message: Text? => {{
+        text = message or break
+        match socket.send("echo {{text}}") {{
+          _ => {{}}
+          error: websockets.Error => break
+        }}
+      }}
+      error: websockets.Error => break
+    }}
+  }}
+}}
+
+function handle(request: http.Request): http.Reply {{
+  return websockets.accept(request, echo)
+}}
+
+function talk(address: Text): Text fails websockets.Error uses network {{
+  socket = try websockets.connect(address)
+  try socket.send("x".repeat(70000))
+  long = (try socket.receive()) or ""
+  socket.close()
+  return "{{long.length}}"
+}}
+
+function main() uses console, listen, network, process {{
+  if process.arguments().length > 0 {{
+    match talk("ws://127.0.0.1:{port}/") {{
+      length: Text => print(length)
+      error: websockets.Error => print(error.message)
+    }}
+    return
+  }}
+  match http.serve(address: "127.0.0.1", port: {port}, handler: handle) {{
+    _ => print("stopped")
+    error: http.Error => print(error.message)
+  }}
+}}
+"#
+    );
+    sandbox.write("w.rose", &source);
+    ok(&sandbox, ".", &["build", "w.rose", "-o", "socket"]);
+    let _server = Running(Command::new(sandbox.path.join("socket")).spawn().expect("server"));
+    for attempt in 0.. {
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            break;
+        }
+        assert!(attempt < 100, "the server did not start");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+
+    let client = Command::new(sandbox.path.join("socket")).arg("client").output().expect("client");
+    assert!(client.status.success() && text(&client).contains("70005"), "{}", text(&client));
+
+    // A message in two parts, with a ping between them.
+    let mut stream = upgrade(port);
+    let mut sent = frame(0x01, "Hel");
+    sent.extend(frame(0x89, "are you there"));
+    sent.extend(frame(0x80, "lo"));
+    stream.write_all(&sent).expect("send");
+    assert_eq!(answer(&mut stream), (0x8A, b"are you there".to_vec()));
+    assert_eq!(answer(&mut stream), (0x81, b"echo Hello".to_vec()));
+    stream.write_all(&frame(0x88, "")).expect("close");
+    assert_eq!(answer(&mut stream).0, 0x88);
+
+    // A client that does not mask breaks the protocol.
+    let mut stream = upgrade(port);
+    stream.write_all(&[0x81, 0x02, b'h', b'i']).expect("send");
+    let (first, reason) = answer(&mut stream);
+    assert_eq!((first, reason), (0x88, vec![0x03, 0xEA]));
+}

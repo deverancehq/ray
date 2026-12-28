@@ -516,6 +516,8 @@ The libraries are written in Rose and imported by their bare name, such as `impo
 | `crypto` | `sign(data:, privateKey:)`, `verify(data:, signature:, publicKey:)` (Ed25519); `sharedSecret(privateKey:, publicKey:)` (X25519) | |
 | `crypto` | `signWithPem(data:, privateKey:)`, `verifyWithPem(data:, signature:, publicKey:)`: RSA or ECDSA with SHA-256 | |
 | `channels` | `channel(capacity)`; `send`, `receive`, `close` | |
+| `websockets` | `connect(url, timeout:)`; on a socket `send`, `receive`, `close` | `network` to open |
+| `websockets` | `accept(request, handler)`, the reply of an `http.serve` handler | |
 | `sqlite` | `open(path)`; `execute`, `executeWith`, `query`, `queryWith` | `files` to open |
 | `postgres` | `connect(...)`; `execute`, `executeWith`, `query`, `queryWith` | `network` to open |
 | `random` | `integer(minimum:, maximum:)`, `float`, `boolean`, `choose`, `shuffle` | `random` |
@@ -586,6 +588,23 @@ match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.repl
 - Limits: 64 KiB of headers, 10 MiB of body, `timeout` to send a request (30000 milliseconds by default). `Transfer-Encoding` is rejected.
 - `serveSecure(address:, port:, certificate:, key:, handler:)` is the same over TLS 1.2 or later, with PEM files.
 - A panic in a handler answers 500 and the server goes on; what that request had allocated is not given back. Running out of stack still ends the program.
+
+## WebSockets
+
+```rose
+function handle(request: http.Request): http.Reply {
+  return websockets.accept(request, socket => chat(socket))
+}
+
+socket = try websockets.connect("wss://example.com/chat")
+try socket.send("hello")
+message = (try socket.receive()) or return     // `none` once either side has closed
+```
+
+- The server side is an `http.serve` or `serveSecure` connection: the handler of `accept` runs on it and it closes when nothing holds the socket. It counts among the 512 while that handler runs.
+- Messages are text, up to 10 MiB. Pings are answered while receiving. Binary messages are refused.
+- `receive` waits without limit. A server that stops ends the sockets it accepted.
+- A browser lets any page open a socket: check `request.headers.get("origin")` before `accept` when the connection carries a user's session.
 
 ## Bytes and TCP
 

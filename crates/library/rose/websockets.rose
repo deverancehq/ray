@@ -1,0 +1,34 @@
+import http { Reply, Request, reply }
+
+/// An open WebSocket. It closes by itself when nothing holds it.
+public native type Socket
+
+public type Error { message: Text }
+
+/// Connects to a `ws://` or `wss://` address. `timeout` is in milliseconds, to
+/// connect and for each send.
+public native function connect(url: Text, timeout: Integer = 30000): Socket fails Error
+  uses network
+
+public native function send(socket: Socket, message: Text): Unit fails Error
+
+/// The next message, waiting for it; `none` once either side has closed.
+public native function receive(socket: Socket): Text? fails Error
+
+public native function close(socket: Socket)
+
+/// The reply of an `http.serve` handler that turns the request into a
+/// WebSocket and runs `handler` on it until it returns. A browser lets any
+/// page connect: check the `origin` header first when that matters.
+public function accept(request: Request, handler: (Socket) => Unit): Reply {
+  upgrade = request.headers.get("upgrade") or ""
+  version = request.headers.get("sec-websocket-version") or ""
+  key = request.headers.get("sec-websocket-key") or ""
+  if request.method != "GET" or upgrade.toLowerCase() != "websocket" or version != "13" or key == "" {
+    return reply(status: 400, body: "expected a WebSocket")
+  }
+  remember(key, handler: handler)
+  return reply(status: 101, body: "")
+}
+
+native function remember(key: Text, handler: (Socket) => Unit)

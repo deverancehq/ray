@@ -91,7 +91,7 @@ pub fn show(p: &Perm) -> String {
 
 /// Host of a URL whose authority is fully known at compile time.
 pub fn literal_host(prefix: &str, complete: bool) -> Option<String> {
-    let rest = prefix.strip_prefix("https://").or_else(|| prefix.strip_prefix("http://"))?;
+    let rest = ["https://", "http://", "wss://", "ws://"].iter().find_map(|scheme| prefix.strip_prefix(scheme))?;
     let authority = match rest.find(['/', '?', '#']) {
         Some(end) => &rest[..end],
         None if complete => rest,

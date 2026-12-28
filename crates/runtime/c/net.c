@@ -324,6 +324,7 @@ void *rose_tls_accept(void *server, int socket) {
 
 int rose_tls_read(void *session, void *to, int n) { return ssl.read(session, to, n); }
 int rose_tls_write(void *session, const void *from, int n) { return ssl.write(session, from, n); }
+int rose_tls_pending(void *session) { return ssl.pending(session); }
 void rose_tls_close(void *session) {
     ssl.shutdown(session);
     ssl.free(session);

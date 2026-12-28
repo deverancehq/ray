@@ -240,6 +240,7 @@ static void *serve(void *argument) {
             if (status > 0) respond_status(c, status);
             break;
         }
+        rose_websocket_forget();
         const Text *method = PTR(Text, PTR(Record, request)->fields[0]);
         bool head_only = !strcmp(method->data, "HEAD");
         Val reply = answer(server, request);
@@ -247,6 +248,17 @@ static void *serve(void *argument) {
             respond_status(c, 500);
             break;
         }
+        if (rose_websocket_pending() && PTR(Record, reply)->fields[0] == 101) {
+            rose_release(reply, &reply_type);
+            /* The connection is the socket's from here on. */
+            rose_websocket_run(c->socket, c->tls, input.data, input.len);
+            rose_free(input.data);
+            sem_post(&server->slots);
+            free(c);
+            __atomic_sub_fetch(&rose_running, 1, __ATOMIC_SEQ_CST);
+            return 0;
+        }
+        rose_websocket_forget();
         keep = keep && served + 1 < REQUESTS_PER_CONNECTION && !__atomic_load_n(&server->stopping, __ATOMIC_RELAXED);
         bool sent = send_reply(c, reply, keep, head_only);
         rose_release(reply, &reply_type);
@@ -319,6 +331,7 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t 
     }
     close(listener);
     __atomic_store_n(&server.stopping, true, __ATOMIC_RELAXED);
+    rose_websockets_stop();
     for (int i = 0; i < CONNECTIONS; i++) sem_wait(&server.slots); /* let requests finish */
     sem_destroy(&server.slots);
     return rose_status_error("cancelled: another task failed", error);

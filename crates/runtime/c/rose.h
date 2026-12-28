@@ -81,6 +81,20 @@ void rose_map_set(Val map, Val key, Val value, const RoseType *t);
 int64_t rose_equals(Val a, Val b, const RoseType *t);
 Val rose_show(Val v, const RoseType *t);
 
+/* net.c */
+int rose_dial(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error);
+void *rose_tls_client(int socket, const char *name);
+int rose_tls_read(void *session, void *to, int n);
+int rose_tls_write(void *session, const void *from, int n);
+int rose_tls_pending(void *session);
+void rose_tls_close(void *session);
+
+/* websocket.c */
+void rose_websocket_forget(void);
+bool rose_websocket_pending(void);
+void rose_websocket_run(int socket, void *tls, const char *early, size_t n);
+void rose_websockets_stop(void);
+
 /* buffer.c */
 typedef struct { char *data; size_t len, cap; } Buffer;
 void rose_buffer_add(Buffer *b, const char *s, size_t n);
