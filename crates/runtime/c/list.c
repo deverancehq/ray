@@ -39,6 +39,11 @@ Val rose_list_get(Val v, int64_t index, const RoseType *t) {
 }
 
 int64_t rose_list_contains(Val v, Val item, const RoseType *t) {
+    if (t->a->kind == K_TEXT) {
+        for (int64_t i = 0; i < L(v)->len; i++)
+            if (rose_text_equals(L(v)->items[i], item)) return 1;
+        return 0;
+    }
     for (int64_t i = 0; i < L(v)->len; i++)
         if (rose_equals(L(v)->items[i], item, t->a)) return 1;
     return 0;

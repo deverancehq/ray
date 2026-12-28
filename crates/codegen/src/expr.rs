@@ -16,6 +16,13 @@ impl Lowering<'_, '_> {
                 let v = self.value(inner);
                 self.call("rose_box", &[("i64", &v)])
             }
+            ExprKind::Constant(function) => {
+                let slot = format!("@constant.{function}");
+                self.emitter.module.declare(format!("{slot} = internal global i64 0"));
+                let make = format!("@rose.{function}");
+                let descriptor = self.emitter.descriptor(&e.ty);
+                self.call("rose_constant", &[("ptr", &slot), ("ptr", &make), ("ptr", &descriptor)])
+            }
             ExprKind::Guard { value, check, allowed } => {
                 let v = self.value(value);
                 let names: Vec<String> = allowed.iter().map(|a| self.emitter.module.cstring(a)).collect();

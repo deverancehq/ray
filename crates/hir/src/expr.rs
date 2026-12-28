@@ -84,6 +84,8 @@ pub enum ExprKind {
         builtin: Builtin,
         args: Vec<Expr>,
     },
+    /// A constant that holds references: built once by its function.
+    Constant(usize),
     /// A path or program that a limited permission must allow.
     Guard {
         value: Box<Expr>,

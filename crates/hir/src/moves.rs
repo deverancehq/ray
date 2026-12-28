@@ -173,7 +173,8 @@ fn expr(e: &mut Expr, live: &mut Live) {
         | ExprKind::Float(_)
         | ExprKind::Boolean(_)
         | ExprKind::Text(_)
-        | ExprKind::None => {}
+        | ExprKind::None
+        | ExprKind::Constant(_) => {}
         ExprKind::Pop(p) => place(p, live),
         ExprKind::Map(entries) => {
             for (key, value) in entries.iter_mut().rev() {

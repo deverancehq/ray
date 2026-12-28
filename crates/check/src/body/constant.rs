@@ -3,7 +3,7 @@
 use super::context::FnContext;
 use super::expr::unknown;
 use crate::types;
-use rose_hir::{Builtin, Expr, ExprKind, Type};
+use rose_hir::{Block, Builtin, Expr, ExprKind, Function, Stmt, Type};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast;
 
@@ -28,7 +28,36 @@ impl FnContext<'_, '_> {
             return unknown(used_at);
         }
         value.span = used_at;
-        value
+        // A list, a map or a record is allocated: build it once, not at each use.
+        let holds_references = matches!(
+            types::repr(self.env, &value.ty),
+            Type::List(_) | Type::Map(..) | Type::Optional(_) | Type::Named(_)
+        );
+        if !holds_references {
+            return value;
+        }
+        let function = match self.env.constant_functions.get(&id) {
+            Some(&function) => function,
+            None => {
+                let function = self.env.program.functions.len();
+                let ty = value.ty.clone();
+                let mut built = Function {
+                    name: "constant".into(),
+                    params: Vec::new(),
+                    locals: Vec::new(),
+                    ret: ty.clone(),
+                    fails: None,
+                    body: Block { stmts: vec![Stmt::Return(Some(value))], locals: Vec::new() },
+                    span: constant.value.span,
+                };
+                rose_hir::mark_moves(&mut built);
+                self.env.program.functions.push(built);
+                self.env.constant_functions.insert(id, function);
+                function
+            }
+        };
+        let ty = self.env.program.functions[function].ret.clone();
+        Expr { kind: ExprKind::Constant(function), ty, fails: None, span: used_at }
     }
 }
 
@@ -63,7 +92,8 @@ fn plain(e: &Expr) -> bool {
         | ExprKind::Float(_)
         | ExprKind::Boolean(_)
         | ExprKind::Text(_)
-        | ExprKind::None => true,
+        | ExprKind::None
+        | ExprKind::Constant(_) => true,
         ExprKind::Some(a) | ExprKind::Not(a) | ExprKind::Negate(a) => plain(a),
         ExprKind::Binary { left, right, .. } => plain(left) && plain(right),
         ExprKind::Concat(items)

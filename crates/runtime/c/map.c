@@ -48,7 +48,14 @@ static uint64_t hash(uint64_t h, Val v, const RoseType *t) {
     }
 }
 
+/* Keys that are their own value need no walk of their type. */
+static bool scalar(const RoseType *t) { return t->kind == K_INTEGER || t->kind == K_DECIMAL || t->kind == K_BOOLEAN; }
+
 static uint64_t bucket(const Map *m, Val key) {
+    if (scalar(m->key)) {
+        uint64_t x = ((uint64_t)key ^ seed) * 0x9E3779B97F4A7C15ull;
+        return (x ^ (x >> 32)) & (uint64_t)(m->buckets - 1);
+    }
     uint64_t h = hash(1469598103934665603ull ^ seed, key, m->key);
     return (h ^ (h >> 32)) & (uint64_t)(m->buckets - 1);
 }
@@ -93,10 +100,17 @@ static void compact(Map *m) {
 int64_t rose_map_find(Val v, Val key) {
     Map *m = M(v);
     if (!m->buckets) return -1;
+    bool plain = scalar(m->key);
+    /* `has`, then read, then write: the same key several times in a row. */
+    int64_t recent = __atomic_load_n(&m->recent, __ATOMIC_RELAXED);
+    if (plain && recent < m->used && m->keys[recent] == key && rose_entry(m, recent)) return recent;
     uint64_t at = bucket(m, key);
     while (m->index[at]) {
         int64_t entry = m->index[at] - 1;
-        if (rose_entry(m, entry) && rose_equals(m->keys[entry], key, m->key)) return entry;
+        if (rose_entry(m, entry) && (plain ? m->keys[entry] == key : rose_equals(m->keys[entry], key, m->key))) {
+            __atomic_store_n(&m->recent, entry, __ATOMIC_RELAXED);
+            return entry;
+        }
         at = (at + 1) & (uint64_t)(m->buckets - 1);
     }
     return -1;

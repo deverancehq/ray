@@ -41,6 +41,7 @@ typedef struct {
     /* Entries in order, `len` live ones among the first `used` slots. */
     int64_t used;
     unsigned char *gone;
+    int64_t recent; /* the entry found last: a hint, checked before use */
 } Map;
 
 static inline bool rose_entry(const Map *m, int64_t slot) { return !m->gone || !m->gone[slot]; }
@@ -84,6 +85,7 @@ void rose_map_set(Val map, Val key, Val value, const RoseType *t);
 
 /* value.c */
 int64_t rose_equals(Val a, Val b, const RoseType *t);
+int64_t rose_text_equals(Val a, Val b);
 Val rose_show(Val v, const RoseType *t);
 
 /* net.c */

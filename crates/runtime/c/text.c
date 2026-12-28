@@ -17,6 +17,22 @@ Val rose_text(const char *data, int64_t len) {
     return VAL(t);
 }
 
+/* Reading a text character by character must not allocate: the one byte texts
+ * are made once and are immortal. */
+static struct { int64_t rc, len, characters, cursor; char data[8]; } letters[128];
+
+__attribute__((constructor)) static void make_letters(void) {
+    for (int i = 0; i < 128; i++) {
+        letters[i].rc = -1;
+        letters[i].len = letters[i].characters = 1;
+        letters[i].data[0] = (char)i;
+    }
+}
+
+static Val piece(const char *data, int64_t len) {
+    return len == 1 && !(data[0] & 0x80) ? VAL(&letters[(unsigned char)data[0]]) : rose_text(data, len);
+}
+
 Val rose_cstring(const char *s) { return rose_text(s, (int64_t)strlen(s)); }
 
 #define T(v) PTR(Text, v)
@@ -89,6 +105,9 @@ static int64_t byte_of(Val v, int64_t index) {
 }
 
 int64_t rose_text_compare(Val a, Val b) {
+    unsigned char first = (unsigned char)T(a)->data[0], other = (unsigned char)T(b)->data[0];
+    /* Decided by the first byte in most cases; empty texts end in zero. */
+    if (first != other && T(a)->len && T(b)->len) return first < other ? -1 : 1;
     int64_t n = T(a)->len < T(b)->len ? T(a)->len : T(b)->len;
     int c = memcmp(T(a)->data, T(b)->data, (size_t)n);
     if (c) return c < 0 ? -1 : 1;
@@ -169,7 +188,17 @@ Val rose_text_slice(Val v, int64_t from, int64_t to) {
     if (to > total) to = total;
     if (to <= from) return rose_text("", 0);
     int64_t start = byte_of(v, from);
-    return rose_text(T(v)->data + start, byte_of(v, to) - start);
+    int64_t end;
+    if (to - from <= 4 && total != T(v)->len) {
+        /* A few characters: walk on from the start rather than search again. */
+        const char *data = T(v)->data;
+        end = start;
+        for (int64_t i = from; i < to; i++)
+            do end++; while (end < T(v)->len && !starts_character(data[end]));
+    } else {
+        end = byte_of(v, to);
+    }
+    return piece(T(v)->data + start, end - start);
 }
 
 Val rose_text_to_integer(Val v) {

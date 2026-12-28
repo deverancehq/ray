@@ -1,3 +1,5 @@
+#include <pthread.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,8 +11,55 @@ static bool counting;
 const RoseType rose_type_text = { K_TEXT, "Text", 0, 0, 0, 0 };
 const RoseType rose_type_integer = { K_INTEGER, "Integer", 0, 0, 0, 0 };
 
+/* Small objects come and go by the million, far more than `malloc` keeps at
+ * hand. Each thread holds on to what it frees, by the size `malloc` really
+ * gave. The address sanitizer must see every free, so it gets none of this. */
+#define LARGEST 120
+#define CLASSES ((LARGEST + 8) / 16)
+/* Per size: generous for a program of one thread, small once there are many. */
+#define KEPT (rose_threaded ? 1000 : 100000)
+
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define NO_CACHE 1
+#endif
+#endif
+
+typedef struct Spare { struct Spare *next; } Spare;
+static _Thread_local struct { Spare *first; int count; } spare[CLASSES];
+static _Thread_local bool registered;
+static pthread_key_t leaving;
+
+/* A thread that ends gives everything back. */
+static void drain(void *unused) {
+    (void)unused;
+    for (int i = 0; i < CLASSES; i++) {
+        while (spare[i].first) {
+            Spare *next = spare[i].first->next;
+            free(spare[i].first);
+            spare[i].first = next;
+        }
+        spare[i].count = 0;
+    }
+}
+
+__attribute__((constructor)) static void prepare_cache(void) { pthread_key_create(&leaving, drain); }
+
 void *rose_alloc(size_t size) {
-    void *p = calloc(1, size ? size : 1);
+    void *p = 0;
+#ifndef NO_CACHE
+    if (size && size <= LARGEST) {
+        /* `malloc` gives 24, 40, 56...: the class that fits. */
+        size_t i = size <= 24 ? 0 : (size - 9) / 16;
+        if (spare[i].first) {
+            p = spare[i].first;
+            spare[i].first = spare[i].first->next;
+            spare[i].count--;
+            memset(p, 0, size);
+        }
+    }
+#endif
+    if (!p) p = calloc(1, size ? size : 1);
     if (!p) rose_panic("out of memory", "");
     if (counting) __atomic_add_fetch(&live, 1, __ATOMIC_RELAXED);
     return p;
@@ -26,10 +75,30 @@ void *rose_realloc(void *p, size_t size) {
 void rose_free(void *p) {
     if (!p) return;
     if (counting) __atomic_sub_fetch(&live, 1, __ATOMIC_RELAXED);
+#ifndef NO_CACHE
+    size_t usable = malloc_usable_size(p);
+    if (usable >= 24 && usable <= LARGEST) {
+        size_t i = (usable - 24) / 16;
+        if (spare[i].count < KEPT) {
+            if (!registered) {
+                registered = true;
+                pthread_setspecific(leaving, spare);
+            }
+            Spare *kept = p;
+            kept->next = spare[i].first;
+            spare[i].first = kept;
+            spare[i].count++;
+            return;
+        }
+    }
+#endif
     free(p);
 }
 
+static void drop_constants(void);
+
 void rose_leak_report(void) {
+    if (counting) drop_constants();
     if (counting && live != 0) {
         fprintf(stderr, "leak: %lld objects not freed\n", (long long)live);
         _Exit(99);
@@ -115,8 +184,15 @@ static void destroy(Val v, const RoseType *t) {
     rose_free(PTR(void, v));
 }
 
+/* Out of line, so that the common case, a count going down, saves no registers
+ * and can be inlined where it is used. */
+__attribute__((noinline)) static void release_last(Val v, const RoseType *t);
+
 void rose_release(Val v, const RoseType *t) {
-    if (!dropped(v, t)) return;
+    if (__builtin_expect(dropped(v, t), 0)) release_last(v, t);
+}
+
+static void release_last(Val v, const RoseType *t) {
     if (depth >= DEPTH) {
         if (waiting == room) {
             room = room ? room * 2 : 64;
@@ -146,7 +222,7 @@ static void retain_if(Val v, const RoseType *t) {
     if (rose_heap(t)) rose_retain(v);
 }
 
-static Val clone(Val v, const RoseType *t) {
+static Val duplicate(Val v, const RoseType *t) {
     switch (t->kind) {
     case K_LIST: {
         List *l = PTR(List, v);
@@ -182,11 +258,50 @@ static Val clone(Val v, const RoseType *t) {
 }
 
 /* Copy on write: leaves `*slot` with a value nobody else can see. */
-void rose_unique(Val *slot, const RoseType *t) {
+__attribute__((noinline)) static void copy_shared(Val *slot, const RoseType *t) {
     Val v = *slot;
-    if (__atomic_load_n(PTR(int64_t, v), __ATOMIC_ACQUIRE) == 1) return;
-    *slot = clone(v, t);
+    *slot = duplicate(v, t);
     rose_release(v, t);
+}
+
+void rose_unique(Val *slot, const RoseType *t) {
+    if (__builtin_expect(__atomic_load_n(PTR(int64_t, *slot), __ATOMIC_ACQUIRE) != 1, 0)) copy_shared(slot, t);
+}
+
+/* Constants are built on first use and live as long as the program. */
+typedef struct Root { Val value; const RoseType *type; struct Root *next; } Root;
+static Root *roots;
+static pthread_mutex_t building = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+
+Val rose_constant(Val *slot, Val (*make)(void), const RoseType *t) {
+    Val v = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
+    if (v) return v;
+    pthread_mutex_lock(&building);
+    v = *slot;
+    if (!v) {
+        v = make();
+        if (v && rose_heap(t) && !immortal(v)) {
+            *PTR(int64_t, v) = -1;
+            Root *root = malloc(sizeof *root);
+            if (!root) rose_panic("out of memory", "");
+            *root = (Root){ v, t, roots };
+            roots = root;
+        }
+        __atomic_store_n(slot, v, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&building);
+    return v;
+}
+
+/* For the leak detector: newest first, as a constant may hold an older one. */
+static void drop_constants(void) {
+    while (roots) {
+        Root *root = roots;
+        roots = root->next;
+        *PTR(int64_t, root->value) = 1;
+        rose_release(root->value, root->type);
+        free(root);
+    }
 }
 
 Val rose_box(Val v) {

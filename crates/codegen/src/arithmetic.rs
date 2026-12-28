@@ -53,7 +53,10 @@ impl Lowering<'_, '_> {
                 _ => self.exact(op, l, r, repr == Type::Decimal, span),
             },
             Equal | NotEqual => {
-                let equal = if self.emitter.heap(ty) {
+                let equal = if repr == Type::Text {
+                    let v = self.call("rose_text_equals", &[("i64", l), ("i64", r)]);
+                    self.body.value(format!("icmp ne i64 {v}, 0"))
+                } else if self.emitter.heap(ty) {
                     let descriptor = self.emitter.descriptor(ty);
                     let v = self.call("rose_equals", &[("i64", l), ("i64", r), ("ptr", &descriptor)]);
                     self.body.value(format!("icmp ne i64 {v}, 0"))

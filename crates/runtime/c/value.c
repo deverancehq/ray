@@ -8,6 +8,15 @@ static int64_t fields_equal(const Val *a, const Val *b, const RoseVariant *varia
     return 1;
 }
 
+/* Comparing with a literal is common: decided without looking at the type. */
+int64_t rose_text_equals(Val a, Val b) {
+    if (a == b) return 1;
+    const Text *x = PTR(Text, a), *y = PTR(Text, b);
+    /* Most different texts differ in the length or the first byte: the zero
+     * that ends an empty one is compared too. */
+    return x->len == y->len && x->data[0] == y->data[0] && !memcmp(x->data, y->data, (size_t)x->len);
+}
+
 int64_t rose_equals(Val a, Val b, const RoseType *t) {
     switch (t->kind) {
     case K_FLOAT: { double x, y; memcpy(&x, &a, 8); memcpy(&y, &b, 8); return x == y; }
