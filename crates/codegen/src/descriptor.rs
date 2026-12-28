@@ -2,8 +2,8 @@
 use crate::function::Emitter;
 use rose_hir::{Field, Type, TypeKind};
 
-const KINDS: [&str; 11] =
-    ["unit", "integer", "decimal", "float", "boolean", "text", "list", "map", "optional", "record", "union"];
+const KINDS: [&str; 12] =
+    ["unit", "integer", "decimal", "float", "boolean", "text", "list", "map", "optional", "record", "union", "function"];
 
 fn kind(name: &str) -> usize {
     KINDS.iter().position(|k| *k == name).unwrap_or(0)
@@ -22,7 +22,10 @@ impl Emitter<'_> {
 
     /// Whether values are reference counted.
     pub fn heap(&self, ty: &Type) -> bool {
-        matches!(self.repr(ty), Type::Text | Type::List(_) | Type::Map(..) | Type::Optional(_) | Type::Named(_))
+        matches!(
+            self.repr(ty),
+            Type::Text | Type::List(_) | Type::Map(..) | Type::Optional(_) | Type::Named(_) | Type::Function(..)
+        )
     }
 
     pub fn descriptor(&mut self, ty: &Type) -> String {
@@ -54,6 +57,7 @@ impl Emitter<'_> {
                 a = self.descriptor(inner);
                 ("optional", "Optional".into())
             }
+            Type::Function(..) => ("function", "Function".into()),
             Type::Named(id) => {
                 let def = self.program.types[*id].clone();
                 let (kind_name, list) = match &def.kind {
@@ -70,6 +74,21 @@ impl Emitter<'_> {
         let body = format!(
             "%RoseType {{ i64 {}, ptr {shown}, ptr {a}, ptr {b}, i64 {count}, ptr {variants} }}",
             kind(kind_name)
+        );
+        self.module.define_global(&name, &body);
+        name
+    }
+
+    /// The record of values a closure holds.
+    pub fn captures(&mut self, types: &[Type]) -> String {
+        let fields: Vec<Field> =
+            types.iter().map(|ty| Field { name: "capture".into(), ty: ty.clone() }).collect();
+        let variants = self.variants(&[("captures".into(), fields)]);
+        let name = self.module.global("captures");
+        let shown = self.module.cstring("captures");
+        let body = format!(
+            "%RoseType {{ i64 {}, ptr {shown}, ptr null, ptr null, i64 1, ptr {variants} }}",
+            kind("record")
         );
         self.module.define_global(&name, &body);
         name

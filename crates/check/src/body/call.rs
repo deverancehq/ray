@@ -30,12 +30,17 @@ impl FnContext<'_, '_> {
                 }
                 None => {
                     let receiver = self.expr(base, None);
+                    // A record field holding a function.
+                    if let Some((index, ty @ Type::Function(..))) = self.record_field(&receiver.ty, name) {
+                        let field = node(ExprKind::Field { base: Box::new(receiver), index }, ty, *name_span);
+                        return self.apply(field, args, span);
+                    }
                     self.method(receiver, name, type_args, args, *name_span, span)
                 }
             },
             _ => {
-                self.error("type", callee.span, "this cannot be called");
-                unknown(span)
+                let callee = self.expr(callee, None);
+                self.apply(callee, args, span)
             }
         }
     }

@@ -4,6 +4,7 @@ mod builtins;
 mod call;
 mod context;
 mod expr;
+mod lambda;
 mod matching;
 mod methods;
 mod operators;

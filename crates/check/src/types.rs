@@ -14,7 +14,11 @@ pub fn resolve(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
 
 fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
     let name = expr.path.join(".");
-    let args: Vec<Type> = expr.args.iter().map(|a| resolve(env, module, a)).collect();
+    let mut args: Vec<Type> = expr.args.iter().map(|a| resolve(env, module, a)).collect();
+    if name.is_empty() {
+        let result = args.pop().unwrap_or(Type::Unknown);
+        return Type::Function(args, Box::new(result));
+    }
     let arity = match name.as_str() {
         "List" => 1,
         "Map" => 2,

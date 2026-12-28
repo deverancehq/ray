@@ -12,6 +12,8 @@ pub enum Type {
     Map(Box<Type>, Box<Type>),
     Optional(Box<Type>),
     Named(TypeId),
+    /// Parameters and result.
+    Function(Vec<Type>, Box<Type>),
     /// Produced after an error so it is not reported twice.
     Unknown,
 }

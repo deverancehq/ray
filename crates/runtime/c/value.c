@@ -83,6 +83,7 @@ static void show(Buffer *b, Val v, const RoseType *t, bool nested) {
         break;
     case K_RECORD: show_fields(b, PTR(Record, v)->fields, &t->variants[0]); break;
     case K_UNION: show_fields(b, PTR(Union, v)->fields, &t->variants[PTR(Union, v)->tag]); break;
+    case K_FUNCTION: rose_buffer_str(b, "function"); break;
     default: rose_buffer_scalar(b, v, t->kind);
     }
 }

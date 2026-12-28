@@ -67,6 +67,12 @@ void rose_release(Val v, const RoseType *t) {
     }
     case K_OPTIONAL: rose_release(PTR(Box, v)->value, t->a); break;
     case K_RECORD: release_fields(PTR(Record, v)->fields, &t->variants[0]); break;
+    case K_FUNCTION: {
+        Record *closure = PTR(Record, v);
+        const RoseType *captures = PTR(const RoseType, closure->fields[1]);
+        release_fields(closure->fields + 2, &captures->variants[0]);
+        break;
+    }
     case K_UNION: release_fields(PTR(Union, v)->fields, &t->variants[PTR(Union, v)->tag]); break;
     }
     rose_free(PTR(void, v));

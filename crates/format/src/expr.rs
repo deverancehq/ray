@@ -2,6 +2,14 @@ use crate::printer::Printer;
 use rose_syntax::ast::*;
 
 impl Printer<'_> {
+    fn lambda_param(&mut self, param: &LambdaParam) {
+        self.push(&param.name);
+        if let Some(ty) = &param.ty {
+            self.push(": ");
+            self.type_expr(ty);
+        }
+    }
+
     pub fn expr(&mut self, e: &Expr) {
         match &e.kind {
             // Literals are copied: underscores and escapes stay as written.
@@ -72,6 +80,20 @@ impl Printer<'_> {
                 }
             }
             ExprKind::Match { subject, arms } => self.match_block(subject, arms, e.span.end),
+            ExprKind::Lambda { params, body, braced } => {
+                // The source tells whether a single parameter had parentheses.
+                if self.slice(e.span).starts_with('(') {
+                    self.list(("(", ")"), params, false, |p| p.span, |p, param| p.lambda_param(param));
+                } else if let Some(param) = params.first() {
+                    self.lambda_param(param);
+                }
+                self.push(" => ");
+                if *braced {
+                    self.block(body);
+                } else if let Some(Stmt { kind: StmtKind::Expr(value), .. }) = body.stmts.first() {
+                    self.expr(value);
+                }
+            }
             ExprKind::Group(inner) => {
                 self.push("(");
                 self.expr(inner);

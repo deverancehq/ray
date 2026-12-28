@@ -1,0 +1,46 @@
+type Op { name: Text, run: (Integer) => Integer }
+
+function apply(values: List<Integer>, change: (Integer) => Integer): List<Integer> {
+  mutable result: List<Integer> = []
+  for value in values {
+    result.push(change(value))
+  }
+  return result
+}
+
+function double(n: Integer): Integer {
+  return n * 2
+}
+
+function adder(amount: Integer): (Integer) => Integer {
+  return n => n + amount
+}
+
+function shout(text: Text) uses console {
+  print(text.toUpperCase())
+}
+
+function each(names: List<Text>, act: (Text) => Unit) {
+  for name in names {
+    act(name)
+  }
+}
+
+function main() uses console {
+  offset = 10
+  print(apply([1, 2], change: n => n + offset))
+  print(apply([1, 2], change: double))
+  print(apply([1, 2], change: adder(100)))
+  ops = [Op(name: "double", run: double), Op(name: "plus", run: adder(1))]
+  for op in ops {
+    print("{op.name} {op.run(20)} {ops[0].run(1)}")
+  }
+  prefix = "item"
+  compose = (a: Integer) => {
+    inner = (b: Integer) => "{prefix} {a + b}"
+    return apply([a], change: x => x + 1)[0] + inner(offset).length
+  }
+  print(compose(5))
+  each(["a", "b"], act: name => shout("{prefix} {name}"))
+  each(["c"], act: shout)
+}

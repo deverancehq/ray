@@ -1,6 +1,7 @@
 //! Lowers the typed program to textual LLVM IR.
 mod arithmetic;
 mod builtin;
+mod closure;
 mod descriptor;
 mod expr;
 mod function;

@@ -86,6 +86,7 @@ impl FnContext<'_, '_> {
             A::Binary { op, left, right } => self.binary(*op, left, right, expected, span),
             A::Try { value, or_fail } => self.try_expr(value, or_fail.as_ref(), expected, span),
             A::Match { subject, arms } => self.match_expr(subject, arms, expected, span),
+            A::Lambda { params, body, braced } => self.lambda(params, body, *braced, expected, span),
         }
     }
 
@@ -167,6 +168,9 @@ impl FnContext<'_, '_> {
         }
         if let Some((ty, variant)) = self.env.lookup(self.module, &[name.to_string()], |s| &s.variants) {
             return self.construct_variant(ty, variant, &[], span);
+        }
+        if let Some(function) = self.env.lookup(self.module, &[name.to_string()], |s| &s.functions) {
+            return self.function_value(function, name, span);
         }
         let mut d = Diagnostic::error("name", span, format!("`{name}` does not exist"));
         d = d.help(match name {

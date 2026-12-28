@@ -167,6 +167,17 @@ fn expr(e: &mut Expr, live: &mut Live) {
             expr(left, live);
         }
         ExprKind::Match { stmt: s, .. } => stmt(s, live),
+        ExprKind::Closure { captures, .. } => {
+            for c in captures.iter_mut().rev() {
+                expr(c, live);
+            }
+        }
+        ExprKind::Apply { callee, args } => {
+            for a in args.iter_mut().rev() {
+                expr(a, live);
+            }
+            expr(callee, live);
+        }
         ExprKind::Try { call, on_error } => {
             if let Some(h) = on_error {
                 expr(&mut h.error, live);
@@ -190,6 +201,7 @@ fn borrow(e: &mut Expr, live: &mut Live) {
 fn can_jump(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Match { .. } => true,
+        ExprKind::Apply { callee, args } => can_jump(callee) || args.iter().any(can_jump),
         ExprKind::Some(a) | ExprKind::Not(a) | ExprKind::Negate(a) | ExprKind::Field { base: a, .. } => can_jump(a),
         ExprKind::Index { base, index } => can_jump(base) || can_jump(index),
         ExprKind::Concat(items)

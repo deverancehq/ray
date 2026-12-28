@@ -89,6 +89,10 @@ pub enum ExprKind {
     Try { call: Box<Expr>, on_error: Option<OnError> },
     /// A `match` used as a value: every arm stores into `result`.
     Match { stmt: Box<Stmt>, result: LocalId },
+    /// A function value: `captures` become its trailing parameters.
+    Closure { function: usize, captures: Vec<Expr> },
+    /// A call of a function value.
+    Apply { callee: Box<Expr>, args: Vec<Expr> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

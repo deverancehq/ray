@@ -14,7 +14,8 @@ static void object_fields(Buffer *b, const Val *values, const RoseVariant *varia
 
 static void encode(Buffer *b, Val v, const RoseType *t) {
     switch (t->kind) {
-    case K_UNIT: rose_buffer_str(b, "null"); break;
+    case K_UNIT:
+    case K_FUNCTION: rose_buffer_str(b, "null"); break;
     case K_TEXT: rose_buffer_quoted(b, PTR(Text, v)->data, (size_t)PTR(Text, v)->len); break;
     case K_FLOAT: {
         double d;

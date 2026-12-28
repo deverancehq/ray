@@ -94,6 +94,12 @@ impl FnContext<'_, '_> {
     fn return_stmt(&mut self, value: Option<&ast::Expr>, span: Span) -> Stmt {
         let ret = self.ret.clone();
         match value {
+            // A lambda whose result is not known yet.
+            Some(e) if ret == Type::Unknown => {
+                let value = self.expr(e, None);
+                self.ret = value.ty.clone();
+                Stmt::Return(Some(value))
+            }
             Some(e) => {
                 if ret == Type::Unit {
                     self.env.report(

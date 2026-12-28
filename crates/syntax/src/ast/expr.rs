@@ -1,9 +1,16 @@
-use super::{Arm, TypeExpr};
+use super::{Arm, Block, TypeExpr};
 use rose_source::Span;
 
 #[derive(Clone, Debug)]
 pub struct Expr {
     pub kind: ExprKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct LambdaParam {
+    pub name: String,
+    pub ty: Option<TypeExpr>,
     pub span: Span,
 }
 
@@ -99,4 +106,6 @@ pub enum ExprKind {
     Try { value: Box<Expr>, or_fail: Option<OrFail> },
     Group(Box<Expr>),
     Match { subject: Box<Expr>, arms: Vec<Arm> },
+    /// `x => value` or `(a, b) => { ... }`.
+    Lambda { params: Vec<LambdaParam>, body: Block, braced: bool },
 }

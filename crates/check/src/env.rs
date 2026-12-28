@@ -103,6 +103,10 @@ impl<'a> Env<'a> {
             Type::Map(k, v) => format!("Map<{}, {}>", self.type_name(k), self.type_name(v)),
             Type::Optional(t) => format!("{}?", self.type_name(t)),
             Type::Named(id) => self.program.types[*id].name.clone(),
+            Type::Function(params, result) => {
+                let params = params.iter().map(|p| self.type_name(p)).collect::<Vec<_>>().join(", ");
+                format!("({params}) => {}", self.type_name(result))
+            }
             Type::Unknown => "?".into(),
         }
     }

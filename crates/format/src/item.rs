@@ -69,6 +69,13 @@ impl Printer<'_> {
     }
 
     pub fn type_expr(&mut self, t: &TypeExpr) {
+        if t.path.is_empty() {
+            let (result, params) = t.args.split_last().expect("a function type has a result");
+            self.list(("(", ")"), params, false, |a| a.span, Self::type_expr);
+            self.push(" => ");
+            self.type_expr(result);
+            return;
+        }
         self.push(&t.path.join("."));
         if !t.args.is_empty() {
             self.list(("<", ">"), &t.args, false, |a| a.span, Self::type_expr);

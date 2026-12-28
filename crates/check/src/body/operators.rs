@@ -69,6 +69,9 @@ impl FnContext<'_, '_> {
         }
         let base = repr(self.env, &l.ty);
         let numeric = matches!(base, Type::Integer | Type::Decimal | Type::Float);
+        if matches!(base, Type::Function(..)) {
+            self.error("type", span, "functions cannot be compared");
+        }
         let valid = match op {
             A::Add | A::Subtract | A::Multiply | A::Divide => numeric,
             A::Remainder => base == Type::Integer,

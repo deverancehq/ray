@@ -113,6 +113,9 @@ impl Parser<'_> {
 
     fn primary(&mut self) -> Result<Expr> {
         let start = self.span();
+        if self.at_lambda() {
+            return self.lambda();
+        }
         let token = self.peek().clone();
         let kind = match token {
             TokenKind::Integer(digits) => {
@@ -158,6 +161,49 @@ impl Parser<'_> {
             _ => return Err(self.error("expected an expression")),
         };
         Ok(Expr { kind, span: start.to(self.previous_span()) })
+    }
+
+    fn at_lambda(&self) -> bool {
+        match self.peek() {
+            TokenKind::Ident(_) => matches!(self.peek_at(1), TokenKind::Punct("=>")),
+            TokenKind::Punct("(") => {
+                let mut depth = 0;
+                for n in 0.. {
+                    match self.peek_at(n) {
+                        TokenKind::Punct("(") => depth += 1,
+                        TokenKind::Punct(")") => depth -= 1,
+                        TokenKind::Eof => return false,
+                        _ => {}
+                    }
+                    if depth == 0 {
+                        return matches!(self.peek_at(n + 1), TokenKind::Punct("=>"));
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn lambda(&mut self) -> Result<Expr> {
+        let start = self.span();
+        let param = |p: &mut Self| {
+            let (name, span) = p.ident("a parameter name")?;
+            let ty = if p.eat(":") { Some(p.type_expr()?) } else { None };
+            Ok(LambdaParam { name, ty, span })
+        };
+        let params = if self.eat("(") { self.list(")", param)? } else { vec![param(self)?] };
+        self.expect("=>")?;
+        let braced = self.is("{");
+        let body = if braced {
+            self.block()?
+        } else {
+            let value = self.expr()?;
+            let span = value.span;
+            Block { stmts: vec![Stmt { kind: StmtKind::Expr(value), span }], span }
+        };
+        let span = start.to(self.previous_span());
+        Ok(Expr { kind: ExprKind::Lambda { params, body, braced }, span })
     }
 
     fn text_segments(&mut self, parts: Vec<TextPart>) -> Result<Vec<TextSegment>> {

@@ -121,6 +121,8 @@ impl Lowering<'_, '_> {
                 self.store("0", &slot.pointer);
                 v
             }
+            ExprKind::Closure { function, captures } => self.closure(*function, captures, &e.ty),
+            ExprKind::Apply { callee, args } => self.apply(callee, args),
             ExprKind::Try { call, on_error } => {
                 let (result, error) = self.fallible(call);
                 let failed = self.body.label("failed");

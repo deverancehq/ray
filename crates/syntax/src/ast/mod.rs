@@ -2,6 +2,6 @@ mod expr;
 mod item;
 mod stmt;
 
-pub use expr::{Arg, BinaryOp, Expr, ExprKind, OrFail, TextSegment, UnaryOp};
+pub use expr::{Arg, BinaryOp, Expr, ExprKind, LambdaParam, OrFail, TextSegment, UnaryOp};
 pub use item::{Field, Function, Import, Item, ItemKind, Module, Param, Permission, TypeDecl, TypeDef, TypeExpr, Variant};
 pub use stmt::{Arm, Block, Pattern, PatternKind, Stmt, StmtKind};

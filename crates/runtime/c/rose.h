@@ -9,7 +9,8 @@
 
 typedef int64_t Val;
 
-enum { K_UNIT, K_INTEGER, K_DECIMAL, K_FLOAT, K_BOOLEAN, K_TEXT, K_LIST, K_MAP, K_OPTIONAL, K_RECORD, K_UNION };
+enum { K_UNIT, K_INTEGER, K_DECIMAL, K_FLOAT, K_BOOLEAN, K_TEXT, K_LIST, K_MAP, K_OPTIONAL, K_RECORD, K_UNION, K_FUNCTION };
+/* A function value is a record: [code, capture descriptor, captures...]. */
 
 typedef struct RoseType RoseType;
 typedef struct { const char *name; const RoseType *type; } RoseField;
