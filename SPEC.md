@@ -197,7 +197,6 @@ build = (name: Text) => {
 - A function type is written `(A, B) => C`. A named function is also a value.
 - Parameter types come from the context, or are written.
 - They capture by value: captured variables are read-only inside.
-- They cannot fail: use `match try` inside, or a `for` loop.
 - Their permissions are charged to the function that writes them, which is where the value is created.
 
 ## Generics
