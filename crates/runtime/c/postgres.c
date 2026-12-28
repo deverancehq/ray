@@ -292,10 +292,10 @@ static void destroy(Handle *h) {
 }
 
 Val rose_postgres_connect(Val host, int64_t port, Val database, Val user, Val password, int64_t secure,
-                          const char *const *hosts, int64_t count, Val *error) {
+                          int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
     pthread_once(&once, load);
     if (!loaded) return rose_error("could not load libcrypto.so.3", error);
-    int socket = rose_dial(host, port, 30000, hosts, count, error);
+    int socket = rose_dial(host, port, timeout, hosts, count, error);
     if (socket < 0) return 0;
     Connection *c = rose_alloc(sizeof *c);
     *c = (Connection){ .handle = { 1, destroy, -1 }, .socket = socket };

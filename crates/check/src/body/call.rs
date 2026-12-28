@@ -207,6 +207,7 @@ impl FnContext<'_, '_> {
         let signature = self.env.signatures[function].clone();
         self.record_function(function, args);
         if let Some(native) = signature.native.clone().filter(|n| n.host.is_some()) {
+            self.defaults = Some((function, usize::from(receiver.is_some())));
             return self.host_call(native, &signature, receiver, name, args, span);
         }
         let guards = self.guards(&signature);

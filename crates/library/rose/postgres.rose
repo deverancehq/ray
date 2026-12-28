@@ -6,6 +6,7 @@ public type Error { message: Text }
 
 /// `secure` encrypts with TLS and checks the certificate; without it the
 /// password is only protected by SCRAM and the data travels in the clear.
+/// `timeout` bounds, in milliseconds, connecting and waiting for each answer.
 public native function connect(
   host: Text,
   port: Integer,
@@ -13,6 +14,7 @@ public native function connect(
   user: Text,
   password: Text,
   secure: Boolean,
+  timeout: Integer = 30000,
 ): Connection fails Error uses network
 
 /// Runs a statement; how many rows it changed.

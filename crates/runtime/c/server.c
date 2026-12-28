@@ -20,7 +20,6 @@
 #define REQUEST_LIMIT (10u << 20)
 /* shortcut: a thread per connection; an event loop if thousands must stay open. */
 #define CONNECTIONS 512
-#define DEADLINE_SECONDS 30
 #define REQUESTS_PER_CONNECTION 100
 
 typedef Val (*Handler)(Val closure, Val request);
@@ -30,6 +29,7 @@ typedef struct {
     Val handler;
     void *tls; /* the context of the certificate, or null for plain HTTP */
     bool stopping;
+    int64_t timeout; /* seconds to send a request */
 } Server;
 
 typedef struct {
@@ -105,7 +105,7 @@ static bool mentions(const char *value, size_t n, const char *token) {
 static int read_request(const Connection *c, Buffer *pending, Val *out, bool *keep) {
     Buffer input = *pending;
     *pending = (Buffer){0};
-    time_t deadline = time(0) + DEADLINE_SECONDS;
+    time_t deadline = time(0) + c->server->timeout;
     char *head_end = 0;
     int status = 400;
     Val headers = rose_map_new(&rose_type_text);
@@ -266,7 +266,8 @@ static void *serve(void *argument) {
 }
 
 /* Only returns when it cannot listen or the task is cancelled. */
-static Val listen_on(Val address, int64_t port, void *tls, Val handler, Val *error) {
+static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t timeout, Val *error) {
+    if (timeout < 1 || timeout > 3600000) return rose_status_error("the timeout must be between 1 and 3600000", error);
     if (port < 1 || port > 65535) return rose_status_error("the port must be between 1 and 65535", error);
     char service[16];
     snprintf(service, sizeof service, "%d", (int)port);
@@ -285,7 +286,7 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, Val *err
     freeaddrinfo(found);
 
     rose_start_threads();
-    Server server = { .handler = handler, .tls = tls };
+    Server server = { .handler = handler, .tls = tls, .timeout = (timeout + 999) / 1000 };
     sem_init(&server.slots, 0, CONNECTIONS);
     signal(SIGPIPE, SIG_IGN);
     fflush(stdout);
@@ -323,13 +324,14 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, Val *err
     return rose_status_error("cancelled: another task failed", error);
 }
 
-Val rose_http_serve(Val address, int64_t port, Val handler, Val *error) {
-    return listen_on(address, port, 0, handler, error);
+Val rose_http_serve(Val address, int64_t port, Val handler, int64_t timeout, Val *error) {
+    return listen_on(address, port, 0, handler, timeout, error);
 }
 
-Val rose_http_serveSecure(Val address, int64_t port, Val certificate, Val key, Val handler, Val *error) {
+Val rose_http_serveSecure(Val address, int64_t port, Val certificate, Val key, Val handler, int64_t timeout,
+                          Val *error) {
     const char *why = 0;
     void *tls = rose_tls_server(PTR(Text, certificate)->data, PTR(Text, key)->data, &why);
     if (!tls) return rose_status_error(why, error);
-    return listen_on(address, port, tls, handler, error);
+    return listen_on(address, port, tls, handler, timeout, error);
 }

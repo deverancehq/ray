@@ -542,7 +542,7 @@ names: List<Text> = try database.queryWith("select name from users where id = ?"
 - `execute(sql)` and `executeWith(sql, values)` give how many rows changed; `query(sql)` and `queryWith(sql, values)` give a `List<T>`.
 - Values are never pasted into the statement. A record or a map fills `:name`; a list fills `?` in SQLite and `$1`, `$2` in PostgreSQL.
 - A record row takes the columns named like its fields; any other `T` takes the only column. `T?` accepts `NULL`, a variant without fields is stored as its name, and a `Decimal` travels as text, without loss.
-- `postgres.connect(host:, port:, database:, user:, password:, secure:)` needs `network` for the host. It speaks SCRAM-SHA-256, and TLS with `secure`. A connection is used by one call at a time.
+- `postgres.connect(host:, port:, database:, user:, password:, secure:, timeout:)` (`timeout` in milliseconds, 30000 by default) needs `network` for the host. It speaks SCRAM-SHA-256, and TLS with `secure`. A connection is used by one call at a time.
 - A SQLite database reaches only the file it was opened on: `attach` and `vacuum into` are refused. A `numeric` column that SQLite keeps as floating point is read into `Decimal` only when exact to six places.
 - SQLite is the system's `libsqlite3`. `transaction(work)` runs a `() => T fails Error` between `begin` and `commit`, with `rollback` when it fails; it is not nested, and no other task may use the connection meanwhile. There is no connection pool.
 
@@ -583,7 +583,7 @@ match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.repl
 
 - A request has `method`, `path`, `query`, `headers` and `body`; a reply has `status`, `headers` and `body`.
 - One thread per connection, at most 512 at once. A connection stays open for up to 100 requests.
-- Limits: 64 KiB of headers, 10 MiB of body, 30 seconds to send a request. `Transfer-Encoding` is rejected.
+- Limits: 64 KiB of headers, 10 MiB of body, `timeout` to send a request (30000 milliseconds by default). `Transfer-Encoding` is rejected.
 - `serveSecure(address:, port:, certificate:, key:, handler:)` is the same over TLS 1.2 or later, with PEM files.
 - A panic in a handler answers 500 and the server goes on; what that request had allocated is not given back. Running out of stack still ends the program.
 

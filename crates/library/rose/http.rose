@@ -35,7 +35,9 @@ public function jsonReply<T>(status: Integer, value: T): Reply {
 
 /// Answers requests until the task it runs in is cancelled. A connection stays
 /// open for the next request, and a panic in `handler` answers 500.
-public native function serve(address: Text, port: Integer, handler: (Request) => Reply): Unit fails Error
+/// `timeout` is how long a client has to send a request, in milliseconds,
+/// rounded up to seconds.
+public native function serve(address: Text, port: Integer, handler: (Request) => Reply, timeout: Integer = 30000): Unit fails Error
   uses listen
 
 /// Like `serve`, over TLS with the certificate chain and private key in these
@@ -46,4 +48,5 @@ public native function serveSecure(
   certificate: Text,
   key: Text,
   handler: (Request) => Reply,
+  timeout: Integer = 30000,
 ): Unit fails Error uses listen, files
