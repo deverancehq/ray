@@ -11,6 +11,8 @@ Val rose_text(const char *data, int64_t len) {
     Text *t = rose_alloc(sizeof(Text) + (size_t)len + 1);
     t->rc = 1;
     t->len = len;
+    t->characters = -1;
+    t->cursor = 0;
     memcpy(t->data, data, (size_t)len);
     return VAL(t);
 }
@@ -34,6 +36,7 @@ Val rose_text_concat(const Val *parts, int64_t count) {
     } else {
         out = rose_alloc(needed);
         out->rc = 1;
+        out->cursor = 0;
         memcpy(out->data, first->data, (size_t)first->len);
         rose_release(parts[0], &rose_type_text);
     }
@@ -43,15 +46,46 @@ Val rose_text_concat(const Val *parts, int64_t count) {
     }
     out->data[total] = 0;
     out->len = total;
+    /* What was there stays where it was: the cursor holds. */
+    out->characters = -1;
     return VAL(out);
 }
 
 static bool starts_character(char c) { return ((unsigned char)c & 0xC0) != 0x80; }
 
 int64_t rose_text_length(Val v) {
-    int64_t n = 0;
-    for (int64_t i = 0; i < T(v)->len; i++) n += starts_character(T(v)->data[i]);
+    Text *t = T(v);
+    int64_t n = __atomic_load_n(&t->characters, __ATOMIC_RELAXED);
+    if (n >= 0) return n;
+    n = 0;
+    for (int64_t i = 0; i < t->len; i++) n += starts_character(t->data[i]);
+    __atomic_store_n(&t->characters, n, __ATOMIC_RELAXED);
     return n;
+}
+
+/* The byte where character `index` starts, `index` being within the text. It
+ * walks from the nearest of the start, the end and the last place asked for, so
+ * that reading a text in order costs the same however long it is. */
+static int64_t byte_of(Val v, int64_t index) {
+    Text *t = T(v);
+    int64_t total = rose_text_length(v);
+    if (total == t->len) return index; /* ASCII */
+    if (index >= total) return t->len;
+    int64_t saved = __atomic_load_n(&t->cursor, __ATOMIC_RELAXED);
+    int64_t at = saved >> 32, byte = saved & 0xFFFFFFFF;
+    int64_t distance = index > at ? index - at : at - index;
+    if (index < distance) at = byte = 0;
+    else if (total - index < distance) at = total, byte = t->len;
+    while (at < index) {
+        do byte++; while (byte < t->len && !starts_character(t->data[byte]));
+        at++;
+    }
+    while (at > index) {
+        do byte--; while (byte > 0 && !starts_character(t->data[byte]));
+        at--;
+    }
+    __atomic_store_n(&t->cursor, at << 32 | byte, __ATOMIC_RELAXED);
+    return byte;
 }
 
 int64_t rose_text_compare(Val a, Val b) {
@@ -130,16 +164,12 @@ Val rose_text_lower(Val v) { return mapped(v, tolower); }
 
 /* Characters [from, to), clamped to the text. */
 Val rose_text_slice(Val v, int64_t from, int64_t to) {
-    int64_t index = 0, start = -1, stop = T(v)->len;
+    int64_t total = rose_text_length(v);
     if (from < 0) from = 0;
-    for (int64_t i = 0; i < T(v)->len; i++) {
-        if (!starts_character(T(v)->data[i])) continue;
-        if (index == from) start = i;
-        if (index == to) { stop = i; break; }
-        index++;
-    }
-    if (start < 0 || to <= from || stop < start) return rose_text("", 0);
-    return rose_text(T(v)->data + start, stop - start);
+    if (to > total) to = total;
+    if (to <= from) return rose_text("", 0);
+    int64_t start = byte_of(v, from);
+    return rose_text(T(v)->data + start, byte_of(v, to) - start);
 }
 
 Val rose_text_to_integer(Val v) {

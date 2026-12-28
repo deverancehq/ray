@@ -167,7 +167,7 @@ impl<'e, 'a> Lowering<'e, 'a> {
             let variable = debug.variable(&local.name, &ty, scope, &path, line);
             // A text is shown from its bytes, past the count and the length.
             let expression =
-                if ty == Type::Text { "DW_OP_deref, DW_OP_plus_uconst, 16, DW_OP_stack_value" } else { "" };
+                if ty == Type::Text { "DW_OP_deref, DW_OP_plus_uconst, 32, DW_OP_stack_value" } else { "" };
             self.emitter.module.declare("declare void @llvm.dbg.declare(metadata, metadata, metadata)".into());
             self.body.entry(&format!(
                 "call void @llvm.dbg.declare(metadata ptr {}, metadata !{variable}, metadata !DIExpression({expression})), !dbg !{at}",

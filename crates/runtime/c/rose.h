@@ -28,7 +28,10 @@ struct RoseType {
     const RoseVariant *variants;
 };
 
-typedef struct { int64_t rc; int64_t len; char data[]; } Text;
+/* `len` counts bytes. `characters` is -1 until asked for; `cursor` remembers a
+ * place of a text that is not ASCII, as `character << 32 | byte`. `Bytes` have
+ * the same layout and use neither. */
+typedef struct { int64_t rc; int64_t len; int64_t characters; int64_t cursor; char data[]; } Text;
 typedef struct { int64_t rc; int64_t len; int64_t cap; Val *items; } List;
 typedef struct {
     int64_t rc; int64_t len; int64_t cap;

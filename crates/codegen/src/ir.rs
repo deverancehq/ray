@@ -43,13 +43,15 @@ impl Module {
         }
         let name = self.global("text");
         let len = value.len();
+        let characters = value.chars().count();
         let body = format!(
-            "{{ i64, i64, [{} x i8] }} {{ i64 -1, i64 {len}, [{} x i8] c\"{}\\00\" }}, align 8",
+            "{{ i64, i64, i64, i64, [{} x i8] }} {{ i64 -1, i64 {len}, i64 {characters}, i64 0, [{} x i8] c\"{}\\00\" }}, align 8",
             len + 1,
             len + 1,
             escape(value.as_bytes())
         );
-        self.define_global(&name, &body);
+        // Not `constant`: the runtime moves the cursor of a literal too.
+        let _ = writeln!(self.globals, "{name} = private global {body}");
         let constant = format!("ptrtoint (ptr {name} to i64)");
         self.texts.insert(value.to_string(), constant.clone());
         constant
