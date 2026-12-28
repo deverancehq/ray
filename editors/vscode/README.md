@@ -1,6 +1,6 @@
 # Rose for Visual Studio Code
 
-Errors with fixes, completion, hover, navigation, rename, refactorings, formatting and semantic highlighting, all from `roseline lsp`.
+Errors with fixes, completion, hover, navigation, rename, refactorings, formatting and semantic highlighting, all from `roseline lsp`. Tests show in the Testing view and run one at a time.
 
 ## Install
 

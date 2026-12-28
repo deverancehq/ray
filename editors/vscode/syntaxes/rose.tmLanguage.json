@@ -11,7 +11,8 @@
     { "include": "#numbers" },
     { "include": "#types" },
     { "include": "#calls" },
-    { "include": "#operators" }
+    { "include": "#operators" },
+    { "include": "#punctuation" }
   ],
   "repository": {
     "comments": {
@@ -27,12 +28,12 @@
       "patterns": [
         { "name": "constant.character.escape.rose", "match": "\\\\[ntr\"\\\\{}$]" },
         {
-          "name": "meta.interpolation.rose",
+          "name": "meta.template.expression.rose",
           "begin": "\\{",
           "end": "\\}|$",
-          "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.rose" } },
-          "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.rose" } },
-          "contentName": "source.rose.embedded",
+          "beginCaptures": { "0": { "name": "punctuation.definition.template-expression.begin.rose" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.template-expression.end.rose" } },
+          "contentName": "meta.embedded.line.rose",
           "patterns": [{ "include": "$self" }]
         }
       ]
@@ -81,6 +82,21 @@
       "patterns": [
         { "name": "support.function.builtin.rose", "match": "\\b(print|range)(?=\\s*\\()" },
         { "name": "entity.name.function.rose", "match": "\\b[\\p{Ll}_][\\p{L}\\p{N}_]*(?=\\s*(<[\\p{L}\\p{N}_., ]*>)?\\()" }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "captures": { "0": { "name": "punctuation.definition.block.rose" } },
+          "patterns": [{ "include": "$self" }]
+        },
+        { "name": "meta.brace.round.rose", "match": "[()]" },
+        { "name": "meta.brace.square.rose", "match": "[\\[\\]]" },
+        { "name": "punctuation.accessor.rose", "match": "\\." },
+        { "name": "punctuation.separator.comma.rose", "match": "," },
+        { "name": "punctuation.separator.type.rose", "match": ":" }
       ]
     },
     "operators": {

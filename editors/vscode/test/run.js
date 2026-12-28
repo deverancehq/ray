@@ -50,8 +50,13 @@ async function grammar() {
     "// note": "comment.line.double-slash.rose",
     mutable: "storage.modifier.rose",
     "1_000.5": "constant.numeric.rose",
+    "(": "meta.brace.round.rose",
+    ".": "punctuation.accessor.rose",
+    "{": "punctuation.definition.block.rose",
   };
   for (const [text, wanted] of Object.entries(expected)) assert.strictEqual(scope(text), wanted, `scope of ${text}`);
+  // The braces of an interpolation are not those of a block, nor text.
+  assert.ok(found.some(([t, s]) => t === "{" && s === "punctuation.definition.template-expression.begin.rose"));
 }
 
 async function activation() {
@@ -61,11 +66,14 @@ async function activation() {
     workspace: {
       isTrusted: true,
       getConfiguration: () => ({ get: () => "" }),
-      createFileSystemWatcher: () => ({}),
+      createFileSystemWatcher: () => ({ onDidCreate() {}, onDidChange() {}, onDidDelete() {} }),
+      findFiles: () => Promise.resolve([]),
       onDidGrantWorkspaceTrust: () => ({ dispose() {} }),
     },
     commands: { registerCommand: (name, run) => commands.set(name, run), executeCommand: () => {} },
     window: { showErrorMessage: (m) => assert.fail(m) },
+    tests: { createTestController: () => ({ items: new Map(), createRunProfile: () => {} }) },
+    TestRunProfileKind: { Run: 1 },
   };
   class LanguageClient {
     constructor(id, name, server, options) {
