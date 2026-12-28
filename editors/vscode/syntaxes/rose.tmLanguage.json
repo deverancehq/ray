@@ -11,6 +11,7 @@
     { "include": "#numbers" },
     { "include": "#types" },
     { "include": "#calls" },
+    { "include": "#names" },
     { "include": "#operators" },
     { "include": "#punctuation" }
   ],
@@ -40,6 +41,19 @@
     },
     "declarations": {
       "patterns": [
+        {
+          "match": "^(constant)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": { "1": { "name": "storage.type.rose" }, "2": { "name": "variable.other.constant.rose" } }
+        },
+        {
+          "match": "^(module)\\s+([\\p{L}_][\\p{L}\\p{N}_.]*)",
+          "captures": { "1": { "name": "storage.type.rose" }, "2": { "name": "entity.name.namespace.rose" } }
+        },
+        {
+          "match": "^(type parameter)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": { "1": { "name": "storage.type.rose" }, "2": { "name": "entity.name.type.parameter.rose" } }
+        },
+        { "match": "^(method|property)\\b", "name": "storage.type.rose" },
         {
           "match": "^(permission)\\s+(console|files|network|listen|environment|process|clock|random)\\b",
           "captures": { "1": { "name": "storage.type.rose" }, "2": { "name": "support.class.permission.rose" } }
@@ -101,6 +115,13 @@
         { "name": "punctuation.accessor.rose", "match": "\\." },
         { "name": "punctuation.separator.comma.rose", "match": "," },
         { "name": "punctuation.separator.type.rose", "match": ":" }
+      ]
+    },
+    "names": {
+      "patterns": [
+        { "name": "variable.other.property.rose", "match": "(?<=\\.)[\\p{L}_][\\p{L}\\p{N}_]*" },
+        { "name": "variable.parameter.rose", "match": "\\b[\\p{Ll}_][\\p{L}\\p{N}_]*(?=\\s*:)" },
+        { "name": "variable.other.readwrite.rose", "match": "\\b[\\p{Ll}_][\\p{L}\\p{N}_]*\\b" }
       ]
     },
     "operators": {

@@ -58,6 +58,30 @@ async function grammar() {
     clock: "support.class.permission.rose",
   };
   for (const [text, wanted] of Object.entries(expected)) assert.strictEqual(scope(text), wanted, `scope of ${text}`);
+  // A popup of the editor has only the grammar: every word of what hover
+  // shows must be coloured by it, as the server writes each kind.
+  const popups = [
+    "function greet(name: Text): Text fails Problem uses console",
+    "name: Text",
+    "mutable total: Integer",
+    "User.name: Text",
+    "Circle(center: Point, radius: Integer): Shape",
+    "type User { id: UserId, home: shapes.Point }",
+    "type Shape = Circle(radius: Integer) | Empty",
+    "method List<Integer>.push(item: Integer): Unit",
+    "property Text.length: Integer",
+    "constant LIMIT",
+    "module users",
+    "type parameter T",
+    "permission console",
+    "function print(value) uses console",
+  ];
+  for (const line of popups) {
+    for (const t of rose.tokenizeLine(line, textmate.INITIAL).tokens) {
+      const word = line.slice(t.startIndex, t.endIndex);
+      if (/^\p{L}/u.test(word)) assert.notStrictEqual(t.scopes.at(-1), "source.rose", `${word} in: ${line}`);
+    }
+  }
   // The braces of an interpolation are not those of a block, nor text.
   assert.ok(found.some(([t, s]) => t === "{" && s === "punctuation.definition.template-expression.begin.rose"));
 }
