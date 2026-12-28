@@ -36,6 +36,10 @@ cd hello && roseline run
 
 `roseline help` lists the commands.
 
+## Editor
+
+`roseline lsp` serves any editor. For VS Code, see [editors/vscode](editors/vscode/README.md).
+
 ## Develop
 
 ```bash

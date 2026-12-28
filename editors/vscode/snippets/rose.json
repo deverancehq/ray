@@ -1,0 +1,11 @@
+{
+  "Main": { "prefix": "main", "body": ["function main() uses console {", "  $0", "}"] },
+  "Function": { "prefix": "function", "body": ["function ${1:name}($2): ${3:Text} {", "  $0", "}"] },
+  "Record type": { "prefix": "type", "body": "type ${1:Name} { $0 }" },
+  "Union type": { "prefix": "union", "body": "type ${1:Name} = ${2:First} | ${3:Second}" },
+  "Match": { "prefix": "match", "body": ["match ${1:value} {", "  $0", "}"] },
+  "Test": { "prefix": "test", "body": ["test \"${1:what it does}\" {", "  expect $0", "}"] },
+  "For": { "prefix": "for", "body": ["for ${1:item} in ${2:items} {", "  $0", "}"] },
+  "If": { "prefix": "if", "body": ["if ${1:condition} {", "  $0", "}"] },
+  "Parallel": { "prefix": "parallel", "body": ["parallel {", "  $0", "}"] }
+}

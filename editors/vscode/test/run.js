@@ -1,0 +1,106 @@
+// The grammar colours a sample as expected, and the extension activates
+// against a stand-in for the editor.
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const Module = require("module");
+const oniguruma = require("vscode-oniguruma");
+const textmate = require("vscode-textmate");
+
+const root = path.join(__dirname, "..");
+
+async function grammar() {
+  const wasm = fs.readFileSync(require.resolve("vscode-oniguruma/release/onig.wasm"));
+  await oniguruma.loadWASM(wasm.buffer);
+  const registry = new textmate.Registry({
+    onigLib: Promise.resolve({
+      createOnigScanner: (s) => new oniguruma.OnigScanner(s),
+      createOnigString: (s) => new oniguruma.OnigString(s),
+    }),
+    loadGrammar: async () =>
+      textmate.parseRawGrammar(fs.readFileSync(path.join(root, "syntaxes/rose.tmLanguage.json"), "utf8"), "rose.json"),
+  });
+  const rose = await registry.loadGrammar("source.rose");
+  const sample = [
+    "/// docs",
+    'function load(id: Text): User fails LoadError uses network("a.com") {',
+    '  print("hi {name.trim()} \\{") // note',
+    "  mutable total = 1_000.5",
+  ];
+  let state = textmate.INITIAL;
+  const found = [];
+  for (const line of sample) {
+    const result = rose.tokenizeLine(line, state);
+    state = result.ruleStack;
+    for (const t of result.tokens) found.push([line.slice(t.startIndex, t.endIndex), t.scopes.at(-1)]);
+  }
+  const scope = (text) => found.find(([t]) => t === text)?.[1];
+  const expected = {
+    "/// docs": "comment.line.documentation.rose",
+    function: "storage.type.function.rose",
+    load: "entity.name.function.rose",
+    Text: "support.type.primitive.rose",
+    User: "entity.name.type.rose",
+    fails: "keyword.other.rose",
+    uses: "keyword.other.uses.rose",
+    network: "support.constant.permission.rose",
+    print: "support.function.builtin.rose",
+    trim: "entity.name.function.rose",
+    "\\{": "constant.character.escape.rose",
+    "// note": "comment.line.double-slash.rose",
+    mutable: "storage.modifier.rose",
+    "1_000.5": "constant.numeric.rose",
+  };
+  for (const [text, wanted] of Object.entries(expected)) assert.strictEqual(scope(text), wanted, `scope of ${text}`);
+}
+
+async function activation() {
+  const commands = new Map();
+  let started;
+  const vscode = {
+    workspace: {
+      isTrusted: true,
+      getConfiguration: () => ({ get: () => "" }),
+      createFileSystemWatcher: () => ({}),
+      onDidGrantWorkspaceTrust: () => ({ dispose() {} }),
+    },
+    commands: { registerCommand: (name, run) => commands.set(name, run), executeCommand: () => {} },
+    window: { showErrorMessage: (m) => assert.fail(m) },
+  };
+  class LanguageClient {
+    constructor(id, name, server, options) {
+      started = { server, options };
+    }
+    start() {
+      return Promise.resolve();
+    }
+    stop() {
+      return Promise.resolve();
+    }
+  }
+  const load = Module._load;
+  Module._load = (request, ...rest) => {
+    if (request === "vscode") return vscode;
+    if (request === "vscode-languageclient/node") return { LanguageClient, TransportKind: { stdio: 0 } };
+    return load(request, ...rest);
+  };
+  const extension = require("../extension.js");
+  await extension.activate({ subscriptions: [] });
+  Module._load = load;
+
+  assert.deepStrictEqual(started.server.run.args, ["lsp"]);
+  assert.strictEqual(started.options.documentSelector[0].language, "rose");
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  for (const { command } of manifest.contributes.commands) assert.ok(commands.has(command), command);
+  // The lens commands the server sends must exist too.
+  for (const command of ["roseline.references", "roseline.run", "roseline.test"]) assert.ok(commands.has(command), command);
+  for (const file of ["language-configuration.json", "snippets/rose.json"]) JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
+}
+
+grammar()
+  .then(activation)
+  .then(() => console.log("extension: grammar and activation pass"))
+  .catch((error) => {
+    console.error(error.message);
+    process.exit(1);
+  });

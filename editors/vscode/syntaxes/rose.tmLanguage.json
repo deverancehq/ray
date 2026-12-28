@@ -1,0 +1,96 @@
+{
+  "name": "Rose",
+  "scopeName": "source.rose",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#declarations" },
+    { "include": "#permissions" },
+    { "include": "#keywords" },
+    { "include": "#constants" },
+    { "include": "#numbers" },
+    { "include": "#types" },
+    { "include": "#calls" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.documentation.rose", "match": "///.*$" },
+        { "name": "comment.line.double-slash.rose", "match": "//.*$" }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.rose",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        { "name": "constant.character.escape.rose", "match": "\\\\[ntr\"\\\\{}$]" },
+        {
+          "name": "meta.interpolation.rose",
+          "begin": "\\{",
+          "end": "\\}|$",
+          "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.rose" } },
+          "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.rose" } },
+          "contentName": "source.rose.embedded",
+          "patterns": [{ "include": "$self" }]
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(function)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": { "1": { "name": "storage.type.function.rose" }, "2": { "name": "entity.name.function.rose" } }
+        },
+        {
+          "match": "\\b(type)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": { "1": { "name": "storage.type.rose" }, "2": { "name": "entity.name.type.rose" } }
+        },
+        {
+          "match": "\\b(import)\\s+([\\p{L}_][\\p{L}\\p{N}_.]*)",
+          "captures": { "1": { "name": "keyword.control.import.rose" }, "2": { "name": "entity.name.namespace.rose" } }
+        }
+      ]
+    },
+    "permissions": {
+      "begin": "\\b(uses)\\b",
+      "end": "(?=\\{)|$",
+      "beginCaptures": { "1": { "name": "keyword.other.uses.rose" } },
+      "patterns": [
+        { "name": "support.constant.permission.rose", "match": "\\b(console|files|network|listen|environment|process|clock|random)\\b" },
+        { "include": "#strings" }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        { "name": "keyword.control.rose", "match": "\\b(if|else|for|in|while|return|break|continue|match|parallel|try|fail|or)\\b" },
+        { "name": "keyword.other.rose", "match": "\\b(fails|expect|test)\\b" },
+        { "name": "storage.modifier.rose", "match": "\\b(mutable|public|native)\\b" }
+      ]
+    },
+    "constants": { "name": "constant.language.rose", "match": "\\b(true|false|none)\\b" },
+    "numbers": { "name": "constant.numeric.rose", "match": "\\b[0-9][0-9_]*(\\.[0-9][0-9_]*)?\\b" },
+    "types": {
+      "patterns": [
+        { "name": "support.type.primitive.rose", "match": "\\b(Text|Integer|Decimal|Float|Boolean|Bytes|List|Map|Never|Unit|Number|Ordered)\\b" },
+        { "name": "entity.name.type.rose", "match": "\\b\\p{Lu}[\\p{L}\\p{N}_]*\\b" }
+      ]
+    },
+    "calls": {
+      "patterns": [
+        { "name": "support.function.builtin.rose", "match": "\\b(print|range)(?=\\s*\\()" },
+        { "name": "entity.name.function.rose", "match": "\\b[\\p{Ll}_][\\p{L}\\p{N}_]*(?=\\s*(<[\\p{L}\\p{N}_., ]*>)?\\()" }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        { "name": "storage.type.function.arrow.rose", "match": "=>" },
+        { "name": "keyword.operator.comparison.rose", "match": "==|!=|<=|>=|<|>" },
+        { "name": "keyword.operator.logical.rose", "match": "&&|\\|\\||!" },
+        { "name": "keyword.operator.arithmetic.rose", "match": "[+\\-*/%]" },
+        { "name": "keyword.operator.assignment.rose", "match": "=" }
+      ]
+    }
+  }
+}

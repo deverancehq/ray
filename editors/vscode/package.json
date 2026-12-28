@@ -1,0 +1,57 @@
+{
+  "name": "rose",
+  "displayName": "Rose",
+  "description": "The Rose language: errors, completion, navigation and refactorings from roseline.",
+  "version": "0.9.0",
+  "publisher": "dotm4x",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/dotm4x/rose.git", "directory": "editors/vscode" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Programming Languages", "Formatters", "Linters"],
+  "main": "./extension.js",
+  "activationEvents": ["workspaceContains:**/roseline.toml"],
+  "contributes": {
+    "languages": [
+      { "id": "rose", "aliases": ["Rose", "rose"], "extensions": [".rose"], "configuration": "./language-configuration.json" }
+    ],
+    "grammars": [{ "language": "rose", "scopeName": "source.rose", "path": "./syntaxes/rose.tmLanguage.json" }],
+    "snippets": [{ "language": "rose", "path": "./snippets/rose.json" }],
+    "commands": [
+      { "command": "roseline.restart", "title": "Restart language server", "category": "Rose" },
+      { "command": "roseline.check", "title": "Check project", "category": "Rose" },
+      { "command": "roseline.run", "title": "Run", "category": "Rose" },
+      { "command": "roseline.test", "title": "Run tests", "category": "Rose" },
+      { "command": "roseline.build", "title": "Build release binary", "category": "Rose" }
+    ],
+    "configuration": {
+      "title": "Rose",
+      "properties": {
+        "roseline.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path of the roseline executable. Empty: found in PATH or ~/.cargo/bin."
+        },
+        "roseline.trace.server": { "type": "string", "enum": ["off", "messages", "verbose"], "default": "off" }
+      }
+    },
+    "configurationDefaults": {
+      "[rose]": {
+        "editor.formatOnSave": true,
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true,
+        "editor.semanticHighlighting.enabled": true
+      }
+    }
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Highlighting works; the language server and the commands need a trusted workspace.",
+      "restrictedConfigurations": ["roseline.path"]
+    }
+  },
+  "scripts": { "test": "node test/run.js", "package": "vsce package --no-yarn" },
+  "dependencies": { "vscode-languageclient": "^9.0.1" },
+  "devDependencies": { "@vscode/vsce": "^3.0.0", "vscode-oniguruma": "^2.0.1", "vscode-textmate": "^9.2.0" }
+}

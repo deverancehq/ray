@@ -307,13 +307,27 @@ test "adds" {
 
 ## Toolchain
 
-One binary: `roseline new | add | check | test | run | build | format | doc | explain | hooks`.
+One binary: `roseline new | add | check | test | run | build | format | doc | explain | hooks | lsp`.
 
 `check` does not use LLVM and accepts `--json` and `--fix`. There is no separate linter.
 
 A diagnostic points at every line involved, says why the rule exists, and draws the change that solves it. `--fix` applies only changes that are certainly right; guesses such as "did you mean" are shown and never applied. `--json` carries the same, with `safe` on each fix. `roseline explain <code>` gives the rule behind a kind of error.
 
 In a project, `check` is incremental: a module is rechecked when its source or the signatures of what it imports change. `--full` checks everything.
+
+## Editors
+
+`roseline lsp` is the language server, over standard input and output:
+
+- Errors as you type, with quick fixes, "fix all" and organised imports.
+- Hover, signature help, hints for inferred types and argument names.
+- Definition, type definition, references, highlights, symbols, call hierarchy, links of imports.
+- Completion of names, members, types, `match` cases, imports (adding them when needed) and permissions.
+- Rename, refused when it would break the program; moving a file updates its imports.
+- Extract into variable, constant or function; inline a variable; move a declaration to its own file.
+- Semantic highlighting, folding, growing the selection, lenses to run tests, formatting.
+
+There is no "go to implementation" or type hierarchy of their own: Rose has no interfaces or inheritance. The VS Code extension is in `editors/vscode`.
 
 ## Statements and operators
 
@@ -465,7 +479,7 @@ function largest<T: Ordered>(values: List<T>): T? { ... }
 
 ## Not in this version
 
-`interface`, FFI, TLS in the server, databases, public-key cryptography, LSP.
+`interface`, FFI, TLS in the server, databases, public-key cryptography.
 
 ## Known limits
 

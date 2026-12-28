@@ -16,6 +16,7 @@
 | `codegen` | reference ownership, LLVM IR | syntax, permissions |
 | `runtime` | memory, collections, JSON, HTTP, tasks | the compiler |
 | `project` | manifest, workspaces, packages, hooks | types, LLVM |
+| `lsp` | the editor protocol, on top of the checker | codegen, the runtime |
 | `roseline` | the commands | |
 
 ## Contracts
@@ -33,6 +34,10 @@ The criterion is balanced coupling: what shares a lot of knowledge lives togethe
 Generics are resolved entirely in `check`: each set of types becomes an ordinary function and type in `hir`, so `codegen` knows nothing about them. An anonymous function becomes an ordinary function whose captures are trailing parameters; its value is a record of code and captures.
 
 The libraries, list methods included, are Rose files in `crates/library/rose`, compiled like any module. A `native function` has a signature and no body: it calls the C symbol `rose_<library>_<name>`, with the allowed hosts and type descriptors it needs. The compiler knows nothing about any one library, except `.json<T>()`.
+
+## The language server
+
+The checker fills an index of what every name means only when an editor asks (`rose_check::analyse`); compiling does not pay for it. Completion writes a marker at the cursor, closes the line so it parses, and lets the checker list what it sees there. Renames and refactorings are applied in memory first and offered only if the program still checks.
 
 ## Memory
 
