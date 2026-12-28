@@ -19,6 +19,8 @@ pub struct Arg {
     pub name: Option<String>,
     pub name_span: Option<Span>,
     pub value: Expr,
+    /// `mutable value`: the variable is lent to be changed.
+    pub mutable: bool,
 }
 
 #[derive(Clone, Debug)]

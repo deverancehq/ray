@@ -170,7 +170,8 @@ impl Parser<'_> {
             name_span = Some(span);
             self.advance();
         }
-        Ok(Arg { name, name_span, value: self.expr()? })
+        let mutable = self.eat("mutable");
+        Ok(Arg { name, name_span, value: self.expr()?, mutable })
     }
 
     fn primary(&mut self) -> Result<Expr> {

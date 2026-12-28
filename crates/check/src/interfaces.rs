@@ -138,6 +138,7 @@ fn declare_dispatcher(env: &mut Env, interface: usize, index: usize) {
     let mut param_spans = vec![method.name_span];
     param_spans.extend(method.param_spans.iter().copied());
     let signature = Signature {
+        mutable: vec![false; method.params.len() + 1],
         params,
         ret: method.ret.clone(),
         fails: method.fails.clone(),
@@ -171,8 +172,11 @@ fn body_of(env: &mut Env, interface: usize, index: usize) -> Function {
     let name = env.interfaces[&interface].methods[index].name.clone();
     let span = env.interfaces[&interface].methods[index].name_span;
 
-    let mut locals: Vec<Local> =
-        signature.params.iter().map(|(n, t)| Local { name: n.clone(), ty: t.clone(), mutable: false }).collect();
+    let mut locals: Vec<Local> = signature
+        .params
+        .iter()
+        .map(|(n, t)| Local { name: n.clone(), ty: t.clone(), mutable: false, pinned: false, reference: false })
+        .collect();
     let params: Vec<usize> = (0..locals.len()).collect();
     let read =
         |id: usize, ty: &Type| Expr { kind: ExprKind::Local { id, moved: false }, ty: ty.clone(), fails: None, span };
@@ -184,7 +188,7 @@ fn body_of(env: &mut Env, interface: usize, index: usize) -> Function {
         }
         let value = locals.len();
         let ty = Type::Named(implementer);
-        locals.push(Local { name: "value".into(), ty: ty.clone(), mutable: false });
+        locals.push(Local { name: "value".into(), ty: ty.clone(), mutable: false, pinned: false, reference: false });
         let mut args = vec![read(value, &ty)];
         args.extend(params.iter().skip(1).map(|&p| read(p, &signature.params[p].1)));
         let fails = env.signatures[function].fails.clone();
@@ -256,6 +260,7 @@ fn concrete(env: &mut Env, interface: usize, index: usize, implementer: usize) -
     let span = env.program.functions[function].span;
     let fits = signature.params.first().is_some_and(|p| p.1 == Type::Named(implementer))
         && signature.params.len() == wanted.len() + 1
+        && !signature.mutable.contains(&true)
         && signature.params[1..].iter().zip(&wanted).all(|(a, b)| a.1 == b.1)
         && signature.ret == ret
         && (signature.fails.is_none() || signature.fails == fails)

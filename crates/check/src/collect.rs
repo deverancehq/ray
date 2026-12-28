@@ -479,7 +479,8 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         Native { symbol: format!("rose_{path}_{}", f.name), host }
     });
     let param_spans = f.params.iter().map(|p| p.span).collect();
-    env.signatures.push(Signature { params, ret, fails, uses, package, native, param_spans });
+    let mutable = f.params.iter().map(|p| p.mutable).collect();
+    env.signatures.push(Signature { params, mutable, ret, fails, uses, package, native, param_spans });
     env.program.functions.push(Function {
         name: f.name.clone(),
         params: Vec::new(),

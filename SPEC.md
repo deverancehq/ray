@@ -165,6 +165,22 @@ function load(id: UserId): User fails LoadError
 - Arguments must be named when two parameters share a type, except pairs with only one possible order (`start, end`, `from, to`, `minimum, maximum`).
 - Blocks always use `{}`. No `;`.
 
+A `mutable` parameter is the caller's own variable, not a copy. The call says so too:
+
+```rose
+function spawn(mutable world: World, name: Text) { ... }
+
+mutable world = World(names: [])
+spawn(mutable world, name: "Player")
+world.spawn("Enemy")                    // before the dot, `mutable` is not written
+```
+
+- Only a `mutable` variable of exactly that type can be lent: not a field, an element or a value.
+- One call cannot lend the same variable twice, and a task of `parallel` cannot lend at all.
+- Other copies of the value are not touched.
+- A function with `mutable` parameters is only called directly: it is not a value, and interface methods cannot have them.
+- What was already changed stays changed if the function fails.
+
 ## Errors
 
 Errors are values; there are no exceptions.
@@ -402,7 +418,7 @@ Also `break`, `continue`, `return`, `match` and `parallel`. `_ = expression` dis
 
 `/` between integers discards the remainder. Numbers of different types do not mix: convert with `Decimal(x)`, `Float(x)` or `Integer(x)`.
 
-Operators: `+ - * / %` (and unary `-`), `== != < <= > >=`, `and or not`. Text is joined with interpolation (`"{a}{b}"`), not with `+`. Parameters are not mutable: `mutable copy = parameter`.
+Operators: `+ - * / %` (and unary `-`), `== != < <= > >=`, `and or not`. Text is joined with interpolation (`"{a}{b}"`), not with `+`. A parameter changes only if declared `mutable`.
 
 Conversions: `Text(x)`, `Integer(x)`, `Decimal(x)`, `Float(x)`. A nominal type is wrapped and unwrapped the same way: `UserId("1")`, `Text(id)`. A literal adapts to the expected type by itself.
 

@@ -3,11 +3,37 @@
 //! It is conservative inside loops.
 use crate::{Block, Expr, ExprKind, Function, LocalId, Place, Proj, Stmt, UnionArm};
 use std::collections::HashSet;
+use std::rc::Rc;
 
-type Live = HashSet<LocalId>;
+#[derive(Clone)]
+struct Live {
+    read: HashSet<LocalId>,
+    pinned: Rc<HashSet<LocalId>>,
+}
+
+impl Live {
+    /// Whether this is the last use, which may take the value.
+    fn insert(&mut self, id: LocalId) -> bool {
+        self.read.insert(id) && !self.pinned.contains(&id)
+    }
+}
+
+impl std::ops::Deref for Live {
+    type Target = HashSet<LocalId>;
+    fn deref(&self) -> &Self::Target {
+        &self.read
+    }
+}
+
+impl std::ops::DerefMut for Live {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.read
+    }
+}
 
 pub fn mark_moves(function: &mut Function) {
-    block(&mut function.body, &mut Live::new());
+    let pinned = function.locals.iter().enumerate().filter(|(_, l)| l.pinned).map(|(id, _)| id).collect();
+    block(&mut function.body, &mut Live { read: HashSet::new(), pinned: Rc::new(pinned) });
 }
 
 fn block(b: &mut Block, live: &mut Live) {
@@ -21,7 +47,7 @@ fn branches<'a>(blocks: impl IntoIterator<Item = &'a mut Block>, live: &mut Live
     for b in blocks {
         let mut l = after.clone();
         block(b, &mut l);
-        live.extend(l);
+        live.extend(l.read);
     }
 }
 
@@ -39,7 +65,7 @@ fn loop_body(body: &mut Block, live: &mut Live) {
     let mut probe = body.clone();
     let mut reads = live.clone();
     block(&mut probe, &mut reads);
-    live.extend(reads);
+    live.extend(reads.read);
     let mut inside = live.clone();
     block(body, &mut inside);
 }
@@ -138,6 +164,9 @@ fn stmt(s: &mut Stmt, live: &mut Live) {
 fn expr(e: &mut Expr, live: &mut Live) {
     match &mut e.kind {
         ExprKind::Local { id, moved } => *moved = live.insert(*id),
+        ExprKind::Ref(id) => {
+            live.insert(*id);
+        }
         ExprKind::Integer(_)
         | ExprKind::Decimal(_)
         | ExprKind::Float(_)

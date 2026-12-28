@@ -39,6 +39,9 @@ impl Printer<'_> {
                         if let Some(name) = &a.name {
                             p.push(&format!("{name}: "));
                         }
+                        if a.mutable {
+                            p.push("mutable ");
+                        }
                         p.expr(&a.value);
                     },
                 );

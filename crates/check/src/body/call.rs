@@ -213,6 +213,8 @@ impl FnContext<'_, '_> {
             self.require(need.clone(), span);
         }
         let skipped = usize::from(receiver.is_some());
+        let receiver = receiver.map(|r| if signature.mutable.first() == Some(&true) { self.lend(r) } else { r });
+        self.lending = signature.mutable[skipped.min(signature.mutable.len())..].to_vec();
         let mut values = self.arguments(name, &signature.params[skipped..], args, span, false);
         values.splice(0..0, receiver);
         let mut call = node(ExprKind::Call { function, args: values }, signature.ret, span);
@@ -527,6 +529,9 @@ impl FnContext<'_, '_> {
             let first = params.remove(0).1;
             generics::unify(self.env, &first, &receiver.ty, &generic.params, &mut bound);
         }
+        let skipped = usize::from(receiver.is_some());
+        let receiver = receiver.map(|r| if signature.mutable.first() == Some(&true) { self.lend(r) } else { r });
+        self.lending = signature.mutable[skipped..].to_vec();
         let mut args = self.inferred(name, &params, &generic.params, &mut bound, args, span, false);
         args.splice(0..0, receiver);
         let types: Vec<Type> = generic.params.iter().map(|p| bound.get(p).cloned().unwrap_or(Type::Unknown)).collect();
@@ -580,6 +585,8 @@ impl FnContext<'_, '_> {
         span: Span,
         is_data: bool,
     ) -> Vec<Expr> {
+        // Taken at once: the arguments may hold calls of their own.
+        let lending = std::mem::take(&mut self.lending);
         let mut slots: Vec<Option<&ast::Arg>> = params.iter().map(|_| None).collect();
         let mut named_seen = false;
         let positional = args.iter().filter(|a| a.name.is_none()).count();
@@ -660,7 +667,50 @@ impl FnContext<'_, '_> {
                 );
             }
         }
-        values.into_iter().map(|v| v.unwrap_or_else(|| unknown(span))).collect()
+        let mut values: Vec<Expr> = values.into_iter().map(|v| v.unwrap_or_else(|| unknown(span))).collect();
+        let mut lent = Vec::new();
+        for (i, arg) in slots.iter().enumerate() {
+            let Some(arg) = arg else { continue };
+            let wanted = lending.get(i) == Some(&true);
+            let at = arg.value.span;
+            if wanted && !arg.mutable {
+                self.env.report(
+                    Diagnostic::error("mutability", at, format!("`{callee}` changes `{}`", params[i].0))
+                        .help("write `mutable` before the variable")
+                        .fix(Span { end: at.start, ..at }, "mutable "),
+                );
+            } else if !wanted && arg.mutable {
+                self.error("mutability", at, format!("`{callee}` does not change `{}`: remove `mutable`", params[i].0));
+            }
+            if wanted {
+                let value = std::mem::replace(&mut values[i], unknown(at));
+                values[i] = self.lend(value);
+                if let ExprKind::Ref(id) = values[i].kind {
+                    if lent.contains(&id) {
+                        self.error("mutability", at, "the same variable cannot be lent twice to one call");
+                    }
+                    lent.push(id);
+                }
+            }
+        }
+        values
+    }
+
+    /// The variable itself, for a parameter that changes it.
+    fn lend(&mut self, value: Expr) -> Expr {
+        if value.ty == Type::Unknown {
+            return value;
+        }
+        match value.kind {
+            ExprKind::Local { id, .. } if self.local(id).mutable => {
+                self.pin(id);
+                node(ExprKind::Ref(id), Type::Integer, value.span)
+            }
+            _ => {
+                self.error("mutability", value.span, "only a `mutable` variable of the same type can be changed here");
+                value
+            }
+        }
     }
 
     /// For signature help, parameter hints and the names that can be written

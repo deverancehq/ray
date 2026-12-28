@@ -141,6 +141,10 @@ impl FnContext<'_, '_> {
             target = crate::generics::instantiate(self.env, function, &types);
             signature = crate::generics::signature(self.env, function, &types);
         }
+        if signature.mutable.contains(&true) {
+            let message = format!("`{name}` changes a variable of its caller: it can only be called directly");
+            self.error("mutability", span, message);
+        }
         for need in &signature.uses {
             self.require(need.clone(), span);
         }

@@ -61,6 +61,8 @@ pub enum ExprKind {
     Concat(Vec<Expr>),
     None,
     Some(Box<Expr>),
+    /// The address of a variable lent to a `mutable` parameter.
+    Ref(LocalId),
     /// `moved` marks the last use: ownership transfers without a copy.
     Local {
         id: LocalId,

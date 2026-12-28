@@ -102,7 +102,13 @@ fn native(env: &mut Env, id: usize, f: &ast::Function, signature: Signature) {
     let locals: Vec<rose_hir::Local> = signature
         .params
         .iter()
-        .map(|(name, ty)| rose_hir::Local { name: name.clone(), ty: ty.clone(), mutable: false })
+        .map(|(name, ty)| rose_hir::Local {
+            name: name.clone(),
+            ty: ty.clone(),
+            mutable: false,
+            pinned: false,
+            reference: false,
+        })
         .collect();
     let span = f.name_span;
     let node = |kind, ty| Expr { kind, ty, fails: None, span };
@@ -145,10 +151,12 @@ fn function(env: &mut Env, module: usize, id: usize, f: &ast::Function, signatur
     ctx.open();
     let mut params = Vec::new();
     for ((name, ty), p) in signature.params.iter().zip(&f.params) {
-        params.push(ctx.declare_parameter(name, p.span, ty.clone()));
+        params.push(ctx.declare_parameter(name, p.span, ty.clone(), p.mutable));
     }
     let mut body = ctx.block(&f.body);
-    body.locals.extend(ctx.close());
+    // A `mutable` parameter is the caller's to release.
+    let lent: Vec<_> = params.iter().zip(&f.params).filter(|(_, p)| p.mutable).map(|(&id, _)| id).collect();
+    body.locals.extend(ctx.close().into_iter().filter(|id| !lent.contains(id)));
     if signature.ret != Type::Unit && !stmt::diverges(&body) {
         let ty = ctx.env.type_name(&signature.ret);
         let mut d =

@@ -62,6 +62,10 @@ impl Emitter<'_> {
         let mut header = Vec::new();
         for (position, &local) in function.params.iter().enumerate() {
             header.push(format!("i64 %p{position}"));
+            if function.locals[local].reference {
+                lowering.locals[local] = lowering.body.value(format!("inttoptr i64 %p{position} to ptr"));
+                continue;
+            }
             let slot = lowering.locals[local].clone();
             lowering.body.line(format!("store i64 %p{position}, ptr {slot}"));
         }
@@ -118,6 +122,12 @@ impl<'e, 'a> Lowering<'e, 'a> {
         let mut locals = Vec::new();
         let mut owned = Vec::new();
         for local in &source.locals {
+            // The caller's variable: its address arrives with the call. A
+            // task has a copy of its own.
+            if local.reference && mode != Mode::Task {
+                locals.push(String::new());
+                continue;
+            }
             let pointer = body.alloca();
             if emitter.heap(&local.ty) {
                 owned.push(Slot { pointer: pointer.clone(), ty: local.ty.clone() });
@@ -149,6 +159,9 @@ impl<'e, 'a> Lowering<'e, 'a> {
         let at = debug.location(line, 1, scope);
         self.body.location = Some(format!(", !dbg !{at}"));
         for (id, local) in self.source.locals.iter().enumerate() {
+            if self.locals[id].is_empty() {
+                continue;
+            }
             let ty = self.emitter.repr(&local.ty);
             let Some(debug) = self.emitter.module.debug.as_mut() else { break };
             let variable = debug.variable(&local.name, &ty, scope, &path, line);

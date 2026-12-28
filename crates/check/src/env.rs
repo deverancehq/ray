@@ -59,6 +59,8 @@ pub struct Native {
 #[derive(Clone)]
 pub struct Signature {
     pub params: Vec<(String, Type)>,
+    /// Which parameters are `mutable`.
+    pub mutable: Vec<bool>,
     pub ret: Type,
     pub fails: Option<Type>,
     pub uses: Vec<Perm>,

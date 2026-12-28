@@ -206,7 +206,8 @@ impl Printer<'_> {
             multiline,
             |p| p.span.to(p.ty.span),
             |printer, p| {
-                printer.push(&format!("{}: ", p.name));
+                let lent = if p.mutable { "mutable " } else { "" };
+                printer.push(&format!("{lent}{}: ", p.name));
                 printer.type_expr(&p.ty);
             },
         );

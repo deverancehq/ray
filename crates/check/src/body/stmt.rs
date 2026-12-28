@@ -287,6 +287,9 @@ impl FnContext<'_, '_> {
                 }
             };
             let value = self.expr(value, None);
+            if lends(&value) {
+                self.error("mutability", value.span, "a task cannot change a variable of the block");
+            }
             let callable = matches!(
                 value.kind,
                 ExprKind::Call { .. }
@@ -345,6 +348,14 @@ impl FnContext<'_, '_> {
 }
 
 /// Whether control can never reach the end of the block.
+fn lends(value: &Expr) -> bool {
+    match &value.kind {
+        ExprKind::Try { call, .. } => lends(call),
+        ExprKind::Call { args, .. } => args.iter().any(|a| matches!(a.kind, ExprKind::Ref(_))),
+        _ => false,
+    }
+}
+
 /// Several statements where one is expected, with their own locals.
 fn grouped(stmts: Vec<Stmt>, locals: Vec<LocalId>, span: Span) -> Stmt {
     let cond = node(ExprKind::Boolean(true), Type::Boolean, span);

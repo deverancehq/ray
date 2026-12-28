@@ -16,6 +16,10 @@ impl Lowering<'_, '_> {
                 let v = self.value(inner);
                 self.call("rose_box", &[("i64", &v)])
             }
+            ExprKind::Ref(id) => {
+                let slot = self.local_slot(*id);
+                self.body.value(format!("ptrtoint ptr {} to i64", slot.pointer))
+            }
             ExprKind::Local { id, moved } => {
                 let slot = self.local_slot(*id);
                 let v = self.load(&slot.pointer);

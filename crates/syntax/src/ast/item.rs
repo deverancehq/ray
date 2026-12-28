@@ -116,6 +116,8 @@ pub struct Param {
     pub name: String,
     pub ty: TypeExpr,
     pub span: Span,
+    /// `mutable name: T`: the function changes the caller's variable.
+    pub mutable: bool,
 }
 
 /// A function, or a `test` (whose name is its description).

@@ -58,6 +58,8 @@ pub struct FnContext<'e, 'a> {
     outer: Vec<Frame>,
     pub loop_depth: usize,
     signature_end: u32,
+    /// Which of the arguments about to be checked are lent to be changed.
+    pub lending: Vec<bool>,
     /// Where `fails` would be written.
     fails_at: u32,
     /// The declared result, to point at it.
@@ -74,6 +76,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
             yielding: None,
             hint: None,
             callee: None,
+            lending: Vec::new(),
             env,
             module,
             ret: Type::Unit,
@@ -118,6 +121,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
             yielding: None,
             hint: None,
             callee: None,
+            lending: Vec::new(),
             env,
             module,
             ret,
@@ -220,8 +224,10 @@ impl<'e, 'a> FnContext<'e, 'a> {
     }
 
     /// Like `declare`, for a parameter of a function.
-    pub fn declare_parameter(&mut self, name: &str, span: Span, ty: Type) -> LocalId {
-        let id = self.declare(name, span, ty, false, false);
+    pub fn declare_parameter(&mut self, name: &str, span: Span, ty: Type, mutable: bool) -> LocalId {
+        let id = self.declare(name, span, ty, mutable, false);
+        self.frame.locals[id].pinned = mutable;
+        self.frame.locals[id].reference = mutable;
         // `declare` recorded a local: the same place is a parameter.
         if let (Some(symbol), Some(index)) = (self.frame.usage[id].symbol, self.env.indexing()) {
             index.symbols[symbol].kind = crate::index::SymbolKind::Parameter;
@@ -323,6 +329,12 @@ impl<'e, 'a> FnContext<'e, 'a> {
         self.frame.usage[id].read = true;
     }
 
+    /// The variable is passed to a `mutable` parameter.
+    pub fn pin(&mut self, id: LocalId) {
+        self.frame.locals[id].pinned = true;
+        self.mark_written(id);
+    }
+
     pub fn mark_written(&mut self, id: LocalId) {
         self.frame.usage[id].written = true;
     }
@@ -382,7 +394,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
 }
 
 fn push_local(frame: &mut Frame, name: &str, ty: Type, mutable: bool) -> LocalId {
-    frame.locals.push(Local { name: name.to_string(), ty, mutable });
+    frame.locals.push(Local { name: name.to_string(), ty, mutable, pinned: false, reference: false });
     frame.usage.push(Usage {
         span: Span::default(),
         read: false,

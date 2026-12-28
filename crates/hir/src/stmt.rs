@@ -8,6 +8,10 @@ pub struct Local {
     pub name: String,
     pub ty: Type,
     pub mutable: bool,
+    /// Lent or borrowed by address: no read may steal its value.
+    pub pinned: bool,
+    /// A `mutable` parameter: the variable belongs to the caller.
+    pub reference: bool,
 }
 
 #[derive(Clone, Debug)]

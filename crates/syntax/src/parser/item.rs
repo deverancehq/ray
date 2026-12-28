@@ -182,7 +182,7 @@ impl Parser<'_> {
         while self.eat(",") && !self.is(")") {
             let (name, span) = self.ident("the parameter name")?;
             let ty = self.annotation();
-            params.push(Param { doc: self.doc_before(span.start), name, ty, span });
+            params.push(Param { doc: self.doc_before(span.start), name, ty, span, mutable: false });
         }
         self.expect(")")?;
         let ret = if self.eat(":") { Some(self.type_expr()?) } else { None };
@@ -236,10 +236,11 @@ impl Parser<'_> {
         let open = self.previous_span();
         let mut params = Vec::new();
         while !self.eat(")") {
+            let mutable = self.eat("mutable");
             let name = self.ident("the parameter name");
             let Some((name, span)) = self.soft(name) else { break };
             let ty = self.annotation();
-            params.push(Param { doc: self.doc_before(span.start), name, ty, span });
+            params.push(Param { doc: self.doc_before(span.start), name, ty, span, mutable });
             if !self.eat(",") {
                 let closed = self.expect(")").map_err(|d| d.secondary(open, "opened here"));
                 self.soft(closed);
