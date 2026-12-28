@@ -67,7 +67,7 @@ type LoadError = NotFound(id: UserId) | Network(status: Integer)
 - `Decimal` is exact (money); `Float` is for fast computation. A literal such as `19.99` is a `Decimal` unless a `Float` is expected.
 - Generics use `<>`: `List<Item>`, `Map<UserId, User>`.
 - Types are nominal.
-- There are no classes, `struct`, `null`, overloading or macros.
+- There are no classes, `struct`, `null` or macros, and no overloading but by the type a method works on.
 - A union with a single variant without fields is written `type E = | Only`.
 - Overflow of `Integer` or `Decimal` and division by zero stop the program, naming the file and line.
 - Polymorphism is unions with `match`.
@@ -100,6 +100,31 @@ public function area(shape: Shape): Integer { ... }
 area(shape)
 shape.area()
 ```
+
+Two functions of a file may share a name when their first parameters are different types declared there, so that each type can have its own `area`. It is the only overloading: the first argument says which one is called, and as a value it has to be chosen with a lambda.
+
+A method on a number, such as `5.clamp(lowest: 0, highest: 3)`, is a function of `math`; numbers also have `toString()`, and the conversions `toDecimal()`, `toFloat()` and `toInteger()`.
+
+## Interfaces
+
+```rose
+interface Shape {
+  /// The surface it covers.
+  area(self): Integer
+}
+
+type Square { side: Integer } is Shape
+
+function area(square: Square): Integer {
+  return square.side * square.side
+}
+
+shapes: List<Shape> = [Square(side: 2)]
+```
+
+A type says what it is with `is`, after its declaration; several go separated by commas. Each method is a function in the file of the type, whose first parameter is that type and whose others, result and error match the method's. It may fail less and use fewer permissions, never more: a caller through the interface only sees what the interface says.
+
+A value of an interface is one of the types that declare it, and `value.method()` calls the right one, directly and without tables. `<T: Shape>` bounds a type parameter the same way. Generic types cannot declare an interface.
 
 ## Records and variants
 
@@ -480,7 +505,7 @@ function largest<T: Ordered>(values: List<T>): T? { ... }
 
 ## Not in this version
 
-`interface`, FFI, TLS in the server, databases, public-key cryptography.
+FFI, TLS in the server, databases, public-key cryptography.
 
 ## Known limits
 

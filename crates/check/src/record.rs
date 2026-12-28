@@ -159,6 +159,7 @@ fn type_symbols(env: &mut Env, module: usize, decl: &ast::TypeDecl, documentatio
         },
         ast::TypeDef::Native => format!("native type {}", decl.name),
         ast::TypeDef::Record(_) | ast::TypeDef::Union(_) => describe(env, ty),
+        ast::TypeDef::Interface(_) => format!("interface {}", decl.name),
     };
     let symbol = env.declare_symbol(&decl.name, SymbolKind::Type, Some(decl.name_span), detail.clone());
     if let (Some(id), Some(index)) = (symbol, env.indexing()) {
@@ -242,8 +243,26 @@ fn function_symbol(env: &mut Env, id: usize, f: &ast::Function, documentation: O
     }
 }
 
+/// The methods of each interface, which calls through it lead to.
+fn method_symbols(env: &mut Env) {
+    let methods: Vec<(usize, String, Span, Option<String>)> = env
+        .interfaces
+        .values()
+        .flat_map(|i| i.methods.iter().map(|m| (m.dispatcher, m.name.clone(), m.name_span, m.documentation.clone())))
+        .collect();
+    for (dispatcher, name, span, documentation) in methods {
+        let detail = signature(env, dispatcher, &name);
+        let symbol = env.declare_symbol(&name, SymbolKind::Function, Some(span), detail);
+        document(env, symbol, documentation);
+        if let Some(symbol) = symbol {
+            env.function_symbols.insert(dispatcher, symbol);
+        }
+    }
+}
+
 /// The names listed by each `import` point at what they name.
 fn imported_names(env: &mut Env) {
+    method_symbols(env);
     let listed: Vec<(usize, usize, String, Span)> =
         env.imported.iter().map(|((module, name), i)| (*module, i.target, name.clone(), i.span)).collect();
     for (_, target, name, span) in listed {

@@ -303,6 +303,19 @@ impl FnContext<'_, '_> {
             let Some(symbol) = self.env.scopes[module].functions.get(name).copied() else { return Err(receiver) };
             return Ok(self.function_call(symbol.item, name, Some(receiver), args, span));
         }
+        // Through an interface, or a type parameter bounded by one.
+        if let Type::Named(id) = receiver.ty {
+            let bounded = match self.env.bounds.get(&id) {
+                Some(Bound::Interface(interface)) => Some(*interface),
+                _ => None,
+            };
+            let interface = bounded.unwrap_or(id);
+            let method = self.env.interfaces.get(&interface).and_then(|i| i.methods.iter().find(|m| m.name == name));
+            if let Some(dispatcher) = method.map(|m| m.dispatcher) {
+                let receiver = Expr { ty: Type::Named(interface), ..receiver };
+                return Ok(self.function_call(dispatcher, name, Some(receiver), args, span));
+            }
+        }
         // Numbers find theirs in `math`: those that take a number first.
         if matches!(receiver.ty, Type::Integer | Type::Decimal | Type::Float) {
             let Some(module) = self.library("math") else { return Err(receiver) };
@@ -316,15 +329,36 @@ impl FnContext<'_, '_> {
         let declared = self.env.instance_of.get(&id).map_or(id, |(template, _)| *template);
         let Some(&module) = self.env.type_module.get(&declared) else { return Err(receiver) };
         let Some(symbol) = self.env.scopes[module].functions.get(name).copied() else { return Err(receiver) };
-        let first = self.env.signatures[symbol.item].params.first().map(|p| p.1.clone());
-        let fits = first.is_some_and(|first| match first {
-            Type::Named(first) => self.env.instance_of.get(&first).map_or(first, |i| i.0) == declared,
-            _ => false,
-        });
-        if !fits || (!symbol.public && module != self.module) {
+        let Some(function) = self.env.overload_for(symbol.item, declared) else { return Err(receiver) };
+        if !symbol.public && module != self.module {
             return Err(receiver);
         }
-        Ok(self.function_call(symbol.item, name, Some(receiver), args, span))
+        Ok(self.function_call(function, name, Some(receiver), args, span))
+    }
+
+    /// `area(value)` where several functions are `area`: the first argument
+    /// says which.
+    fn overloaded_call(&mut self, function: usize, name: &str, args: &[ast::Arg], span: Span) -> Expr {
+        let Some((first, rest)) = args.split_first() else {
+            self.error("type", span, format!("`{name}` needs the value it works on"));
+            return unknown(span);
+        };
+        let value = self.expr(&first.value, None);
+        let chosen = match value.ty {
+            Type::Named(ty) => self.env.overload_for(function, ty),
+            _ => None,
+        };
+        let Some(chosen) = chosen else {
+            if value.ty != Type::Unknown {
+                let found = self.env.type_name(&value.ty);
+                self.error("type", first.value.span, format!("there is no `{name}` for `{found}`"));
+            }
+            for arg in rest {
+                self.expr(&arg.value, None);
+            }
+            return unknown(span);
+        };
+        self.function_call(chosen, name, Some(value), rest, span)
     }
 
     /// Whether `value.function()` can pass a `ty` as the first argument.
@@ -340,6 +374,9 @@ impl FnContext<'_, '_> {
     fn user_call(&mut self, path: &[String], args: &[ast::Arg], name_span: Span, span: Span) -> Expr {
         let shown = path.join(".");
         if let Some(function) = self.env.lookup(self.module, path, |s| &s.functions) {
+            if self.env.overloads.contains_key(&function) {
+                return self.overloaded_call(function, &shown, args, span);
+            }
             return self.function_call(function, &shown, None, args, span);
         }
         if let Some((ty, variant)) = self.env.lookup(self.module, path, |s| &s.variants) {
@@ -481,6 +518,9 @@ impl FnContext<'_, '_> {
             let (ok, wanted) = match self.env.bounds.get(variable) {
                 Some(Bound::Number) => (self.env.is_number(&base), "a number"),
                 Some(Bound::Ordered) => (self.env.is_ordered(&base), "a number or a text"),
+                Some(Bound::Interface(interface)) => {
+                    (crate::interfaces::satisfies(self.env, ty, *interface), "a type of that interface")
+                }
                 None => (true, ""),
             };
             if !ok {

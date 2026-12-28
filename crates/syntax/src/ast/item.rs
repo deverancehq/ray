@@ -42,6 +42,22 @@ pub struct TypeDecl {
     pub name_span: Span,
     pub type_params: Vec<(String, Span)>,
     pub def: TypeDef,
+    /// The interfaces named after `is`.
+    pub implements: Vec<TypeExpr>,
+}
+
+/// One method an interface asks for. `self` is not in `params`.
+#[derive(Clone, Debug)]
+pub struct MethodSig {
+    /// Text of the `///` lines above it.
+    pub doc: Option<String>,
+    pub name: String,
+    pub name_span: Span,
+    pub params: Vec<Param>,
+    pub ret: Option<TypeExpr>,
+    pub fails: Option<TypeExpr>,
+    pub uses: Vec<Permission>,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +67,7 @@ pub enum TypeDef {
     Native,
     Record(Vec<Field>),
     Union(Vec<Variant>),
+    Interface(Vec<MethodSig>),
 }
 
 #[derive(Clone, Debug)]

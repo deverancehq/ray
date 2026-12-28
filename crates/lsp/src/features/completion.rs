@@ -144,6 +144,7 @@ const DECLARATIONS: &[(&str, &str)] = &[
     ("function", "function ${1:name}($2): ${3:Text} {\n  $0\n}"),
     ("type", "type ${1:Name} { $0 }"),
     ("union", "type ${1:Name} = ${2:First} | ${3:Second}"),
+    ("interface", "interface ${1:Name} {\n  ${2:method}(self): ${3:Text}\n}"),
     ("test", "test \"${1:what it does}\" {\n  expect $0\n}"),
     ("import", "import $0"),
     ("public", "public "),

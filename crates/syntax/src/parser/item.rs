@@ -37,9 +37,15 @@ impl Parser<'_> {
         if native {
             self.advance();
         }
-        let kind = if native && self.eat("type") {
+        // Words only here, so that they stay free as names elsewhere.
+        let interface = matches!(self.peek(), TokenKind::Ident(w) if w == "interface")
+            && matches!(self.peek_at(1), TokenKind::Ident(_));
+        let kind = if interface {
+            self.advance();
+            ItemKind::Type(self.interface()?)
+        } else if native && self.eat("type") {
             let (name, name_span) = self.ident("the type name")?;
-            ItemKind::Type(TypeDecl { name, name_span, type_params: Vec::new(), def: TypeDef::Native })
+            ItemKind::Type(TypeDecl { name, name_span, type_params: Vec::new(), def: TypeDef::Native, implements: Vec::new() })
         } else if self.eat("type") {
             ItemKind::Type(self.type_decl()?)
         } else if self.eat("function") {
@@ -57,7 +63,8 @@ impl Parser<'_> {
     fn foreign_keyword(&self) -> Diagnostic {
         let help = match self.peek() {
             TokenKind::Ident(w) if w == "class" => "Rose has no classes: declare data with `type` and behaviour with `function`",
-            TokenKind::Ident(w) if w == "interface" || w == "struct" || w == "enum" => "use `type Name { field: Type }` or `type Name = A | B`",
+            TokenKind::Ident(w) if w == "struct" || w == "enum" => "use `type Name { field: Type }` or `type Name = A | B`",
+            TokenKind::Ident(w) if w == "implements" || w == "impl" => "write `type Name { .. } is Interface`",
             TokenKind::Ident(w) if w == "const" || w == "let" || w == "var" => "there are no global variables: `name = value` declares a constant",
             TokenKind::Ident(w) if w == "export" => "it is written `public`",
             TokenKind::Ident(w) if w == "fn" || w == "func" || w == "def" || w == "async" => "it is written `function`, without `async`",
@@ -114,7 +121,58 @@ impl Parser<'_> {
                 TypeDef::Alias(self.soft(ty).unwrap_or(unwritten))
             }
         };
-        Ok(TypeDecl { name, name_span, type_params, def })
+        let mut implements = Vec::new();
+        if !self.newline_before() && matches!(self.peek(), TokenKind::Ident(w) if w == "is") {
+            self.advance();
+            loop {
+                implements.push(self.type_expr()?);
+                if !self.eat(",") {
+                    break;
+                }
+            }
+        }
+        Ok(TypeDecl { name, name_span, type_params, def, implements })
+    }
+
+    fn interface(&mut self) -> Result<TypeDecl> {
+        let (name, name_span) = self.ident("the interface name")?;
+        let open = self.expect("{")?;
+        let mut methods = Vec::new();
+        while !self.eat("}") {
+            if self.at_end() || self.starts_item() {
+                let error = self.error("missing `}`").secondary(open, "this interface is never closed");
+                self.errors.push(error);
+                break;
+            }
+            methods.push(self.method()?);
+        }
+        let def = TypeDef::Interface(methods);
+        Ok(TypeDecl { name, name_span, type_params: Vec::new(), def, implements: Vec::new() })
+    }
+
+    /// `name(self, a: A): R fails E uses p`
+    fn method(&mut self) -> Result<MethodSig> {
+        let start = self.span();
+        let doc = self.doc_before(start.start);
+        let (name, name_span) = self.ident("the method name")?;
+        self.expect("(")?;
+        if !matches!(self.peek(), TokenKind::Ident(w) if w == "self") {
+            return Err(self.error("the first parameter of a method is `self`").help("write `name(self, other: Type)`"));
+        }
+        self.advance();
+        let mut params = Vec::new();
+        while self.eat(",") && !self.is(")") {
+            let (name, span) = self.ident("the parameter name")?;
+            let ty = self.annotation();
+            params.push(Param { doc: self.doc_before(span.start), name, ty, span });
+        }
+        self.expect(")")?;
+        let ret = if self.eat(":") { Some(self.type_expr()?) } else { None };
+        let fails = if self.eat("fails") { Some(self.type_expr()?) } else { None };
+        let mut end = self.previous_span().end;
+        let uses = self.uses(&mut end)?;
+        let span = start.to(self.previous_span());
+        Ok(MethodSig { doc, name, name_span, params, ret, fails, uses, span })
     }
 
     fn type_params(&mut self) -> Result<Vec<(String, rose_source::Span)>> {

@@ -39,6 +39,7 @@ pub struct Imported {
 pub enum Bound {
     Number,
     Ordered,
+    Interface(usize),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,6 +109,12 @@ pub struct Env<'a> {
     pub function_symbols: HashMap<usize, usize>,
     /// What completion shows for a function whose parameters are documented.
     pub function_documentation: HashMap<usize, String>,
+    pub interfaces: HashMap<usize, crate::interfaces::Interface>,
+    /// Functions sharing a name, told apart by the type of their first
+    /// parameter. Keyed by the one that holds the name in its scope.
+    pub overloads: HashMap<usize, Vec<usize>>,
+    /// The interfaces each type declares it is.
+    pub implements: HashMap<usize, Vec<usize>>,
     /// Opaque type parameters with a bound.
     pub bounds: HashMap<usize, Bound>,
     pub constants: Vec<Constant<'a>>,
@@ -150,6 +157,9 @@ impl<'a> Env<'a> {
             type_param_spans: HashMap::new(),
             function_symbols: HashMap::new(),
             function_documentation: HashMap::new(),
+            interfaces: HashMap::new(),
+            overloads: HashMap::new(),
+            implements: HashMap::new(),
             constants: Vec::new(),
             expanding: Vec::new(),
             type_module: HashMap::new(),
@@ -166,6 +176,26 @@ impl<'a> Env<'a> {
 
     pub fn report(&mut self, diagnostic: Diagnostic) {
         self.diagnostics.push(diagnostic);
+    }
+
+    /// Every function that answers to the name `function` holds.
+    pub fn overloads(&self, function: usize) -> Vec<usize> {
+        self.overloads.get(&function).cloned().unwrap_or_else(|| vec![function])
+    }
+
+    /// The type a function is a method of: its first parameter, when that is a
+    /// type declared by the user.
+    pub fn receiver(&self, function: usize) -> Option<usize> {
+        match self.signatures[function].params.first() {
+            Some((_, Type::Named(id))) => Some(self.instance_of.get(id).map_or(*id, |i| i.0)),
+            _ => None,
+        }
+    }
+
+    /// The one of the functions under a name that takes a `ty` first.
+    pub fn overload_for(&self, function: usize, ty: usize) -> Option<usize> {
+        let declared = self.instance_of.get(&ty).map_or(ty, |i| i.0);
+        self.overloads(function).into_iter().find(|&f| self.receiver(f) == Some(declared))
     }
 
     /// `import source.x { name }`, if a file of the package of `module` has it.

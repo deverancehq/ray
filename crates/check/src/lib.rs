@@ -4,6 +4,7 @@ mod collect;
 mod env;
 mod generics;
 mod imports;
+mod interfaces;
 pub mod index;
 mod record;
 mod input;

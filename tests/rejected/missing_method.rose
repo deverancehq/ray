@@ -1,0 +1,9 @@
+// expect: type
+interface Shape {
+  area(self): Integer
+}
+
+type Square { side: Integer } is Shape
+
+function main() {
+}

@@ -259,7 +259,8 @@ impl FnContext<'_, '_> {
             .filter(|(_, s)| s.public || own)
             .map(|(n, s)| (n.clone(), s.item))
             .collect();
-        for (name, id) in functions {
+        for (name, held) in functions {
+            let id = self.env.overload_for(held, declared).unwrap_or(held);
             let signature = self.env.signatures[id].clone();
             let fits = matches!(signature.params.first(), Some((_, Type::Named(first)))
                 if self.env.instance_of.get(first).map_or(*first, |i| i.0) == declared);

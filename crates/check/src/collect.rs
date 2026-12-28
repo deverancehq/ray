@@ -75,6 +75,7 @@ pub fn collect(env: &mut Env) {
     env.types_defined = true;
     generics::fill_pending(env);
     check_type_cycles(env);
+    crate::interfaces::declare(env);
     for (index, module) in input.modules.iter().enumerate() {
         for item in &module.ast.items {
             if let ItemKind::Constant { name, name_span, ty, value } = &item.kind {
@@ -95,6 +96,7 @@ pub fn collect(env: &mut Env) {
         }
     }
     import_names(env, Kind::Values);
+    crate::interfaces::dispatch(env);
 }
 
 /// Which names of `import a.b { .. }` are brought in by a pass.
@@ -189,6 +191,17 @@ fn import_name(env: &mut Env, kind: Kind, module: usize, target: usize, name: &s
         env.report(duplicate(span, name).help("import the module and use its prefix for one of the two"));
     }
     env.imported.entry((module, name.to_string())).or_insert(crate::env::Imported { target, span, removal, used: false });
+}
+
+/// A name may be shared by methods of different types of the same file.
+fn can_overload(env: &Env, module: usize, first: usize, new: usize) -> bool {
+    let own = |f: usize| {
+        let ty = env.receiver(f)?;
+        let here = env.type_module.get(&ty) == Some(&module);
+        (here && !env.generics.contains_key(&f) && !env.generic_types.contains_key(&ty)).then_some(ty)
+    };
+    let Some(ty) = own(new) else { return false };
+    env.overloads(first).into_iter().all(|f| own(f).is_some_and(|other| other != ty))
 }
 
 /// Types are told from values by their first letter.
@@ -308,6 +321,8 @@ fn define_type(env: &mut Env, module: usize, id: usize, public: bool, decl: &ast
             TypeKind::Handle
         }
         ast::TypeDef::Alias(t) => TypeKind::Newtype(types::resolve(env, module, t)),
+        // Its variants are the types that declare it: `interfaces` adds them.
+        ast::TypeDef::Interface(_) => TypeKind::Union(Vec::new()),
         ast::TypeDef::Record(list) => TypeKind::Record(fields(env, list)),
         ast::TypeDef::Union(list) => {
             let mut variants = Vec::new();
@@ -368,11 +383,17 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
             "Number" => Bound::Number,
             "Ordered" => Bound::Ordered,
             other => {
-                env.report(
-                    Diagnostic::error("type", f.name_span, format!("there is no bound `{other}`"))
-                        .help("the bounds are `Number` and `Ordered`"),
-                );
-                continue;
+                let named = env.lookup(module, &[other.to_string()], |s| &s.types);
+                match named.filter(|id| env.interfaces.contains_key(id)) {
+                    Some(interface) => Bound::Interface(interface),
+                    None => {
+                        env.report(
+                            Diagnostic::error("type", f.name_span, format!("there is no bound `{other}`"))
+                                .help("the bounds are `Number`, `Ordered` and any interface"),
+                        );
+                        continue;
+                    }
+                }
             }
         };
         if let Some(index) = f.type_params.iter().position(|p| p.0 == *name) {
@@ -420,8 +441,24 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
     });
     let symbol = Symbol { item: id, public };
     let reserved = ["print", "range", "Text", "Integer", "Decimal", "Float", "Map"].contains(&f.name.as_str());
+    let mut repeated = false;
+    match env.scopes[module].functions.get(&f.name).map(|s| (s.item, s.public)) {
+        Some((first, public)) if can_overload(env, module, first, id) => {
+            if public != symbol.public {
+                env.report(
+                    Diagnostic::error("name", f.name_span, format!("every `{}` must be as public as the first", f.name))
+                        .help("mark them all `public`, or none"),
+                );
+            }
+            env.overloads.entry(first).or_insert_with(|| vec![first]).push(id);
+        }
+        Some(_) => repeated = true,
+        None => {
+            env.scopes[module].functions.insert(f.name.clone(), symbol);
+        }
+    }
     if reserved
-        || env.scopes[module].functions.insert(f.name.clone(), symbol).is_some()
+        || repeated
         || env.scopes[module].types.contains_key(&f.name)
         || env.scopes[module].variants.contains_key(&f.name)
         || env.scopes[module].constants.contains_key(&f.name)

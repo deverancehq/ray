@@ -63,6 +63,10 @@
           "captures": { "1": { "name": "storage.type.function.rose" }, "2": { "name": "entity.name.function.rose" } }
         },
         {
+          "match": "\\b(interface)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": { "1": { "name": "storage.type.interface.rose" }, "2": { "name": "entity.name.type.interface.rose" } }
+        },
+        {
           "match": "\\b(type)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
           "captures": { "1": { "name": "storage.type.rose" }, "2": { "name": "entity.name.type.rose" } }
         },
@@ -85,7 +89,9 @@
       "patterns": [
         { "name": "keyword.control.rose", "match": "\\b(if|else|for|in|while|return|break|continue|match|parallel|try|fail|or)\\b" },
         { "name": "keyword.other.rose", "match": "\\b(fails|expect|test)\\b" },
-        { "name": "storage.modifier.rose", "match": "\\b(mutable|public|native)\\b" }
+        { "name": "storage.modifier.rose", "match": "\\b(mutable|public|native)\\b" },
+        { "name": "storage.modifier.is.rose", "match": "\\bis(?=\\s+\\p{Lu}[\\p{L}\\p{N}_.]*\\s*(,|$))" },
+        { "name": "variable.language.self.rose", "match": "\\bself\\b" }
       ]
     },
     "constants": { "name": "constant.language.rose", "match": "\\b(true|false|none)\\b" },

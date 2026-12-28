@@ -52,6 +52,21 @@ impl FnContext<'_, '_> {
                 return node(ExprKind::Some(Box::new(value)), expected.clone(), span);
             }
         }
+        if let Type::Named(interface) = expected {
+            if let Some(found) = self.env.interfaces.get(interface) {
+                if let Type::Named(id) = value.ty {
+                    if let Some(variant) = found.implementers.iter().position(|i| *i == id) {
+                        let span = value.span;
+                        let kind = ExprKind::Variant { ty: *interface, variant, fields: vec![value] };
+                        return node(kind, expected.clone(), span);
+                    }
+                }
+                // In a template, a bounded parameter stands for such a type.
+                if crate::interfaces::satisfies(self.env, &value.ty, *interface) {
+                    return Expr { ty: expected.clone(), ..value };
+                }
+            }
+        }
         let want = self.env.type_name(expected);
         let got = self.env.type_name(&value.ty);
         let mut d = Diagnostic::error("type", value.span, format!("expected `{want}`, found `{got}`"));
@@ -212,7 +227,7 @@ impl FnContext<'_, '_> {
             return self.construct_variant(ty, variant, &[], span);
         }
         if let Some(function) = self.env.lookup(self.module, &[name.to_string()], |s| &s.functions) {
-            return self.function_value(function, name, span);
+            return self.named_function(function, name, span);
         }
         let mut d = Diagnostic::error("name", span, format!("`{name}` does not exist")).label("not found here");
         if let Some(import) = self.env.exporter(self.module, name) {
@@ -251,6 +266,16 @@ impl FnContext<'_, '_> {
         Some((prefix.clone(), target))
     }
 
+    /// A function used as a value, which needs a single one under its name.
+    fn named_function(&mut self, function: usize, name: &str, span: Span) -> Expr {
+        if self.env.overloads.contains_key(&function) {
+            let help = format!("say which one: `value => {name}(value)`");
+            self.env.report(Diagnostic::error("type", span, format!("several functions are `{name}`")).help(help));
+            return unknown(span);
+        }
+        self.function_value(function, name, span)
+    }
+
     fn field(&mut self, base: &ast::Expr, name: &str, name_span: Span, span: Span) -> Expr {
         // `value.` with the name still to write: the value keeps its meaning.
         if name == rose_syntax::ast::MISSING {
@@ -273,7 +298,7 @@ impl FnContext<'_, '_> {
                 return self.construct_variant(ty, variant, &[], span);
             }
             if let Some(function) = self.env.lookup(self.module, &path, |s| &s.functions) {
-                return self.function_value(function, name, span);
+                return self.named_function(function, name, span);
             }
             self.error("name", name_span, format!("`{prefix}.{name}` is not a public value"));
             return unknown(span);

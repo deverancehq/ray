@@ -60,10 +60,13 @@ impl Printer<'_> {
             self.push(&format!("native type {}", decl.name));
             return;
         }
+        if let TypeDef::Interface(methods) = &decl.def {
+            return self.interface(&decl.name, methods, item.span.end);
+        }
         self.push(&format!("type {}", decl.name));
         self.type_params(&decl.type_params);
         match &decl.def {
-            TypeDef::Native => {}
+            TypeDef::Native | TypeDef::Interface(_) => {}
             TypeDef::Alias(t) => {
                 self.push(" = ");
                 self.type_expr(t);
@@ -91,6 +94,45 @@ impl Printer<'_> {
                 self.indent -= 1;
             }
         }
+        for (i, interface) in decl.implements.iter().enumerate() {
+            self.push(if i == 0 { " is " } else { ", " });
+            self.type_expr(interface);
+        }
+    }
+
+    fn interface(&mut self, name: &str, methods: &[MethodSig], end: u32) {
+        self.push(&format!("interface {name} {{"));
+        self.indent += 1;
+        for method in methods {
+            self.start_line(method.span.start);
+            self.push(&format!("{}(self", method.name));
+            for param in &method.params {
+                self.push(&format!(", {}: ", param.name));
+                self.type_expr(&param.ty);
+            }
+            self.push(")");
+            if let Some(ret) = &method.ret {
+                self.push(": ");
+                self.type_expr(ret);
+            }
+            if let Some(fails) = &method.fails {
+                self.push(" fails ");
+                self.type_expr(fails);
+            }
+            for (i, p) in method.uses.iter().enumerate() {
+                self.push(if i == 0 { " uses " } else { ", " });
+                self.push(&p.name);
+                if let Some(host) = &p.host {
+                    self.push(&format!("(\"{host}\")"));
+                }
+            }
+            self.end_line(method.span.end);
+        }
+        // Comments before the closing brace stay inside.
+        self.flush(end.saturating_sub(1));
+        self.indent -= 1;
+        self.newline();
+        self.push("}");
     }
 
     fn type_params(&mut self, params: &[(String, rose_source::Span)]) {
