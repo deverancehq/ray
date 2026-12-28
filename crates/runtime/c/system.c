@@ -119,6 +119,10 @@ static void crashed(int signal) {
  * thread. */
 void rose_guard_stack(void) {
     static _Thread_local char stack[64 * 1024];
+    /* A sanitizer brings its own and frees it when the thread ends: putting
+     * this one in its place would make it free memory it never mapped. */
+    stack_t current;
+    if (!sigaltstack(0, &current) && !(current.ss_flags & SS_DISABLE)) return;
     stack_t alternate = { .ss_sp = stack, .ss_size = sizeof stack };
     sigaltstack(&alternate, 0);
 }
