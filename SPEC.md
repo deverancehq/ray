@@ -81,6 +81,26 @@ match find(id) {
 }
 ```
 
+## Constants
+
+```rose
+notFound = 404
+public origin: Point = Point(x: 0, y: 0)
+```
+
+A name outside every function is a constant: literals, records, variants, operators and other constants, without calls. There are no global variables.
+
+## Methods
+
+A public function whose first parameter is a type of its own module can be called with a dot. It is the same function:
+
+```rose
+public function area(shape: Shape): Integer { ... }
+
+area(shape)
+shape.area()
+```
+
 ## Records and variants
 
 ```rose
