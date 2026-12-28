@@ -1,14 +1,16 @@
 //! The protocol: what is offered and where each message goes.
 use crate::features::*;
+use crate::text;
 use crate::workspace::Workspace;
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use lsp_types::*;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use std::collections::{HashMap, VecDeque};
 
 fn capabilities() -> ServerCapabilities {
     ServerCapabilities {
-        text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+        text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::INCREMENTAL)),
         hover_provider: Some(HoverProviderCapability::Simple(true)),
         completion_provider: Some(CompletionOptions {
             trigger_characters: Some(vec![".".into()]),
@@ -20,7 +22,6 @@ fn capabilities() -> ServerCapabilities {
         }),
         definition_provider: Some(OneOf::Left(true)),
         type_definition_provider: Some(TypeDefinitionProviderCapability::Simple(true)),
-        implementation_provider: Some(ImplementationProviderCapability::Simple(true)),
         references_provider: Some(OneOf::Left(true)),
         document_highlight_provider: Some(OneOf::Left(true)),
         document_symbol_provider: Some(OneOf::Left(true)),
@@ -65,38 +66,73 @@ fn capabilities() -> ServerCapabilities {
 pub fn run() -> Result<(), String> {
     let (connection, threads) = Connection::stdio();
     let capabilities = serde_json::to_value(capabilities()).map_err(|e| e.to_string())?;
-    connection.initialize(capabilities).map_err(|e| e.to_string())?;
-    serve(&connection)?;
+    let client = connection.initialize(capabilities).map_err(|e| e.to_string())?;
+    let client: InitializeParams = serde_json::from_value(client).map_err(|e| e.to_string())?;
+    #[allow(deprecated)] // editors with one folder still send only this
+    let folders = client.workspace_folders.into_iter().flatten().map(|f| f.uri).chain(client.root_uri);
+    serve(&connection, folders.filter_map(|u| u.to_file_path().ok()).collect())?;
     drop(connection);
     threads.join().map_err(|e| e.to_string())
 }
 
-fn serve(connection: &Connection) -> Result<(), String> {
+fn serve(connection: &Connection, folders: Vec<std::path::PathBuf>) -> Result<(), String> {
     let mut workspace = Workspace::default();
+    workspace.folders = folders;
     let mut stale: Vec<Url> = Vec::new();
-    for message in &connection.receiver {
-        match message {
-            Message::Request(request) => {
+    let mut published: HashMap<Url, Vec<Diagnostic>> = HashMap::new();
+    let mut waiting: VecDeque<Message> = VecDeque::new();
+    loop {
+        // Everything that already arrived is read before working, so that a
+        // cancellation is seen before the request it cancels.
+        if waiting.is_empty() {
+            match connection.receiver.recv() {
+                Ok(message) => waiting.push_back(message),
+                Err(_) => return Ok(()),
+            }
+        }
+        waiting.extend(connection.receiver.try_iter());
+        match waiting.pop_front() {
+            Some(Message::Request(request)) => {
                 if connection.handle_shutdown(&request).map_err(|e| e.to_string())? {
                     return Ok(());
                 }
-                let response = answer(&mut workspace, request);
+                let response = if cancelled(&waiting, &request.id) {
+                    let code = lsp_server::ErrorCode::RequestCanceled as i32;
+                    Response::new_err(request.id, code, "cancelled".into())
+                } else {
+                    answer(&mut workspace, request)
+                };
                 connection.sender.send(Message::Response(response)).map_err(|e| e.to_string())?;
             }
-            Message::Notification(notification) => notice(&mut workspace, notification, &mut stale),
-            Message::Response(_) => {}
+            Some(Message::Notification(notification)) => notice(&mut workspace, notification, &mut stale),
+            Some(Message::Response(_)) | None => {}
         }
         // While more keystrokes wait, their diagnostics would already be old.
-        if connection.receiver.is_empty() {
+        if waiting.is_empty() && connection.receiver.is_empty() {
             for uri in stale.drain(..) {
-                for published in diagnostics::publish(&mut workspace, &uri) {
-                    let notification = Notification::new("textDocument/publishDiagnostics".into(), published);
+                for report in diagnostics::publish(&mut workspace, &uri) {
+                    // Only what changed: a project may have hundreds of files.
+                    let before = published.get(&report.uri);
+                    if before == Some(&report.diagnostics) || (before.is_none() && report.diagnostics.is_empty() && report.uri != uri) {
+                        continue;
+                    }
+                    published.insert(report.uri.clone(), report.diagnostics.clone());
+                    let notification = Notification::new("textDocument/publishDiagnostics".into(), report);
                     connection.sender.send(Message::Notification(notification)).map_err(|e| e.to_string())?;
                 }
             }
         }
     }
-    Ok(())
+}
+
+/// Whether the editor has already given up on a request.
+fn cancelled(waiting: &VecDeque<Message>, id: &lsp_server::RequestId) -> bool {
+    waiting.iter().any(|m| match m {
+        Message::Notification(n) if n.method == "$/cancelRequest" => {
+            serde_json::from_value::<lsp_server::RequestId>(n.params["id"].clone()).is_ok_and(|c| c == *id)
+        }
+        _ => false,
+    })
 }
 
 fn notice(workspace: &mut Workspace, notification: Notification, stale: &mut Vec<Url>) {
@@ -116,9 +152,13 @@ fn notice(workspace: &mut Workspace, notification: Notification, stale: &mut Vec
             }
         }
         "textDocument/didChange" => {
-            if let Ok(mut p) = serde_json::from_value::<DidChangeTextDocumentParams>(params) {
-                if let (Ok(path), Some(change)) = (p.text_document.uri.to_file_path(), p.content_changes.pop()) {
-                    workspace.set(path, change.text);
+            if let Ok(p) = serde_json::from_value::<DidChangeTextDocumentParams>(params) {
+                if let Ok(path) = p.text_document.uri.to_file_path() {
+                    let mut content = workspace.open.get(&path).cloned().unwrap_or_default();
+                    for change in p.content_changes {
+                        apply(&mut content, change);
+                    }
+                    workspace.set(path, content);
                     touched(p.text_document.uri);
                 }
             }
@@ -134,6 +174,17 @@ fn notice(workspace: &mut Workspace, notification: Notification, stale: &mut Vec
             workspace.invalidate();
         }
         _ => {}
+    }
+}
+
+/// One edit the editor made: a range, or the whole text.
+fn apply(content: &mut String, change: TextDocumentContentChangeEvent) {
+    match change.range {
+        Some(range) => {
+            let (start, end) = (text::offset(content, range.start), text::offset(content, range.end));
+            content.replace_range(start..end.max(start), &change.text);
+        }
+        None => *content = change.text,
     }
 }
 
@@ -172,7 +223,6 @@ fn dispatch(workspace: &mut Workspace, request: Request) -> Response {
         "textDocument/completion" => reply(w, request, completion::complete),
         "textDocument/signatureHelp" => reply(w, request, signature::help),
         "textDocument/definition" => reply(w, request, navigation::definition),
-        "textDocument/implementation" => reply(w, request, navigation::definition),
         "textDocument/typeDefinition" => reply(w, request, navigation::type_definition),
         "textDocument/references" => reply(w, request, navigation::references),
         "textDocument/documentHighlight" => reply(w, request, navigation::highlights),

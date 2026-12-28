@@ -1,6 +1,7 @@
 //! Type expressions.
 use crate::env::Env;
 use crate::generics;
+use crate::index::SymbolKind;
 use rose_hir::{Type, TypeKind};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast::TypeExpr;
@@ -11,6 +12,14 @@ pub fn resolve(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         return base;
     }
     Type::Optional(Box::new(base))
+}
+
+/// The last name of a type expression, where its declaration is mentioned.
+fn written(expr: &TypeExpr) -> Span {
+    let before: usize = expr.path[..expr.path.len() - 1].iter().map(|p| p.len() + 1).sum();
+    let start = expr.span.start + before as u32;
+    let length = expr.path.last().map_or(0, String::len) as u32;
+    Span { start, end: start + length, ..expr.span }
 }
 
 fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
@@ -26,7 +35,11 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         return Type::Function(args, Box::new(result), fails.map(Box::new));
     }
     if let Some(bound) = env.type_params.get(&name).filter(|_| args.is_empty()) {
-        return bound.clone();
+        let bound = bound.clone();
+        let declared = env.type_param_spans.get(&name).copied();
+        let symbol = declared.and_then(|at| env.index.as_ref()?.find(at, SymbolKind::TypeParameter));
+        env.record(written(expr), symbol);
+        return bound;
     }
     let builtin = match name.as_str() {
         "List" => Some(1),
@@ -37,6 +50,11 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
     if let Some(arity) = builtin.filter(|a| *a != args.len()) {
         env.report(Diagnostic::error("type", expr.span, format!("`{name}` takes {arity} type parameters")));
         return Type::Unknown;
+    }
+    if builtin.is_some() {
+        let detail = format!("type {name}");
+        let symbol = env.declare_symbol(&name, SymbolKind::Type, None, detail);
+        env.record(written(expr), symbol);
     }
     match name.as_str() {
         "Integer" => Type::Integer,
@@ -56,11 +74,11 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         }
         _ => match env.lookup(module, &expr.path, |s| &s.types) {
             Some(id) => {
-                let last = expr.path.last().map_or(0, String::len) as u32;
-                let before: usize = expr.path[..expr.path.len() - 1].iter().map(|p| p.len() + 1).sum();
-                let start = expr.span.start + before as u32;
                 let symbol = env.type_symbol(id);
-                env.record(Span { start, end: start + last, ..expr.span }, symbol);
+                env.record(written(expr), symbol);
+                if let [prefix, _] = expr.path.as_slice() {
+                    env.record_prefix(module, prefix, expr.span);
+                }
                 let arity = env.generic_types.get(&id).map_or(0, Vec::len);
                 if args.len() != arity {
                     let message = format!("`{name}` takes {arity} type parameters");

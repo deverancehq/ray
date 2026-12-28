@@ -266,7 +266,7 @@ fn explains_and_navigates() {
 
     let lenses = server.request("textDocument/codeLens", document.clone());
     let titles: Vec<&str> = lenses.as_array().expect("lenses").iter().filter_map(|l| l["command"]["title"].as_str()).collect();
-    assert_eq!(titles, ["2 references", "Run", "Run tests"]);
+    assert_eq!(titles, ["2 references", "Run", "Run test"]);
 }
 
 #[test]
@@ -363,7 +363,7 @@ fn renames_refactors_and_formats() {
         json!({ "files": [{ "oldUri": server_uri(&sandbox, "source/shapes.rose"), "newUri": format!("file://{}", moved.display()) }] }),
     );
     let edit = renamed.to_string();
-    assert!(edit.contains("import app.forms") && edit.contains("forms"), "{edit}");
+    assert!(edit.contains("\"app.forms\"") && edit.contains("\"forms\""), "{edit}");
 
     let messy = MAIN.replace("  mutable sum = 0", "  mutable   sum=0");
     server.change(M, &messy);
@@ -393,4 +393,93 @@ fn colours_folds_and_hints() {
     let hints = server.request("textDocument/inlayHint", json!({ "textDocument": { "uri": uri }, "range": whole }));
     let shown: Vec<&str> = hints.as_array().expect("hints").iter().filter_map(|h| h["label"].as_str()).collect();
     assert!(shown.contains(&": Integer") && shown.contains(&": shapes.Shape") || shown.contains(&": Shape"), "{shown:?}");
+}
+
+#[test]
+fn every_mention_leads_to_its_declaration() {
+    let (_sandbox, mut server) = project("lsp-mentions");
+    let line = |result: &Value| result["range"]["start"]["line"].as_u64();
+    // A type in a signature, its module prefix, a variant field and an import.
+    for (before, expected) in [
+        ("items: List<shapes.Sha", 1),
+        ("items: List<sha", 0),
+        ("shapes.Circle(rad", 1),
+        ("import app.sha", 0),
+    ] {
+        let found = server.at("textDocument/definition", M, MAIN, before, json!({}));
+        assert_eq!(line(&found), Some(expected), "{before}: {found}");
+    }
+    for before in ["function main() uses cons", "pri", "items: Li"] {
+        let found = server.at("textDocument/hover", M, MAIN, before, json!({}));
+        assert!(found["contents"].is_object(), "{before}: {found}");
+    }
+    let edit = server.at("textDocument/rename", M, MAIN, "items: List<shapes.Sha", json!({ "newName": "Figure" }));
+    assert_eq!(edit["changes"].as_object().expect("changes").len(), 2, "{edit}");
+}
+
+#[test]
+fn a_bundled_library_opens_without_problems() {
+    let (_sandbox, mut server) = project("lsp-library");
+    let text = format!("import time\n{}", MAIN.replace("  print(", "  print(\"{time.now()}\")\n  print("));
+    server.change(M, &text);
+    let found = server.at("textDocument/definition", M, &text, "time.no", json!({}));
+    let uri = found["uri"].as_str().expect("library file").to_string();
+    let source = std::fs::read_to_string(uri.trim_start_matches("file://")).expect("source");
+    let document = json!({ "uri": uri, "languageId": "rose", "version": 1, "text": source });
+    server.notify("textDocument/didOpen", json!({ "textDocument": document }));
+    // Two requests, so that whatever opening it published has arrived.
+    for _ in 0..2 {
+        server.request("textDocument/foldingRange", json!({ "textDocument": { "uri": uri } }));
+    }
+    assert!(server.diagnostics.get(&uri).map_or(true, Vec::is_empty), "{:?}", server.diagnostics.get(&uri));
+    let at = position(&source, "function now(): Inst");
+    let found = server.request("textDocument/definition", json!({ "textDocument": { "uri": uri }, "position": at }));
+    assert_eq!(found["uri"].as_str(), Some(uri.as_str()), "{found}");
+}
+
+#[test]
+fn applies_the_edits_the_editor_sends() {
+    let (_sandbox, mut server) = project("lsp-edits");
+    let uri = server.uri(M);
+    // Two edits in one message, the second counted after the first.
+    let at = |line: u32, from: u32, to: u32| json!({ "start": { "line": line, "character": from }, "end": { "line": line, "character": to } });
+    server.notify(
+        "textDocument/didChange",
+        json!({ "textDocument": { "uri": uri, "version": 2 }, "contentChanges": [
+            { "range": at(3, 2, 10), "text": "" },
+            { "range": at(3, 2, 5), "text": "summed" },
+        ] }),
+    );
+    let found = server.problems(M, |d| !d.is_empty());
+    assert!(found.iter().any(|d| d["message"].as_str().is_some_and(|m| m.contains("sum"))), "{found:?}");
+}
+
+#[test]
+fn writes_what_is_already_known() {
+    let (sandbox, mut server) = project("lsp-writes");
+    let _ = &sandbox;
+    let text = MAIN.replace(
+        "  print(",
+        "  half = 2\n  p = shapes.Point(x: 1)\n  _ = missing(half, \"a\")\n  figure.\n  print(",
+    );
+    server.change(M, &text);
+    let uri = server.uri(M);
+    let titles = |server: &mut Server, before: &str| {
+        let range = json!({ "start": position(&text, before), "end": position(&text, before) });
+        let params = json!({ "textDocument": { "uri": uri }, "range": range,
+            "context": { "diagnostics": [], "only": ["refactor"] } });
+        server.request("textDocument/codeAction", params).to_string()
+    };
+    for (before, expected) in [
+        ("  half", "Add the type"),
+        ("p = shapes.Point(x: ", "Add the missing arguments"),
+        ("_ = miss", "Create function `missing`"),
+    ] {
+        let found = titles(&mut server, before);
+        assert!(found.contains(expected), "{before}: {found}");
+    }
+    let found = server.at("textDocument/completion", M, &text, "  figure.", json!({}));
+    assert!(labels(&found).contains(&"match".to_string()), "{found}");
+    let found = server.at("textDocument/hover", M, &text, "  orig", json!({}));
+    assert!(found["contents"]["value"].as_str().is_some_and(|v| v.contains("Go to `Point`")), "{found}");
 }

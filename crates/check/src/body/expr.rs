@@ -278,6 +278,10 @@ impl FnContext<'_, '_> {
             self.offer_members(&base.ty);
             return unknown(span);
         }
+        if name == "length" && base.ty != Type::Unknown && self.record_field(&base.ty, name).is_none() {
+            let detail = format!("property {}.length: Integer", self.env.type_name(&base.ty));
+            self.env.record_builtin_at(name_span, SymbolKind::Field, &detail, None);
+        }
         if name == "length" && base.ty == Type::Bytes {
             return match self.method_call(base, "length", &[], span) {
                 Ok(call) => call,

@@ -121,6 +121,7 @@ fn convert(item: &Item, source: &str) -> CompletionItem {
         SymbolKind::Constant => CompletionItemKind::CONSTANT,
         SymbolKind::Local | SymbolKind::Parameter => CompletionItemKind::VARIABLE,
         SymbolKind::Module => CompletionItemKind::MODULE,
+        SymbolKind::TypeParameter => CompletionItemKind::TYPE_PARAMETER,
     };
     let mut out = plain(&item.label, kind, item.insert.as_deref());
     out.detail = (!item.detail.is_empty()).then(|| item.detail.clone());
@@ -209,5 +210,49 @@ pub fn complete(workspace: &mut Workspace, params: CompletionParams) -> Result<V
             item
         }));
     }
+    if before.ends_with('.') {
+        items.extend(postfix(&source, line_start, word - 1));
+    }
     Ok(items)
+}
+
+const POSTFIX: &[(&str, &str)] = &[
+    ("match", "match $E {\n  $0\n}"),
+    ("if", "if $E {\n  $0\n}"),
+    ("for", "for ${1:item} in $E {\n  $0\n}"),
+    ("print", "print($E)"),
+];
+
+/// `value.match` becomes `match value {}`; `dot` is where the `.` is.
+fn postfix(source: &str, line_start: usize, dot: usize) -> Vec<CompletionItem> {
+    // The expression reaches back over names, fields and whole brackets.
+    let mut depth = 0;
+    let mut from = dot;
+    for (i, c) in source[line_start..dot].char_indices().rev() {
+        match c {
+            ')' | ']' => depth += 1,
+            '(' | '[' if depth > 0 => depth -= 1,
+            '(' | '[' => break,
+            _ if depth == 0 && !(text::is_word(c) || c == '.') => break,
+            _ => {}
+        }
+        from = line_start + i;
+    }
+    // Only a whole statement can be turned into another.
+    let alone = source[line_start..from].trim().is_empty();
+    if from == dot || !alone {
+        return Vec::new();
+    }
+    let expression = source[from..dot].replace('\\', "\\\\").replace('$', "\\$");
+    POSTFIX
+        .iter()
+        .map(|(label, snippet)| {
+            let body = snippet.replace("$E", &expression);
+            let mut item = plain(label, CompletionItemKind::SNIPPET, Some(&body));
+            item.sort_text = Some(format!("4{label}"));
+            item.additional_text_edits =
+                Some(vec![TextEdit { range: text::range(source, from, dot + 1), new_text: String::new() }]);
+            item
+        })
+        .collect()
 }

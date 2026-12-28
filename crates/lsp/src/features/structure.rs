@@ -69,36 +69,49 @@ pub fn workspace_symbols(
     workspace: &mut Workspace,
     params: WorkspaceSymbolParams,
 ) -> Result<Vec<SymbolInformation>, String> {
-    let Some(open) = workspace.open.keys().next().cloned() else { return Ok(Vec::new()) };
-    let analysis = workspace.analysis(&open)?;
     let query = params.query.to_lowercase();
-    let mut found: Vec<SymbolInformation> = analysis
-        .index
-        .symbols
-        .iter()
-        .filter_map(|symbol| {
+    let mut found: Vec<SymbolInformation> = Vec::new();
+    for analysis in workspace.projects() {
+        let mut add = |name: &str, kind, at: Span| {
+            let matches = name.to_lowercase().contains(&query) && analysis.editable(at.file);
+            if let Some(location) = matches.then(|| analysis.location(at)).flatten() {
+                found.push(SymbolInformation {
+                    name: name.to_string(),
+                    kind,
+                    tags: None,
+                    deprecated: None,
+                    location,
+                    container_name: None,
+                });
+            }
+        };
+        for symbol in &analysis.index.symbols {
             let kind = match symbol.kind {
                 Kind::Function => SymbolKind::FUNCTION,
                 Kind::Type => SymbolKind::STRUCT,
                 Kind::Variant => SymbolKind::ENUM_MEMBER,
                 Kind::Constant => SymbolKind::CONSTANT,
-                _ => return None,
+                Kind::Field => SymbolKind::FIELD,
+                _ => continue,
             };
-            let at = symbol.definition.filter(|d| analysis.editable(d.file))?;
-            symbol.name.to_lowercase().contains(&query).then(|| {
-                Some(SymbolInformation {
-                    name: symbol.name.clone(),
-                    kind,
-                    tags: None,
-                    deprecated: None,
-                    location: analysis.location(at)?,
-                    container_name: None,
-                })
-            })?
-        })
-        .collect();
+            if let Some(at) = symbol.definition {
+                add(&symbol.name, kind, at);
+            }
+        }
+        for item in analysis.loaded.input.modules.iter().flat_map(|m| &m.ast.items) {
+            match &item.kind {
+                ItemKind::Test(f) if !f.name.starts_with(rose_check::EXAMPLE) => {
+                    add(&f.name, SymbolKind::EVENT, f.name_span)
+                }
+                _ => {}
+            }
+        }
+    }
     // Names that start with what was typed come first.
-    found.sort_by_key(|s| (!s.name.to_lowercase().starts_with(&query), s.name.clone()));
+    found.sort_by_key(|s| {
+        let at = (s.location.uri.clone(), s.location.range.start.line, s.location.range.start.character);
+        (!s.name.to_lowercase().starts_with(&query), s.name.clone(), at)
+    });
     Ok(found)
 }
 

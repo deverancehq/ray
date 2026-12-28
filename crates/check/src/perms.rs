@@ -1,14 +1,34 @@
 //! Permission lists and the bounds that dependencies may not exceed.
 use crate::env::{Env, Perm};
+use crate::index::SymbolKind;
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast::Permission;
 
 pub const NAMES: &[&str] =
     &["console", "files", "network", "listen", "environment", "process", "clock", "random"];
 
+fn explain(permission: &str) -> Option<&'static str> {
+    Some(match permission {
+        "console" => "Reading from and writing to the terminal.",
+        "files" => "Reading and writing files.",
+        "network" => "Connecting to other machines; `network(\"host\")` limits it to one.",
+        "listen" => "Accepting connections.",
+        "environment" => "Reading environment variables and arguments.",
+        "process" => "Running other programs and ending this one.",
+        "clock" => "Reading the time and waiting.",
+        "random" => "Getting random values.",
+        _ => return None,
+    })
+}
+
 pub fn declared(env: &mut Env, list: &[Permission]) -> Vec<Perm> {
     let mut out = Vec::new();
     for p in list {
+        if let Some(explained) = explain(&p.name) {
+            let at = Span { end: p.span.start + p.name.len() as u32, ..p.span };
+            let detail = format!("permission {}", p.name);
+            env.record_builtin_at(at, SymbolKind::Module, &detail, Some(explained));
+        }
         if !NAMES.contains(&p.name.as_str()) {
             let at = Span { end: p.span.start + p.name.len() as u32, ..p.span };
             env.report(

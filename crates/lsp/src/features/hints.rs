@@ -2,6 +2,10 @@
 use crate::text;
 use crate::workspace::Workspace;
 use lsp_types::*;
+use rose_syntax::ast::ItemKind;
+
+/// Blocks shorter than this are seen whole.
+const CLOSING_LINES: u32 = 25;
 
 pub fn hints(workspace: &mut Workspace, params: InlayHintParams) -> Result<Vec<InlayHint>, String> {
     let (analysis, file, source) = workspace.at(&params.text_document.uri)?;
@@ -33,6 +37,21 @@ pub fn hints(workspace: &mut Workspace, params: InlayHintParams) -> Result<Vec<I
             if !named && visible(span.start) && written != name {
                 found.push(hint(span.start, format!("{name}:"), InlayHintKind::PARAMETER));
             }
+        }
+    }
+    let items = analysis.module_of(file).map(|m| m.ast.items.as_slice()).unwrap_or_default();
+    for item in items {
+        let (what, name) = match &item.kind {
+            ItemKind::Function(f) => ("function", &f.name),
+            ItemKind::Test(f) if !f.name.starts_with(rose_check::EXAMPLE) => ("test", &f.name),
+            _ => continue,
+        };
+        let lines = text::range(&source, item.span.start as usize, item.span.end as usize);
+        if lines.end.line - lines.start.line >= CLOSING_LINES && visible(item.span.end) {
+            let mut closing = hint(item.span.end, format!("{what} {name}"), InlayHintKind::TYPE);
+            closing.kind = None;
+            closing.padding_left = Some(true);
+            found.push(closing);
         }
     }
     found.sort_by_key(|h| (h.position.line, h.position.character));

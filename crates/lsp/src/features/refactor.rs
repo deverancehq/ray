@@ -68,6 +68,99 @@ impl Ctx<'_> {
     }
 }
 
+/// `x = value` to `x: T = value`, on the lines of the selection.
+fn annotate_type(ctx: &mut Ctx, start: usize, end: usize) -> Option<(String, Edits)> {
+    let from = line_start(ctx.source, start);
+    let to = ctx.source[end..].find('\n').map_or(ctx.source.len(), |i| end + i);
+    let (at, ty) = ctx.analysis.index.type_hints.iter().find_map(|(span, ty)| {
+        let at = span.end as usize;
+        (span.file == ctx.file && from <= at && at <= to).then(|| (at, ty.clone()))
+    })?;
+    let edits = vec![(at, at, format!(": {ty}"))];
+    ctx.still_checks(&edits).then(|| ("Add the type".to_string(), edits))
+}
+
+/// A value of `ty` to start from.
+fn placeholder(ty: &str, name: &str) -> String {
+    match ty {
+        "Integer" => "0".into(),
+        "Decimal" | "Float" => "0.0".into(),
+        "Boolean" => "false".into(),
+        "Text" => "\"\"".into(),
+        _ if ty.ends_with('?') => "none".into(),
+        _ if ty.starts_with("List<") => "[]".into(),
+        _ if ty.starts_with("Map<") => "{}".into(),
+        // Not known: the compiler will point at it.
+        _ => name.into(),
+    }
+}
+
+/// Writes the fields a record or call still lacks.
+fn fill_arguments(ctx: &mut Ctx, start: usize, _end: usize) -> Option<(String, Edits)> {
+    let call = ctx
+        .analysis
+        .index
+        .calls
+        .iter()
+        .filter(|c| c.span.file == ctx.file && c.span.start as usize <= start && start <= c.span.end as usize)
+        .min_by_key(|c| c.span.end - c.span.start)?;
+    let close = call.span.end as usize - 1;
+    if ctx.source.as_bytes().get(close) != Some(&b')') {
+        return None;
+    }
+    let missing: Vec<String> = call
+        .parameters
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !call.arguments.iter().any(|a| a.1 == *i))
+        .filter_map(|(_, p)| p.split_once(": "))
+        .map(|(name, ty)| format!("{name}: {}", placeholder(ty, name)))
+        .collect();
+    if missing.is_empty() {
+        return None;
+    }
+    let comma = if ctx.source[..close].trim_end().ends_with(['(', ',']) { "" } else { ", " };
+    Some(("Add the missing arguments".to_string(), vec![(close, close, format!("{comma}{}", missing.join(", ")))]))
+}
+
+/// A function for a call to one that does not exist yet.
+fn create_function(ctx: &mut Ctx, start: usize, _end: usize) -> Option<(String, Edits)> {
+    let found = ctx.analysis.diagnostics.iter().find(|d| {
+        d.code == "name" && d.span.file == ctx.file && d.span.start as usize <= start && start <= d.span.end as usize
+    })?;
+    let (from, to) = (found.span.start as usize, found.span.end as usize);
+    let name = ctx.source.get(from..to)?;
+    if !name.chars().all(text::is_word) || !ctx.source[to..].starts_with('(') {
+        return None;
+    }
+    let inside = &ctx.source[to + 1..to + 1 + ctx.source[to + 1..].find(')')?];
+    let (body, end, _) = ctx.enclosing(from)?;
+    let mut parameters = Vec::new();
+    for (i, argument) in inside.split(',').map(str::trim).filter(|a| !a.is_empty()).enumerate() {
+        // The arguments of an unknown call are not checked, so a name is
+        // looked up among the locals of the function around it.
+        let known = ctx.analysis.index.symbols.iter().find_map(|s| {
+            let local = matches!(s.kind, SymbolKind::Local | SymbolKind::Parameter);
+            let at = s.definition.filter(|d| d.file == ctx.file && local && s.name == argument)?;
+            (body..from).contains(&(at.start as usize)).then(|| s.detail.split_once(": ").map(|(_, t)| t.to_string()))?
+        });
+        let ty = match argument {
+            _ if argument.starts_with('"') => "Text".to_string(),
+            "true" | "false" => "Boolean".to_string(),
+            _ if argument.chars().all(|c| c.is_ascii_digit() || c == '_') => "Integer".to_string(),
+            _ => known?,
+        };
+        let parameter = if argument.chars().all(text::is_word) && !argument.starts_with(|c: char| c.is_ascii_digit()) {
+            argument.to_string()
+        } else {
+            format!("value{}", i + 1)
+        };
+        parameters.push(format!("{parameter}: {ty}"));
+    }
+    let new = format!("\n\nfunction {name}({}) {{\n}}", parameters.join(", "));
+    Some((format!("Create function `{name}`"), vec![(end, end, new)]))
+}
+
 fn line_start(source: &str, at: usize) -> usize {
     source[..at].rfind('\n').map_or(0, |i| i + 1)
 }
@@ -312,6 +405,9 @@ pub fn all(
         }
     }
     found.extend(inline_variable(&mut ctx, start).map(|f| (f, CodeActionKind::REFACTOR_INLINE)));
+    for write in [annotate_type, fill_arguments, create_function] {
+        found.extend(write(&mut ctx, start, end).map(|f| (f, CodeActionKind::REFACTOR_REWRITE)));
+    }
     let mut out: Vec<CodeAction> =
         found.into_iter().map(|((title, edits), kind)| action(title, kind, uri, to_lsp(source, &edits))).collect();
     out.extend(move_to_file(&mut ctx, start, uri));

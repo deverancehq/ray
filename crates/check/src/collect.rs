@@ -17,6 +17,10 @@ pub fn collect(env: &mut Env) {
                 let id = env.program.types.len();
                 env.type_module.insert(id, index);
                 env.type_spans.insert(id, decl.name_span);
+                // Declared before any type is read, so that every mention is
+                // recorded; `record::globals` completes it.
+                let detail = format!("type {}", decl.name);
+                env.declare_symbol(&decl.name, crate::index::SymbolKind::Type, Some(decl.name_span), detail);
                 match &decl.def {
                     ast::TypeDef::Record(fields) => {
                         for field in fields {
@@ -26,6 +30,10 @@ pub fn collect(env: &mut Env) {
                     ast::TypeDef::Union(variants) => {
                         for variant in variants {
                             env.member_spans.insert((id, variant.name.clone()), variant.span);
+                            for field in &variant.fields {
+                                let key = format!("{}.{}", variant.name, field.name);
+                                env.member_spans.insert((id, key), field.span);
+                            }
                         }
                     }
                     _ => {}
@@ -120,7 +128,7 @@ fn declare_imports(env: &mut Env, index: usize) {
         let ModuleRef::User(found) = target;
         let top = Span { file: input.modules[found].file, start: 0, end: 0 };
         let symbol = env.declare_symbol(&prefix, crate::index::SymbolKind::Module, Some(top), format!("module {prefix}"));
-        let written = Span { start: import.span.end - prefix.len() as u32, ..import.span };
+        let written = Span { start: import.span.start + "import ".len() as u32, ..import.span };
         env.record(written, symbol);
         if env.imports[index].insert(prefix.clone(), (target, import.span)).is_some() {
             env.report(duplicate(import.span, &prefix).help("two imports share the prefix"));

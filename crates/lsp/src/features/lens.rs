@@ -19,7 +19,8 @@ pub fn lenses(workspace: &mut Workspace, params: CodeLensParams) -> Result<Vec<C
         match &item.kind {
             ItemKind::Test(f) if !f.name.starts_with(rose_check::EXAMPLE) => {
                 let range = analysis.range(f.name_span);
-                out.push(lens(range, "Run tests".into(), "roseline.test", vec![argument.clone()]));
+                let name = serde_json::Value::String(f.name.clone());
+                out.push(lens(range, "Run test".into(), "roseline.test", vec![argument.clone(), name]));
             }
             ItemKind::Function(f) if f.name == "main" => {
                 out.push(lens(analysis.range(f.name_span), "Run".into(), "roseline.run", vec![argument.clone()]));

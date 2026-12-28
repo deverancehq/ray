@@ -9,18 +9,27 @@ use std::rc::Rc;
 #[derive(Default)]
 pub struct Workspace {
     pub open: Overlay,
+    /// The folders the editor was opened on.
+    pub folders: Vec<PathBuf>,
     cache: HashMap<PathBuf, Rc<Analysis>>,
 }
 
 impl Workspace {
     pub fn set(&mut self, path: PathBuf, text: String) {
-        self.open.insert(path, text);
-        self.cache.clear();
+        if self.open.get(&path) != Some(&text) {
+            self.forget(&path);
+            self.open.insert(path, text);
+        }
     }
 
     pub fn close(&mut self, path: &Path) {
         self.open.remove(path);
-        self.cache.clear();
+        self.forget(path);
+    }
+
+    /// Drops the analyses a change to `path` can alter; other projects stay.
+    fn forget(&mut self, path: &Path) {
+        self.cache.retain(|_, a| a.file(path).is_none() && !path.starts_with(&a.root));
     }
 
     pub fn invalidate(&mut self) {
@@ -44,6 +53,22 @@ impl Workspace {
         let analysis = Rc::new(Analysis::new(path, &self.open)?);
         self.cache.insert(path.to_path_buf(), analysis.clone());
         Ok(analysis)
+    }
+
+    /// One analysis per project that has a file open or is a folder of the editor.
+    pub fn projects(&mut self) -> Vec<Rc<Analysis>> {
+        let entries = self.folders.iter().flat_map(|f| ["main", "index"].map(|n| f.join(format!("source/{n}.rose"))));
+        let mut files: Vec<PathBuf> = self.open.keys().cloned().chain(entries.filter(|f| f.is_file())).collect();
+        files.sort();
+        let mut found: Vec<Rc<Analysis>> = Vec::new();
+        for file in files {
+            if let Ok(analysis) = self.analysis(&file) {
+                if !found.iter().any(|a| a.root == analysis.root) {
+                    found.push(analysis);
+                }
+            }
+        }
+        found
     }
 
     /// An analysis of the project with one file replaced, without keeping it.

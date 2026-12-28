@@ -5,7 +5,9 @@ use lsp_types::*;
 use rose_check::index::SymbolKind;
 use std::collections::BTreeMap;
 
-const TYPES: [SemanticTokenType; 12] = [
+/// Only names: keywords, texts, numbers, comments and punctuation are left to
+/// the grammar, which tells them apart more finely.
+const TYPES: [SemanticTokenType; 9] = [
     SemanticTokenType::NAMESPACE,
     SemanticTokenType::TYPE,
     SemanticTokenType::ENUM_MEMBER,
@@ -14,20 +16,20 @@ const TYPES: [SemanticTokenType; 12] = [
     SemanticTokenType::PROPERTY,
     SemanticTokenType::VARIABLE,
     SemanticTokenType::PARAMETER,
-    SemanticTokenType::KEYWORD,
-    SemanticTokenType::STRING,
-    SemanticTokenType::NUMBER,
-    SemanticTokenType::COMMENT,
+    SemanticTokenType::TYPE_PARAMETER,
 ];
-const KEYWORD: u32 = 8;
-const STRING: u32 = 9;
-const NUMBER: u32 = 10;
-const COMMENT: u32 = 11;
+const NAMESPACE: u32 = 0;
+const FUNCTION: u32 = 3;
+const METHOD: u32 = 4;
 
 pub fn legend() -> SemanticTokensLegend {
     SemanticTokensLegend {
         token_types: TYPES.to_vec(),
-        token_modifiers: vec![SemanticTokenModifier::DECLARATION, SemanticTokenModifier::DEFAULT_LIBRARY],
+        token_modifiers: vec![
+            SemanticTokenModifier::DECLARATION,
+            SemanticTokenModifier::DEFAULT_LIBRARY,
+            SemanticTokenModifier::MODIFICATION,
+        ],
     }
 }
 
@@ -37,6 +39,10 @@ fn collect(workspace: &mut Workspace, uri: &Url) -> Result<(String, BTreeMap<usi
     let mut found = BTreeMap::new();
     for o in analysis.index.occurrences.iter().filter(|o| o.span.file == file) {
         let symbol = &analysis.index.symbols[o.symbol];
+        // Permissions are words of the language, coloured by the grammar.
+        if symbol.detail.starts_with("permission ") {
+            continue;
+        }
         let kind = match symbol.kind {
             SymbolKind::Module => 0,
             SymbolKind::Type => 1,
@@ -46,40 +52,26 @@ fn collect(workspace: &mut Workspace, uri: &Url) -> Result<(String, BTreeMap<usi
             SymbolKind::Field => 5,
             SymbolKind::Constant | SymbolKind::Local => 6,
             SymbolKind::Parameter => 7,
+            SymbolKind::TypeParameter => 8,
         };
         let library = symbol.definition.map_or(true, |d| !analysis.editable(d.file));
-        let modifiers = u32::from(o.is_definition) | (u32::from(library) << 1);
+        let mutable = symbol.detail.starts_with("mutable ");
+        let modifiers = u32::from(o.is_definition) | (u32::from(library) << 1) | (u32::from(mutable) << 2);
         let (start, end) = (o.span.start as usize, o.span.end as usize);
         if start < end && !source[start..end].contains(['\n', ' ', '"']) {
             found.insert(start, (end, kind, modifiers));
         }
     }
-    if let Ok((tokens, comments)) = rose_syntax::lex(file, &source, 0, source.len()) {
-        for token in &tokens {
-            let kind = match token.kind {
-                rose_syntax::TokenKind::Keyword(_) => KEYWORD,
-                rose_syntax::TokenKind::Integer(_) | rose_syntax::TokenKind::Number(_) => NUMBER,
-                rose_syntax::TokenKind::Text(_) => STRING,
-                _ => continue,
-            };
-            let (start, end) = (token.span.start as usize, token.span.end as usize);
-            // Names inside `{}` keep their own colour; the text goes around.
-            let mut at = start;
-            if kind == STRING {
-                let inner: Vec<(usize, usize)> = found.range(start..end).map(|(&s, v)| (s, v.0)).collect();
-                for (s, e) in inner {
-                    if at < s {
-                        found.insert(at, (s, STRING, 0));
-                    }
-                    at = e;
-                }
-            }
-            if at < end {
-                found.entry(at).or_insert((end, kind, 0));
-            }
-        }
-        for comment in &comments {
-            found.insert(comment.span.start as usize, (comment.span.end as usize, COMMENT, 0));
+    // `value.function()` reads as a method; `module.function()` does not.
+    let methods: Vec<usize> = found
+        .iter()
+        .filter(|(&start, v)| v.1 == FUNCTION && source[..start].ends_with('.'))
+        .filter(|(&start, _)| !found.values().any(|v| v.0 == start - 1 && v.1 == NAMESPACE))
+        .map(|(&start, _)| start)
+        .collect();
+    for start in methods {
+        if let Some(token) = found.get_mut(&start) {
+            token.1 = METHOD;
         }
     }
     Ok((source, found))

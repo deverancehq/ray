@@ -50,6 +50,8 @@ pub enum TypeDef {
 
 #[derive(Clone, Debug)]
 pub struct Field {
+    /// Text of the `///` lines above it.
+    pub doc: Option<String>,
     pub name: String,
     pub ty: TypeExpr,
     pub span: Span,
@@ -57,6 +59,7 @@ pub struct Field {
 
 #[derive(Clone, Debug)]
 pub struct Variant {
+    pub doc: Option<String>,
     pub name: String,
     pub fields: Vec<Field>,
     pub span: Span,

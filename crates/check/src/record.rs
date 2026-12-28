@@ -1,5 +1,5 @@
 //! Feeds the index while checking. Everything here does nothing without one.
-use crate::env::Env;
+use crate::env::{Env, ModuleRef};
 use crate::index::{Call, Index, Item, Symbol, SymbolKind};
 use rose_hir::{Type, TypeKind};
 use rose_source::Span;
@@ -57,6 +57,29 @@ impl Env<'_> {
         let index = self.index.as_ref()?;
         let span = self.member_spans.get(&(id, name.to_string()))?;
         index.find(*span, kind)
+    }
+
+    pub fn set_type_definition(&mut self, symbol: Option<usize>, definition: Option<Span>) {
+        if let (Some(id), Some(index)) = (symbol, self.indexing()) {
+            index.symbols[id].type_definition = definition;
+        }
+    }
+
+    /// Something the language itself gives, which only has an explanation.
+    pub fn record_builtin_at(&mut self, at: Span, kind: SymbolKind, detail: &str, documentation: Option<&str>) {
+        let symbol = self.declare_symbol(detail, kind, None, detail.to_string());
+        if let (Some(id), Some(index)) = (symbol, self.indexing()) {
+            index.symbols[id].documentation = documentation.map(str::to_string);
+        }
+        self.record(at, symbol);
+    }
+
+    /// The `shapes` of `shapes.Point`, written at the start of `at`.
+    pub fn record_prefix(&mut self, module: usize, prefix: &str, at: Span) {
+        let Some(&(ModuleRef::User(target), _)) = self.imports[module].get(prefix) else { return };
+        let top = Span { file: self.input.modules[target].file, start: 0, end: 0 };
+        let symbol = self.index.as_ref().and_then(|i| i.find(top, SymbolKind::Module));
+        self.record(Span { end: at.start + prefix.len() as u32, ..at }, symbol);
     }
 
     pub fn record_call(&mut self, call: Call) {
@@ -118,14 +141,19 @@ fn type_symbols(env: &mut Env, module: usize, decl: &ast::TypeDecl, documentatio
         ast::TypeDef::Native => format!("native type {}", decl.name),
         ast::TypeDef::Record(_) | ast::TypeDef::Union(_) => describe(env, ty),
     };
-    let symbol = env.declare_symbol(&decl.name, SymbolKind::Type, Some(decl.name_span), detail);
+    let symbol = env.declare_symbol(&decl.name, SymbolKind::Type, Some(decl.name_span), detail.clone());
+    if let (Some(id), Some(index)) = (symbol, env.indexing()) {
+        index.symbols[id].detail = detail;
+    }
     document(env, symbol, documentation);
     let kind = env.program.types[ty].kind.clone();
     match (&decl.def, kind) {
         (ast::TypeDef::Record(written), TypeKind::Record(fields)) => {
             for (w, field) in written.iter().zip(fields) {
                 let detail = format!("{}.{}: {}", decl.name, field.name, env.type_name(&field.ty));
-                env.declare_symbol(&field.name, SymbolKind::Field, Some(w.span), detail);
+                let symbol = env.declare_symbol(&field.name, SymbolKind::Field, Some(w.span), detail);
+                env.set_type_definition(symbol, env.type_definition(&field.ty));
+                document(env, symbol, w.doc.clone());
             }
         }
         (ast::TypeDef::Union(written), TypeKind::Union(variants)) => {
@@ -134,7 +162,15 @@ fn type_symbols(env: &mut Env, module: usize, decl: &ast::TypeDecl, documentatio
                     variant.fields.iter().map(|f| format!("{}: {}", f.name, env.type_name(&f.ty))).collect();
                 let fields = if fields.is_empty() { String::new() } else { format!("({})", fields.join(", ")) };
                 let detail = format!("{}{fields}: {}", variant.name, decl.name);
-                env.declare_symbol(&variant.name, SymbolKind::Variant, Some(w.span), detail);
+                let symbol = env.declare_symbol(&variant.name, SymbolKind::Variant, Some(w.span), detail);
+                env.set_type_definition(symbol, Some(decl.name_span));
+                document(env, symbol, w.doc.clone());
+                for (written, field) in w.fields.iter().zip(&variant.fields) {
+                    let detail = format!("{}.{}: {}", variant.name, field.name, env.type_name(&field.ty));
+                    let symbol = env.declare_symbol(&field.name, SymbolKind::Field, Some(written.span), detail);
+                    env.set_type_definition(symbol, env.type_definition(&field.ty));
+                    document(env, symbol, written.doc.clone());
+                }
             }
         }
         _ => {}
@@ -166,6 +202,8 @@ fn function_symbol(env: &mut Env, id: usize, f: &ast::Function, documentation: O
     document(env, symbol, documentation);
     if let Some(symbol) = symbol {
         env.function_symbols.insert(id, symbol);
+        let returns = env.signatures[id].ret.clone();
+        env.set_type_definition(Some(symbol), env.type_definition(&returns));
     }
 }
 

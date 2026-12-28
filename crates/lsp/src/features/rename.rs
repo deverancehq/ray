@@ -99,26 +99,25 @@ pub fn files(workspace: &mut Workspace, params: RenameFilesParams) -> Result<Opt
         let analysis = workspace.analysis(&old)?;
         let (Some(from), Some(to)) = (module_name(&analysis, &old), module_name(&analysis, &new)) else { continue };
         let (Some(last), Some(next)) = (from.last(), to.last()) else { continue };
+        let Some(file) = analysis.file(&old) else { continue };
+        let top = rose_source::Span { file, start: 0, end: 0 };
+        let Some(module) = analysis.index.find(top, SymbolKind::Module) else { continue };
         let imported = format!("app.{}", from.join("."));
-        for module in &analysis.loaded.input.modules {
-            if !analysis.editable(module.file) || !module.ast.imports.iter().any(|i| i.path.join(".") == imported) {
+        for o in analysis.index.uses(module) {
+            if o.is_definition || !analysis.editable(o.span.file) {
                 continue;
             }
-            let source = analysis.source(module.file);
-            let mut edits = Vec::new();
-            for import in module.ast.imports.iter().filter(|i| i.path.join(".") == imported) {
-                let (start, end) = (import.span.start as usize, import.span.end as usize);
-                edits.push(TextEdit { range: text::range(source, start, end), new_text: format!("import app.{}", to.join(".")) });
-            }
-            // `old.name` becomes `new.name`.
-            for (at, _) in source.match_indices(&format!("{last}.")) {
-                let alone = !source[..at].ends_with(|c: char| text::is_word(c) || c == '.');
-                if alone && last != next {
-                    edits.push(TextEdit { range: text::range(source, at, at + last.len()), new_text: next.clone() });
-                }
-            }
-            if let Some(uri) = analysis.uri(module.file) {
-                changes.entry(uri).or_default().extend(edits);
+            // The whole path in an `import`, the prefix everywhere else.
+            let written = &analysis.source(o.span.file)[o.span.start as usize..o.span.end as usize];
+            let new_text = if written == imported {
+                format!("app.{}", to.join("."))
+            } else if written == last && last != next {
+                next.clone()
+            } else {
+                continue;
+            };
+            if let Some(uri) = analysis.uri(o.span.file) {
+                changes.entry(uri).or_default().push(TextEdit { range: analysis.range(o.span), new_text });
             }
         }
     }

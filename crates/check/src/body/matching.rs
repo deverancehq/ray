@@ -137,6 +137,7 @@ impl FnContext<'_, '_> {
                 if path.len() > 1 {
                     // `module.Variant`: the prefix counts as used.
                     self.env.used_imports.insert((self.module, path[0].clone()));
+                    self.env.record_prefix(self.module, &path[0], arm.pattern.span);
                 }
                 let Some(index) = variants.iter().position(|v| v.name == name) else {
                     let names: Vec<&str> = variants.iter().map(|v| v.name.as_str()).collect();

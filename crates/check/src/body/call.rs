@@ -72,16 +72,30 @@ impl FnContext<'_, '_> {
     }
 
     /// Built-ins have no declaration, but they still explain themselves.
-    fn record_builtin(&mut self, detail: &str) {
+    fn record_builtin(&mut self, detail: &str, parameters: &[&str], args: &[ast::Arg], span: Span) {
         let Some(at) = self.callee else { return };
-        let symbol = self.env.declare_symbol(detail, SymbolKind::Function, None, detail.to_string());
-        self.env.record(at, symbol);
+        self.env.record_builtin_at(at, SymbolKind::Function, detail, None);
+        let parameters: Vec<String> = parameters.iter().map(|p| p.to_string()).collect();
+        let arguments = args
+            .iter()
+            .enumerate()
+            .take(parameters.len())
+            .map(|(i, a)| (a.value.span, i, a.name.is_some()))
+            .collect();
+        let name = detail.trim_start_matches("function ").split('(').next().unwrap_or_default();
+        let label = format!("{name}({})", parameters.join(", "));
+        self.env.record_call(Call { span, label, parameters, arguments, documentation: None });
     }
 
     fn named_call(&mut self, name: &str, args: &[ast::Arg], expected: Option<&Type>, span: Span) -> Expr {
         match name {
-            "print" => self.record_builtin("function print(value) uses console"),
-            "range" => self.record_builtin("function range(start: Integer, end: Integer): List<Integer>"),
+            "print" => self.record_builtin("function print(value) uses console", &["value"], args, span),
+            "range" => self.record_builtin(
+                "function range(start: Integer, end: Integer): List<Integer>",
+                &["start: Integer", "end: Integer"],
+                args,
+                span,
+            ),
             _ => {}
         }
         match name {
@@ -360,6 +374,11 @@ impl FnContext<'_, '_> {
         let end = if args.is_empty() { span.end } else { self.callee.map_or(span.end, |c| c.end) };
         let written = Span { start: end.saturating_sub(name.len() as u32), end, ..span };
         self.env.record(written, symbol);
+        for arg in args {
+            let (Some(field), Some(at)) = (&arg.name, arg.name_span) else { continue };
+            let symbol = self.env.member_symbol(ty, &format!("{name}.{field}"), SymbolKind::Field);
+            self.env.record(at, symbol);
+        }
         let (ty, fields) = if self.env.generic_types.contains_key(&ty) {
             self.generic_data(ty, &name, &params, args, span)
         } else {

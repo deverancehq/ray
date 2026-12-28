@@ -111,13 +111,13 @@ impl Parser<'_> {
         let (name, span) = self.ident("the field name")?;
         self.expect(":")?;
         let ty = self.type_expr()?;
-        Ok(Field { name, ty, span })
+        Ok(Field { doc: self.doc_before(span.start), name, ty, span })
     }
 
     fn variant(&mut self) -> Result<Variant> {
         let (name, span) = self.ident("the variant name")?;
         let fields = if !self.newline_before() && self.eat("(") { self.list(")", Self::field)? } else { Vec::new() };
-        Ok(Variant { name, fields, span })
+        Ok(Variant { doc: self.doc_before(span.start), name, fields, span })
     }
 
     fn function(&mut self, native: bool) -> Result<Function> {

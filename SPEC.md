@@ -307,7 +307,7 @@ test "adds" {
 
 ## Toolchain
 
-One binary: `roseline new | add | check | test | run | build | format | doc | explain | hooks | lsp`.
+One binary: `roseline new | add | check | test | run | build | format | doc | explain | hooks | lsp`. `test --only <name>` runs one test.
 
 `check` does not use LLVM and accepts `--json` and `--fix`. There is no separate linter.
 
@@ -320,12 +320,12 @@ In a project, `check` is incremental: a module is rechecked when its source or t
 `roseline lsp` is the language server, over standard input and output:
 
 - Errors as you type, with quick fixes, "fix all" and organised imports.
-- Hover, signature help, hints for inferred types and argument names.
+- Hover with documentation and a link to the type, signature help, hints for inferred types, argument names and what a long block closes.
 - Definition, type definition, references, highlights, symbols, call hierarchy, links of imports.
-- Completion of names, members, types, `match` cases, imports (adding them when needed) and permissions.
+- Completion of names, members, types, `match` cases, imports (adding them when needed), permissions and `value.match`, `.if`, `.for`, `.print`.
 - Rename, refused when it would break the program; moving a file updates its imports.
-- Extract into variable, constant or function; inline a variable; move a declaration to its own file.
-- Semantic highlighting, folding, growing the selection, lenses to run tests, formatting.
+- Extract into variable, constant or function; inline a variable; move a declaration to its own file; add a type, the missing arguments or a function that does not exist yet.
+- Semantic highlighting, folding, growing the selection, lenses to run a test, formatting.
 
 There is no "go to implementation" or type hierarchy of their own: Rose has no interfaces or inheritance. The VS Code extension is in `editors/vscode`.
 

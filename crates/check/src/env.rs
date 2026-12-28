@@ -94,6 +94,8 @@ pub struct Env<'a> {
     /// Where each user type is declared, and each of its fields and variants.
     pub type_spans: HashMap<usize, Span>,
     pub member_spans: HashMap<(usize, String), Span>,
+    /// Where each type parameter in scope is declared.
+    pub type_param_spans: HashMap<String, Span>,
     pub function_symbols: HashMap<usize, usize>,
     /// Opaque type parameters with a bound.
     pub bounds: HashMap<usize, Bound>,
@@ -132,6 +134,7 @@ impl<'a> Env<'a> {
             index: None,
             type_spans: HashMap::new(),
             member_spans: HashMap::new(),
+            type_param_spans: HashMap::new(),
             function_symbols: HashMap::new(),
             constants: Vec::new(),
             expanding: Vec::new(),

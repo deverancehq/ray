@@ -24,6 +24,11 @@ pub fn opaques(env: &mut Env, params: &[(String, Span)]) -> Vec<usize> {
 
 pub fn bind(env: &mut Env, params: &[(String, Span)], types: &[Type]) {
     env.type_params = params.iter().map(|p| p.0.clone()).zip(types.iter().cloned()).collect();
+    env.type_param_spans = params.iter().cloned().collect();
+    for (name, span) in params {
+        let detail = format!("type parameter {name}");
+        env.declare_symbol(name, crate::index::SymbolKind::TypeParameter, Some(*span), detail);
+    }
 }
 
 /// The concrete type `template<args>`.

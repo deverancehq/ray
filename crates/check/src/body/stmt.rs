@@ -236,6 +236,11 @@ impl FnContext<'_, '_> {
             self.error("test", *at, format!("`{ty}` has no variant `{variant}`"));
             return None;
         };
+        if let TypeKind::Union(variants) = &self.env.program.types[id].kind {
+            let name = variants[variant].name.clone();
+            let symbol = self.env.member_symbol(id, &name, crate::index::SymbolKind::Variant);
+            self.env.record(*at, symbol);
+        }
         Some(Stmt::ExpectFails { call, variant, span })
     }
 }

@@ -19,7 +19,13 @@ pub struct Analysis {
 
 /// Where the sources of the bundled libraries are written so that an editor
 /// can open them.
+/// Written once: it is asked for on every analysis.
 fn library_directory() -> Option<PathBuf> {
+    static WRITTEN: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    WRITTEN.get_or_init(write_libraries).clone()
+}
+
+fn write_libraries() -> Option<PathBuf> {
     let base = std::env::var_os("ROSELINE_CACHE")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache/roseline")))?;
@@ -38,8 +44,17 @@ impl Analysis {
     /// Analyses the project that holds `file`, or the file alone.
     pub fn new(file: &Path, overlay: &Overlay) -> Result<Analysis, String> {
         let directory = file.parent().unwrap_or(Path::new("."));
+        let libraries = library_directory();
+        // A bundled library opened by itself is not a program: it is read as
+        // part of an empty one, which may not change it.
+        let bundled = libraries.as_ref().is_some_and(|d| file.starts_with(d));
         let inside = |root: &Path| file.starts_with(root.join("source"));
         let (loaded, root) = match find_root(directory).filter(|r| inside(r)) {
+            _ if bundled => {
+                let empty = directory.join("empty").join("main.rose");
+                let overlay = Overlay::from([(empty.clone(), String::new())]);
+                (load_file_with(&empty, &overlay)?, directory.join("empty"))
+            }
             Some(root) => (load_with(&resolve(&root)?, overlay)?, root),
             None => (load_file_with(file, overlay)?, directory.to_path_buf()),
         };
@@ -48,7 +63,6 @@ impl Analysis {
         diagnostics.extend(loaded.diagnostics.iter().cloned());
         diagnostics.sort_by_key(|d| (d.span.file, d.span.start));
         diagnostics.dedup_by_key(|d| (d.span, d.code));
-        let libraries = library_directory();
         let paths = (0..loaded.map.len() as u32)
             .map(|id| {
                 let shown = &loaded.map.file(id).path;

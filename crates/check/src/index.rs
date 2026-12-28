@@ -14,6 +14,7 @@ pub enum SymbolKind {
     Local,
     Parameter,
     Module,
+    TypeParameter,
 }
 
 #[derive(Debug)]

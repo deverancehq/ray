@@ -198,7 +198,8 @@ impl<'e, 'a> FnContext<'e, 'a> {
 
     fn index_local(&mut self, id: LocalId, name: &str, span: Span, kind: crate::index::SymbolKind) {
         let ty = self.frame.locals[id].ty.clone();
-        let detail = format!("{name}: {}", self.env.type_name(&ty));
+        let mutable = if self.frame.locals[id].mutable { "mutable " } else { "" };
+        let detail = format!("{mutable}{name}: {}", self.env.type_name(&ty));
         let definition = self.env.type_definition(&ty);
         let symbol = self.env.declare_symbol(name, kind, Some(span), detail);
         if let (Some(symbol), Some(index)) = (symbol, self.env.indexing()) {
