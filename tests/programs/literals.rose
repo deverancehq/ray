@@ -32,9 +32,24 @@ function main() uses console {
   mutable nested = [[1, 2], [3]]
   print(nested[0].pop())
   print(nested)
-  match try fallible() {
+  match together() {
+    text: Text => print(text)
+    _: Bad => print("propagated")
+  }
+  match fallible() {
     _: Text => print("ok")
     _: Bad => print("bad")
+  }
+}
+
+function maybe(): Integer? fails Bad {
+  return 4
+}
+
+function together(): Text fails Bad {
+  match try maybe() {
+    n: Integer => return "value {n}"
+    none => return "nothing"
   }
 }
 

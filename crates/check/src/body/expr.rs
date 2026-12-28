@@ -25,7 +25,7 @@ impl FnContext<'_, '_> {
         if value.fails.is_some() {
             self.env.report(
                 Diagnostic::error("error", e.span, "this call can fail")
-                    .help("propagate the error with `try`, or use `match try ...`")
+                    .help("propagate the error with `try`, or handle it with `match`")
                     .fix(Span { end: e.span.start, ..e.span }, "try "),
             );
         }
@@ -319,13 +319,17 @@ impl FnContext<'_, '_> {
     }
 
     fn try_expr(&mut self, value: &ast::Expr, or_fail: Option<&ast::OrFail>, expected: Option<&Type>, span: Span) -> Expr {
-        let inner_expected = expected.cloned();
-        let call = self.expr_raw(value, inner_expected.as_ref());
+        let call = self.expr_raw(value, expected);
+        self.propagate(call, or_fail, value.span, span)
+    }
+
+    /// `try` applied to an already checked call.
+    pub fn propagate(&mut self, call: Expr, or_fail: Option<&ast::OrFail>, value_span: Span, span: Span) -> Expr {
         let Some(error_type) = call.fails.clone() else {
             if call.ty != Type::Unknown {
                 self.env.report(
                     Diagnostic::error("error", span, "`try` is not needed: this cannot fail")
-                        .fix(Span { end: value.span.start, ..span }, ""),
+                        .fix(Span { end: value_span.start, ..span }, ""),
                 );
             }
             return call;
@@ -334,7 +338,7 @@ impl FnContext<'_, '_> {
             let name = self.env.type_name(&error_type);
             self.env.report(
                 Diagnostic::error("error", span, format!("this function does not declare that it fails with `{name}`"))
-                    .help("add `fails Type` to the signature, or use `match try ...`"),
+                    .help("add `fails Type` to the signature, or handle it with `match` without `try`"),
             );
             return unknown(span);
         };

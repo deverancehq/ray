@@ -30,12 +30,12 @@ function main() uses clock, files, console, process {
     two = slow("y", 200)
   }
   print("{one}, {two}, {clock.now() - start < 390}")
-  match try both("z") {
+  match both("z") {
     text: Text => print(text)
     Gone(path) => print("missing {path}")
   }
   print(json.encode([Gone(path: "a\"b")]))
-  match try process.run("echo", ["hello"]) {
+  match process.run("echo", ["hello"]) {
     result: ProcessResult => print(result.output.trim())
     error: ProcessError => print(error.message)
   }

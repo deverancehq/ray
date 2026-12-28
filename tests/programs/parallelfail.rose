@@ -25,7 +25,7 @@ function all(): Text fails Oops uses clock {
 
 function main() uses clock, console {
   for _ in range(0, 3) {
-    match try all() {
+    match all() {
       text: Text => print(text)
       Boom(label) => print("failed {label}")
     }

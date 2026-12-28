@@ -18,7 +18,7 @@ function checked(n: Integer): Integer fails Oops {
 }
 
 function label(n: Integer): Text {
-  result = match try checked(n) {
+  result = match checked(n) {
     value: Integer => match value {
       0 => "zero"
       _ => "number {value}"

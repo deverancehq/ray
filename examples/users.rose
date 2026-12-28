@@ -25,7 +25,7 @@ function load(id: UserId): User fails LoadError
 }
 
 function main() uses network("api.example.com"), console {
-  match try load("42") {
+  match load("42") {
     user: User => print(user.email)
     NotFound(id) => print("not found: {id}")
     Network(status) => print("HTTP {status}")

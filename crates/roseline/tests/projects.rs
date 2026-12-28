@@ -97,13 +97,13 @@ type Person {{ name: Text, age: Integer, shape: Shape, nick: Text? }}
 type Short {{ name: Integer }}
 
 function show(url: Text) uses network("127.0.0.1"), console {{
-  match try http.get(url) {{
+  match http.get(url) {{
     response: HttpResponse => {{
-      match try response.json<Person>() {{
+      match response.json<Person>() {{
         person: Person => print(person)
         error: JsonError => print(error.message)
       }}
-      match try response.json<Short>() {{
+      match response.json<Short>() {{
         short: Short => print(short)
         error: JsonError => print(error.message)
       }}
@@ -156,7 +156,7 @@ function handle(request: HttpRequest): HttpReply {{
 }}
 
 function main() uses console, listen {{
-  match try http.serve(address: "127.0.0.1", port: {port}, handler: handle) {{
+  match http.serve(address: "127.0.0.1", port: {port}, handler: handle) {{
     _ => print("stopped")
     error: HttpError => print(error.message)
   }}

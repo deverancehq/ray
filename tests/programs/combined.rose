@@ -39,7 +39,7 @@ function main() uses clock, console {
   steps: List<(Integer) => Integer> = [n => n + 1, n => n * 10]
   print(steps.reduce(initial: 1, combine: (total, step) => step(total)))
   for words in [["a", "ccc", "bb"], []] {
-    match try largest(words, size: w => w.length) {
+    match largest(words, size: w => w.length) {
       word: Text => print(word)
       Empty => print("empty")
       Negative(value) => print(value)

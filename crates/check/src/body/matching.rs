@@ -15,10 +15,30 @@ struct Variants {
 
 impl FnContext<'_, '_> {
     pub fn match_stmt(&mut self, subject: &ast::Expr, arms: &[ast::Arm], span: Span) -> Option<Stmt> {
-        if let ast::ExprKind::Try { value, or_fail: None } = &subject.kind {
-            return self.match_result(value, arms, span);
-        }
-        let subject = self.expr(subject, None);
+        // A fallible call is matched as it is, errors included. `try` keeps its
+        // one meaning: propagate, and match what is left.
+        let subject = match &subject.kind {
+            ast::ExprKind::Try { value, or_fail: None } => {
+                let call = self.expr_raw(value, None);
+                if self.mentions_error(&call, arms) {
+                    let written = Span { end: value.span.start, ..subject.span };
+                    self.env.report(
+                        Diagnostic::error("error", written, "`match` handles errors itself: remove `try`")
+                            .help("write `match call() { ... }`")
+                            .fix(written, ""),
+                    );
+                    return self.match_result(call, arms, span);
+                }
+                self.propagate(call, None, value.span, subject.span)
+            }
+            _ => {
+                let value = self.expr_raw(subject, None);
+                if value.fails.is_some() {
+                    return self.match_result(value, arms, span);
+                }
+                value
+            }
+        };
         match repr(self.env, &subject.ty) {
             Type::Optional(inner) => Some(self.match_optional(subject, *inner, arms, span)),
             Type::Named(id) if matches!(self.env.program.types[id].kind, TypeKind::Union(_)) => {
@@ -155,14 +175,25 @@ impl FnContext<'_, '_> {
         }
     }
 
-    fn match_result(&mut self, value: &ast::Expr, arms: &[ast::Arm], span: Span) -> Option<Stmt> {
-        let call = self.expr_raw(value, None);
-        let Some(error_type) = call.fails.clone() else {
-            if call.ty != Type::Unknown {
-                self.error("error", value.span, "`try` is not needed: this cannot fail");
-            }
-            return None;
+    /// Whether some arm is about the error of `call`.
+    fn mentions_error(&mut self, call: &Expr, arms: &[ast::Arm]) -> bool {
+        let Some(error) = call.fails.clone() else { return false };
+        let variants: Vec<String> = match &error {
+            Type::Named(id) => match &self.env.program.types[*id].kind {
+                TypeKind::Union(v) => v.iter().map(|v| v.name.clone()).collect(),
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
         };
+        arms.iter().any(|arm| match &arm.pattern.kind {
+            P::Variant { path, .. } => path.last().is_some_and(|name| variants.contains(name)),
+            P::Typed { ty, .. } => error != call.ty && types::resolve(self.env, self.module, ty) == error,
+            _ => false,
+        })
+    }
+
+    fn match_result(&mut self, call: Expr, arms: &[ast::Arm], span: Span) -> Option<Stmt> {
+        let error_type = call.fails.clone()?;
         let error_id = match &error_type {
             Type::Named(id) if matches!(self.env.program.types[*id].kind, TypeKind::Union(_)) => Some(*id),
             _ => None,
@@ -202,7 +233,10 @@ impl FnContext<'_, '_> {
             }
             match error_id {
                 Some(id) if self.variant_arm(&mut variants, id, arm) => {}
-                _ => self.bad_arm(arm, "use `name: Type`, a variant of the error or `_`"),
+                _ => self.bad_arm(
+                    arm,
+                    "use `name: Type`, a variant of the error or `_`; to match the value itself, write `match try ...`",
+                ),
             }
         }
         if success.is_none() {
@@ -215,7 +249,8 @@ impl FnContext<'_, '_> {
             None if !variants.wildcard => {
                 let ty = self.env.type_name(&error_type);
                 self.env.report(
-                    Diagnostic::error("match", span, "missing the error case").help(format!("add `error: {ty} => ...`")),
+                    Diagnostic::error("match", span, "missing the error case")
+                        .help(format!("add `error: {ty} => ...`, or write `match try ...` to propagate it")),
                 );
             }
             None => {}

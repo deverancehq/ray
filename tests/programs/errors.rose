@@ -21,7 +21,7 @@ function email(id: UserId): Text fails LoadError {
 }
 
 function show(id: UserId) uses console {
-  match try load(id) {
+  match load(id) {
     user: User => {
       match user.nick {
         nick: Text => print("{nick} {user.email}")
@@ -44,7 +44,7 @@ function main() uses console {
   show("2")
   show("3")
   for id in ["1", "9"] {
-    match try wrapped(UserId(id)) {
+    match wrapped(UserId(id)) {
       text: Text => print(text)
       error: Other => print(error)
     }
