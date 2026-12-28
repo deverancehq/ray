@@ -449,6 +449,7 @@ The libraries are written in Rose and imported by their bare name, such as `impo
 | `paths` | `join(first:, second:)`, `name`, `parent`, `extension`, `isAbsolute` | |
 | `http` | `get(url)`, `post(url:, body:)`, `request(method:, url:, body:, headers:, timeout:)` | `network` |
 | `http` | `serve(address:, port:, handler:)` | `listen` |
+| `http` | `serveSecure(address:, port:, certificate:, key:, handler:)` | `listen`, `files` |
 | `http` | `reply(status:, body:)`, `jsonReply(status:, value:)` | |
 | `net` | `connect(host:, port:, timeout:)`, `secure(...)` (TLS); on a connection `send`, `receive`, `close` | `network` to open |
 | `json` | `encode(value)`; reading is `text.json<T>()` | |
@@ -460,6 +461,12 @@ The libraries are written in Rose and imported by their bare name, such as `impo
 | `bytes` | `of`, `fromList`, `fromHex`; on bytes: `length`, `at`, `slice`, `join`, `toText`, `toHex` | |
 | `crypto` | `sha256`, `sha512`, `hmacSha256(key:, data:)`, `equal(first:, second:)` | |
 | `crypto` | `randomBytes(count)` | `random` |
+| `crypto` | `signingKeys()`, `exchangeKeys()` | `random` |
+| `crypto` | `sign(data:, privateKey:)`, `verify(data:, signature:, publicKey:)` (Ed25519); `sharedSecret(privateKey:, publicKey:)` (X25519) | |
+| `crypto` | `signWithPem(data:, privateKey:)`, `verifyWithPem(data:, signature:, publicKey:)`: RSA or ECDSA with SHA-256 | |
+| `channels` | `channel(capacity)`; `send`, `receive`, `close` | |
+| `sqlite` | `open(path)`; `execute`, `executeWith`, `query`, `queryWith` | `files` to open |
+| `postgres` | `connect(...)`; `execute`, `executeWith`, `query`, `queryWith` | `network` to open |
 | `random` | `integer(minimum:, maximum:)`, `float`, `boolean`, `choose`, `shuffle` | `random` |
 | `environment` | `get(name)` | `environment` |
 | `process` | `run(program:, arguments:)`, `arguments`, `exit` | `process` |
@@ -550,7 +557,7 @@ function largest<T: Ordered>(values: List<T>): T? { ... }
 
 ## Not in this version
 
-FFI, database connection pools, public-key cryptography.
+FFI, database connection pools, certificates of your own for a PostgreSQL server.
 
 ## Known limits
 
