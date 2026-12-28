@@ -26,6 +26,7 @@ async function grammar() {
     'function load(id: Text): User fails LoadError uses network("a.com") {',
     '  print("hi {name.trim()} \\{") // note',
     "  mutable total = 1_000.5",
+    "permission clock",
   ];
   let state = textmate.INITIAL;
   const found = [];
@@ -53,6 +54,8 @@ async function grammar() {
     "(": "meta.brace.round.rose",
     ".": "punctuation.accessor.rose",
     "{": "punctuation.definition.block.rose",
+    permission: "storage.type.rose",
+    clock: "support.class.permission.rose",
   };
   for (const [text, wanted] of Object.entries(expected)) assert.strictEqual(scope(text), wanted, `scope of ${text}`);
   // The braces of an interpolation are not those of a block, nor text.

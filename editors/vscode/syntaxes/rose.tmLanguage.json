@@ -41,6 +41,10 @@
     "declarations": {
       "patterns": [
         {
+          "match": "^(permission)\\s+(console|files|network|listen|environment|process|clock|random)\\b",
+          "captures": { "1": { "name": "storage.type.rose" }, "2": { "name": "support.class.permission.rose" } }
+        },
+        {
           "match": "\\b(function)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
           "captures": { "1": { "name": "storage.type.function.rose" }, "2": { "name": "entity.name.function.rose" } }
         },
