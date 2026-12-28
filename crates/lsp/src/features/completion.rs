@@ -179,7 +179,7 @@ pub fn complete(workspace: &mut Workspace, params: CompletionParams) -> Result<V
     let path = position.text_document.uri.to_file_path().map_err(|()| "not a file")?;
     let (current, file, source) = workspace.at(&position.text_document.uri)?;
     let offset = text::offset(&source, position.position);
-    let (word, _) = text::word_at(&source, offset);
+    let (word, word_end) = text::word_at(&source, offset);
     let line_start = source[..word].rfind('\n').map_or(0, |i| i + 1);
     let before = &source[line_start..word];
 
@@ -189,7 +189,8 @@ pub fn complete(workspace: &mut Workspace, params: CompletionParams) -> Result<V
     if before.trim_start().starts_with("import ") {
         return Ok(modules(&current, file));
     }
-    if before.contains(" uses ") || before.trim_start().starts_with("uses ") {
+    let signature = !before.contains('{') && (before.contains(" uses ") || before.trim_start().starts_with("uses "));
+    if signature {
         return Ok(PERMISSIONS.iter().map(|p| plain(p, CompletionItemKind::KEYWORD, None)).collect());
     }
     let depth = source[..word].matches('{').count() as i64 - source[..word].matches('}').count() as i64;
@@ -201,6 +202,13 @@ pub fn complete(workspace: &mut Workspace, params: CompletionParams) -> Result<V
     let analysis = workspace.what_if(&[(path, changed)])?;
     let mut items: Vec<CompletionItem> =
         analysis.index.completions.iter().map(|item| convert(item, &source)).collect();
+    // The parentheses are already there.
+    if source[word_end..].starts_with('(') {
+        for item in items.iter_mut().filter(|i| i.insert_text.as_deref().is_some_and(|t| t.contains('('))) {
+            item.insert_text = None;
+            item.insert_text_format = None;
+        }
+    }
     // Keywords only where a statement or a value can start.
     let starts = !before.trim_end().ends_with('.') && !before.trim_end().ends_with(':');
     if starts && analysis.index.completions.iter().any(|i| i.kind != SymbolKind::Type) {

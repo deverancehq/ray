@@ -19,6 +19,14 @@ impl FnContext<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Expr {
+        // A name being typed before its parentheses still needs the list of
+        // what fits there.
+        if matches!(&callee.kind, ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } if n == CURSOR) {
+            for arg in args {
+                self.expr(&arg.value, None);
+            }
+            return self.expr(callee, None);
+        }
         let generic_allowed = matches!(&callee.kind, ast::ExprKind::Field { name, .. } if name == "json");
         if !type_args.is_empty() && !generic_allowed {
             let end = type_args.last().map_or(callee.span.end, |a| a.span.end + 1);

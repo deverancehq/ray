@@ -483,3 +483,40 @@ fn writes_what_is_already_known() {
     let found = server.at("textDocument/hover", M, &text, "  orig", json!({}));
     assert!(found["contents"]["value"].as_str().is_some_and(|v| v.contains("Go to `Point`")), "{found}");
 }
+
+#[test]
+fn built_ins_have_somewhere_to_go() {
+    let (_sandbox, mut server) = project("lsp-builtins");
+    let text = MAIN.replace("  print(", "  print(\"{[1].get(0)} {\"a\".trim().length}\")\n  print(");
+    server.change(M, &text);
+    for (before, listed) in [
+        ("items: Li", "type List"),
+        ("pri", "function print"),
+        ("uses cons", "permission console"),
+        ("[1].ge", "List.get"),
+        ("\"a\".tri", "Text.trim"),
+        (".trim().leng", "Text.length"),
+    ] {
+        let found = server.at("textDocument/definition", M, &text, before, json!({}));
+        let path = found["uri"].as_str().unwrap_or_else(|| panic!("{before}: {found}")).trim_start_matches("file://").to_string();
+        let source = std::fs::read_to_string(path).expect("builtins");
+        let line = found["range"]["start"]["line"].as_u64().expect("line") as usize;
+        let line = source.lines().nth(line).expect("line");
+        assert!(line.starts_with(listed), "{before}: {line}");
+    }
+}
+
+#[test]
+fn completes_a_name_that_already_has_parentheses() {
+    let (_sandbox, mut server) = project("lsp-callee");
+    for (typed, wanted) in [("  pri(1)", "print"), ("  print(tot([figure]))", "total"), ("  _ = figure.are()", "area")] {
+        let before = &typed[..typed.rfind("(").expect("call")];
+        let before = if wanted == "total" { "  print(tot" } else { before };
+        let text = MAIN.replace("  print(total([figure]) + origin.x)", typed);
+        server.change(M, &text);
+        let found = server.at("textDocument/completion", M, &text, before, json!({}));
+        let item = found.as_array().expect("items").iter().find(|i| i["label"] == wanted);
+        let item = item.unwrap_or_else(|| panic!("{typed}: {found}"));
+        assert!(!item["insertText"].as_str().is_some_and(|t| t.contains('(')), "{item}");
+    }
+}
