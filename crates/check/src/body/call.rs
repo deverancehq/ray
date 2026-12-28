@@ -225,8 +225,10 @@ impl FnContext<'_, '_> {
     /// `value.name(...)` for a function of the module that declares the type
     /// of `value` and takes it first. Gives the receiver back otherwise.
     pub fn method_call(&mut self, receiver: Expr, name: &str, args: &[ast::Arg], span: Span) -> Result<Expr, Expr> {
-        if receiver.ty == Type::Bytes {
-            let Some(module) = self.library("bytes") else { return Err(receiver) };
+        // Built-in types find their methods in the library named after them.
+        if matches!(receiver.ty, Type::Bytes | Type::Text) {
+            let library = if receiver.ty == Type::Bytes { "bytes" } else { "text" };
+            let Some(module) = self.library(library) else { return Err(receiver) };
             let Some(symbol) = self.env.scopes[module].functions.get(name).copied() else { return Err(receiver) };
             return Ok(self.function_call(symbol.item, name, Some(receiver), args, span));
         }

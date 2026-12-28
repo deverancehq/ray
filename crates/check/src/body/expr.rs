@@ -240,6 +240,9 @@ impl FnContext<'_, '_> {
             if let Some((ty, variant)) = self.env.lookup(self.module, &path, |s| &s.variants) {
                 return self.construct_variant(ty, variant, &[], span);
             }
+            if let Some(function) = self.env.lookup(self.module, &path, |s| &s.functions) {
+                return self.function_value(function, name, span);
+            }
             self.error("name", name_span, format!("`{prefix}.{name}` is not a public value"));
             return unknown(span);
         }

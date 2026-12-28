@@ -1,0 +1,22 @@
+2 1.5 10
+4 6 b
+3 3 3 1
+8 14 6
+1024 15 -1
+[007] [ab..] Rose
+c.tar.gz /a/b gz none
+ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8
+true 16
+2026-12-28T09:30:00Z 28/12 10:30 Monday
+2026-07-01T21:59:59Z 1/7 23:59 Wednesday
+2050-07-15T12:00:00Z 15/7 14:0 Friday
+1969-12-31T23:00:00Z 1/1 0:0 Thursday
+bad date 2026-02-30
+1970-01-02T02:00:00Z 93600000
+{"x":1,"y":2.5}
+201 [1,2] {"content-type": "application/json"}
+5 [1, 2, 3, 4, 5] true
+["one", "two"]
+["b.txt", "inner"]
+true false

@@ -16,7 +16,7 @@ Status: implemented in Roseline 0.9.0. What does not exist yet is listed in [Not
 A program starts at `function main()`, without parameters or result. It may declare `fails` and `uses`, and an error that leaves it stops the program.
 
 ```rose
-function main() fails FileError
+function main() fails files.Error
   uses console, files
 {
   ...
@@ -165,7 +165,7 @@ A `match` on a fallible call handles its success and its errors, without `try`. 
 ```rose
 match files.read("notes.txt") {
   text: Text => print(text)
-  error: FileError => print(error.message)
+  error: files.Error => print(error.message)
 }
 ```
 
@@ -251,7 +251,7 @@ users = try ids.parallelMap(id => try load(id))
 ## Modules and packages
 
 ```rose
-import std.http        // standard library
+import http            // a library of Rose
 import app.users       // this project, from the root
 import stripe          // dependency
 ```
@@ -348,7 +348,7 @@ A `Decimal` shows without trailing zeros (`3.00` is `3`, `0.30` is `0.3`). A lis
 
 ### `Text`
 
-`length`, `contains(part)`, `indexOf(part): Integer?`, `startsWith(prefix)`, `endsWith(suffix)`, `split(separator): List<Text>`, `trim()`, `repeat(times)`, `toUpperCase()`, `toLowerCase()`, `replace(from, to)`, `slice(from, to)`, `toInteger(): Integer?`, `toDecimal(): Decimal?`, `toFloat(): Float?`, `json<T>(): T fails JsonError`.
+`length`, `contains(part)`, `indexOf(part): Integer?`, `startsWith(prefix)`, `endsWith(suffix)`, `split(separator): List<Text>`, `trim()`, `repeat(times)`, `toUpperCase()`, `toLowerCase()`, `replace(from, to)`, `slice(from, to)`, `toInteger(): Integer?`, `toDecimal(): Decimal?`, `toFloat(): Float?`, `json<T>(): T fails json.Error`.
 
 ### `List<T>`
 
@@ -374,36 +374,98 @@ Return something new and leave the list alone:
 
 `map[key] = value` adds or replaces. `map[key]` is `V` and stops the program if the key is missing; `get(key)` is `V?`. Also `has(key)`, `keys()`, `values()` (both in insertion order), `remove(key)`, `length`.
 
-### Modules
+### Libraries
 
-| Call | Result | Permission |
+The libraries are written in Rose and imported by their bare name, such as `import files`. Their names are taken: no package may use them. Methods of `Text` and `Bytes` need no import. `roseline doc <name>` prints the signatures and documentation of one.
+
+| Library | Functions | Permission |
 |---|---|---|
-| `files.read(path)` | `Text fails FileError` | `files` |
-| `files.write(path: p, content: c)` | nothing, `fails FileError` | `files` |
-| `files.remove(path)` | nothing, `fails FileError` | `files` |
-| `files.exists(path)`, `files.list(path)` | `Boolean`, `List<Text> fails FileError` | `files` |
-| `http.get(url)`, `http.post(url: u, body: b)` | `HttpResponse fails HttpError` | `network` |
-| `http.request(method:, url:, body:, headers:, timeout:)` | `HttpResponse fails HttpError` | `network` |
-| `http.serve(address:, port:, handler:)` | nothing, `fails HttpError` | `listen` |
-| `http.reply(status: s, body: b)` | `HttpReply` | |
-| `json.encode(value)` | `Text`, fields in declaration order | |
-| `environment.get(name)` | `Text?` | `environment` |
-| `process.run(program: p, arguments: list)` | `ProcessResult fails ProcessError` (`status`, `output`, `errors`) | `process` |
-| `process.arguments()`, `process.exit(status)` | `List<Text>`, ends the program | `process` |
-| `process.readLine()` | `Text?` | `console` |
-| `clock.now()`, `clock.sleep(milliseconds)` | `Integer` (milliseconds), nothing | `clock` |
-| `random.integer(minimum, maximum)` | `Integer`, both included | `random` |
-| `math.absolute(x)`, `math.minimum(a, b)`, `math.maximum(a, b)` | the same number type | |
-| `math.squareRoot(x)`, `math.power(base: b, exponent: e)` | `Float` | |
-| `math.floor(x)`, `math.ceiling(x)`, `math.round(x)` | `Integer` from a `Float` | |
+| `files` | `read`, `readBytes`, `write(path:, content:)`, `writeBytes`, `append`, `copy(from:, to:)`, `exists`, `isDirectory`, `list`, `createDirectory`, `remove` | `files` |
+| `paths` | `join(first:, second:)`, `name`, `parent`, `extension`, `isAbsolute` | |
+| `http` | `get(url)`, `post(url:, body:)`, `request(method:, url:, body:, headers:, timeout:)` | `network` |
+| `http` | `serve(address:, port:, handler:)` | `listen` |
+| `http` | `reply(status:, body:)`, `jsonReply(status:, value:)` | |
+| `net` | `connect(host:, port:, timeout:)`, `secure(...)` (TLS); on a connection `send`, `receive`, `close` | `network` to open |
+| `json` | `encode(value)`; reading is `text.json<T>()` | |
+| `time` | `now`, `sleep(duration)` | `clock` |
+| `time` | `seconds`, `hours`, `days`...; `add`, `subtract`, `between`; `calendar`, `calendarIn(instant:, zone:)`, `fromCalendar`, `offset`; `format`, `parse` | |
+| `math` | `minimum`, `maximum`, `clamp`, `absolute`, `sum(values:, start:)`, `pi`, `squareRoot`, `power`, `logarithm`, `exponential`, `sine`, `cosine`, `tangent`, `floor`, `ceiling`, `round` | |
+| `bits` | `both`, `either`, `differ`, `invert`, `shiftLeft`, `shiftRight` | |
+| `text` | on any text: `padStart(width:, fill:)`, `padEnd`, `lines`, `isEmpty`, `capitalize` | |
+| `bytes` | `of`, `fromList`, `fromHex`; on bytes: `length`, `at`, `slice`, `join`, `toText`, `toHex` | |
+| `crypto` | `sha256`, `sha512`, `hmacSha256(key:, data:)`, `equal(first:, second:)` | |
+| `crypto` | `randomBytes(count)` | `random` |
+| `random` | `integer(minimum:, maximum:)`, `float`, `boolean`, `choose`, `shuffle` | `random` |
+| `environment` | `get(name)` | `environment` |
+| `process` | `run(program:, arguments:)`, `arguments`, `exit` | `process` |
+| `process` | `readLine`, `printError` | `console` |
+| `log` | `info`, `warning`, `error`, to standard error | `console` |
 
-Each needs its `import std.<module>`. A call that returns nothing and can fail is written `try files.write(...)` on its own line.
+A call that returns nothing and can fail is written `try files.write(...)` on its own line. Errors are records of their library (`files.Error { path, message }`, `http.Error { status, message }`, `net.Error`, `json.Error`, `process.Error`, `time.Error`); naming one needs its import. `crypto` and TLS use the system's OpenSSL; `http` uses libcurl.
 
-Library errors: `HttpError { status, message }`, `JsonError { message }`, `FileError { path, message }`, `ProcessError { message }`.
+## Time
+
+```rose
+start: time.Instant = time.now()
+deadline = start.add(time.hours(2))
+written = time.format(deadline)              // 2026-12-28T11:30:00Z
+match time.parse("2026-12-28T09:30:00+01:00") {
+  moment: time.Instant => print(time.format(moment))
+  none => print("not a date")
+}
+```
+
+An `Instant` has no time zone, and a `Duration` is not an `Instant`, so two dates cannot be added by mistake. A zone is asked for only to read the clock of a place.
+
+## HTTP
+
+```rose
+response = try http.request(
+  method: "PUT",
+  url: "https://api.example.com/users/1",
+  body: json.encode(user),
+  headers: headers,
+  timeout: 5000,
+)
+```
+
+The timeout is in milliseconds. A response has `status`, `body` and `headers` (names in lower case).
+
+```rose
+match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.reply(status: 200, body: request.path)) {
+  _ => print("stopped")
+  error: http.Error => print(error.message)
+}
+```
+
+- A request has `method`, `path`, `query`, `headers` and `body`; a reply has `status`, `headers` and `body`.
+- One thread per connection, at most 64 at once, one request per connection.
+- Limits: 64 KiB of headers, 10 MiB of body, 30 seconds to send a request. `Transfer-Encoding` is rejected.
+- There is no TLS in the server: put a proxy in front. A panic in a handler stops the whole server.
+
+## Bytes and TCP
+
+```rose
+connection = try net.connect(host: "localhost", port: 6379, timeout: 1000)
+try connection.send(bytes.of("PING\r\n"))
+reply = try connection.receive(64)
+print(reply.toText())
+```
+
+A `net.Connection` closes by itself when nothing holds it; `close()` closes it earlier. `net.secure` encrypts with TLS and checks the certificate. Opening a connection needs `network` for that host; whoever receives a connection can use it.
+
+## Bounded generics
+
+`<T: Number>` can be added and subtracted; `<T: Ordered>` (numbers and texts) can be compared with `<`.
+
+```rose
+function largest<T: Ordered>(values: List<T>): T? { ... }
+```
+
 
 ## Not in this version
 
-`interface`, FFI, dates and time zones, TLS (in the server and for `net`), hashes and cryptography, databases, LSP.
+`interface`, FFI, TLS in the server, databases, public-key cryptography, LSP.
 
 ## Known limits
 

@@ -10,14 +10,15 @@ function main() uses console {
 
 - What can fail (`fails`) or touch the system (`uses`) is in the signature.
 - No `null`, exceptions, classes or memory annotations.
-- Generics, anonymous functions, `match` as a value, HTTP client and server.
+- Generics, anonymous functions, `match` as a value, constants and methods.
+- Libraries written in Rose: files, HTTP client and server, TCP with TLS, JSON, time, cryptography and more.
 - Every compiler error says how to fix it, also as JSON.
 
 The language reference is in [SPEC.md](SPEC.md) and the architecture in [docs/architecture.md](docs/architecture.md).
 
 ## Install
 
-Needs Linux, `clang` and Rust. `git` for dependencies and `libcurl` for `std.http`.
+Needs Linux, `clang` and Rust. `git` for dependencies and `libcurl` for `http` and OpenSSL for `crypto` and TLS.
 
 ```bash
 cargo install --locked --path crates/roseline

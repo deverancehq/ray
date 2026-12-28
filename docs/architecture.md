@@ -31,7 +31,7 @@ The criterion is balanced coupling: what shares a lot of knowledge lives togethe
 
 Generics are resolved entirely in `check`: each set of types becomes an ordinary function and type in `hir`, so `codegen` knows nothing about them. An anonymous function becomes an ordinary function whose captures are trailing parameters; its value is a record of code and captures.
 
-The list methods are written in Rose (`crates/check/std/list.rose`) and compiled like any module.
+The libraries, list methods included, are Rose files in `crates/check/std`, compiled like any module. A `native function` has a signature and no body: it calls the C symbol `rose_<library>_<name>`, with the allowed hosts and type descriptors it needs. The compiler knows nothing about any one library, except `.json<T>()`.
 
 ## Memory
 
