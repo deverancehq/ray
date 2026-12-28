@@ -85,6 +85,8 @@ impl Analysis {
         }
         let (mut diagnostics, index) = rose_check::analyse(&loaded.input);
         // While something does not parse, its errors matter more.
+        let broken: Vec<u32> = loaded.diagnostics.iter().map(|d| d.span.file).collect();
+        diagnostics.retain(|d| !broken.contains(&d.span.file));
         diagnostics.extend(loaded.diagnostics.iter().cloned());
         diagnostics.sort_by_key(|d| (d.span.file, d.span.start));
         diagnostics.dedup_by_key(|d| (d.span, d.code));

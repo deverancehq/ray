@@ -1,5 +1,9 @@
 use rose_syntax::ast::Module;
 
+/// What `import` starts with for a file of the same package: the directory its
+/// code is in.
+pub const OWN_PREFIX: &str = "source";
+
 pub struct PackageInput {
     pub name: String,
     /// Name used in `import` mapped to the index of the package.

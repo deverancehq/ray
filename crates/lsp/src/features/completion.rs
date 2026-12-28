@@ -5,6 +5,7 @@ use crate::text;
 use crate::workspace::Workspace;
 use lsp_types::*;
 use rose_check::index::{Item, SymbolKind, CURSOR};
+use rose_syntax::ast::{ItemKind, TypeDef};
 
 /// The text with the marker in place of the word at `offset`, and where it is.
 pub fn patched(source: &str, offset: usize) -> (String, usize) {
@@ -198,8 +199,19 @@ fn convert(item: &Item, source: &str) -> CompletionItem {
     out
 }
 
-/// `import name`, after the imports already there.
+/// `import name`, after the imports already there; `path { Name }` goes into
+/// the braces of that module if it has them.
 pub fn add_import(source: &str, name: &str) -> TextEdit {
+    if let Some((path, listed)) = name.split_once(" { ") {
+        let opening = format!("import {path} {{");
+        let close = source.find(&opening).and_then(|at| source[at..].find('}').map(|i| at + i));
+        if let Some(close) = close {
+            let end = source[..close].trim_end().len();
+            let comma = if source[..end].ends_with([',', '{']) { "" } else { "," };
+            let new_text = format!("{comma} {}", listed.trim_end_matches(" }"));
+            return TextEdit { range: text::range(source, end, end), new_text };
+        }
+    }
     let last = source
         .match_indices('\n')
         .map(|(i, _)| i + 1)
@@ -216,6 +228,40 @@ pub fn add_import(source: &str, name: &str) -> TextEdit {
     TextEdit { range: text::range(source, at, at), new_text }
 }
 
+/// The public names of the module of `import path { |`, without those listed.
+fn exports(analysis: &Analysis, file: u32, before: &str) -> Vec<CompletionItem> {
+    let Some((path, listed)) = before.trim_start().trim_start_matches("import ").split_once('{') else {
+        return Vec::new();
+    };
+    let path: Vec<String> = path.trim().split('.').map(String::from).collect();
+    let listed: Vec<&str> = listed.split(',').map(str::trim).collect();
+    let input = &analysis.loaded.input;
+    let Some(package) = analysis.module_of(file).map(|m| m.package) else { return Vec::new() };
+    let Some(target) = rose_check::resolve(input, package, &path) else { return Vec::new() };
+    let mut out = Vec::new();
+    for item in input.modules[target].ast.items.iter().filter(|i| i.public) {
+        let mut offer = |name: &str, kind| {
+            if !listed.contains(&name) {
+                let mut found = plain(name, kind, None);
+                found.documentation = item.doc.as_deref().map(crate::features::documented);
+                out.push(found);
+            }
+        };
+        match &item.kind {
+            ItemKind::Function(f) => offer(&f.name, CompletionItemKind::FUNCTION),
+            ItemKind::Constant { name, .. } => offer(name, CompletionItemKind::CONSTANT),
+            ItemKind::Type(t) => {
+                offer(&t.name, CompletionItemKind::STRUCT);
+                if let TypeDef::Union(variants) = &t.def {
+                    variants.iter().for_each(|v| offer(&v.name, CompletionItemKind::ENUM_MEMBER));
+                }
+            }
+            ItemKind::Test(_) => {}
+        }
+    }
+    out
+}
+
 fn modules(analysis: &Analysis, file: u32) -> Vec<CompletionItem> {
     let own = analysis.module_of(file).map(|m| m.package);
     let libraries = rose_library::LIBRARIES.iter().skip(1).map(|l| l.0.to_string());
@@ -225,7 +271,7 @@ fn modules(analysis: &Analysis, file: u32) -> Vec<CompletionItem> {
         .into_iter()
         .flat_map(|p| p.dependencies.iter().map(|d| d.0.clone()));
     libraries
-        .chain(local.map(|m| format!("app.{}", m.path.join("."))))
+        .chain(local.map(|m| format!("{}.{}", rose_check::OWN_PREFIX, m.path.join("."))))
         .chain(dependencies)
         .map(|name| plain(&name, CompletionItemKind::MODULE, None))
         .collect()
@@ -244,8 +290,11 @@ pub fn complete(workspace: &mut Workspace, params: CompletionParams) -> Result<V
     if in_text || before.trim_start().starts_with("//") {
         return Ok(Vec::new());
     }
+    if before.trim_start().starts_with("import ") && before.contains('{') {
+        return Ok(exports(&current, file, before));
+    }
     if before.trim_start().starts_with("import ") {
-        // After `import app.` only what follows is to be written.
+        // After `import source.` only what follows is to be written.
         let typed = before.trim_start().trim_start_matches("import ").trim_start();
         let written = typed.rfind('.').map_or("", |i| &typed[..=i]);
         let mut found = modules(&current, file);

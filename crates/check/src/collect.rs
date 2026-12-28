@@ -1,6 +1,6 @@
 //! First pass: imports, type declarations and function signatures.
 use crate::env::{Bound, Env, ModuleRef, Native, Perm, Signature, Symbol};
-use crate::{generics, perms, types, Input};
+use crate::{generics, perms, types, Input, OWN_PREFIX};
 use rose_hir::{Field, Function, Type, TypeDef, TypeKind, Variant};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast::{self, ItemKind};
@@ -60,6 +60,8 @@ pub fn collect(env: &mut Env) {
             }
         }
     }
+    // Signatures name types, so imported types come before them.
+    import_names(env, Kind::Types);
     for (module, id, public, decl) in pending {
         let params = env.generic_types.get(&id).cloned().unwrap_or_default();
         generics::bind(env, &decl.type_params, &params.iter().map(|p| Type::Named(*p)).collect::<Vec<_>>());
@@ -88,6 +90,101 @@ pub fn collect(env: &mut Env) {
             }
         }
     }
+    import_names(env, Kind::Values);
+}
+
+/// Which names of `import a.b { .. }` are brought in by a pass.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Types,
+    Values,
+}
+
+/// Makes the listed names of other modules visible here.
+fn import_names(env: &mut Env, kind: Kind) {
+    let input = env.input;
+    for (index, module) in input.modules.iter().enumerate() {
+        for import in &module.ast.imports {
+            let Some(ModuleRef::User(target)) = resolve_import(input, module.package, &import.path) else { continue };
+            for (at, (name, span)) in import.names.iter().enumerate() {
+                let removal = match (import.names.get(at + 1), at.checked_sub(1).map(|i| &import.names[i])) {
+                    (Some(next), _) => Span { end: next.1.start, ..*span },
+                    (None, Some(previous)) => Span { start: previous.1.end, ..*span },
+                    (None, None) => import.span,
+                };
+                import_name(env, kind, index, target, name, *span, removal);
+            }
+        }
+    }
+}
+
+/// Copies one public name into the scope of `module`, not to be passed on.
+fn import_name(env: &mut Env, kind: Kind, module: usize, target: usize, name: &str, span: Span, removal: Span) {
+    fn take<T: Copy>(
+        from: &std::collections::HashMap<String, Symbol<T>>,
+        name: &str,
+    ) -> Option<(T, bool)> {
+        from.get(name).map(|s| (s.item, s.public))
+    }
+    let scope = &env.scopes[target];
+    let ty = take(&scope.types, name);
+    let function = take(&scope.functions, name);
+    let constant = take(&scope.constants, name);
+    let variant = take(&scope.variants, name);
+    let public = [ty.map(|t| t.1), function.map(|f| f.1), constant.map(|c| c.1), variant.map(|v| v.1)];
+    if kind == Kind::Values && !public.contains(&Some(true)) {
+        let from = &env.scopes[target];
+        let known: Vec<String> = [
+            from.types.iter().filter(|s| s.1.public).map(|s| s.0.clone()).collect::<Vec<_>>(),
+            from.functions.iter().filter(|s| s.1.public).map(|s| s.0.clone()).collect(),
+            from.constants.iter().filter(|s| s.1.public).map(|s| s.0.clone()).collect(),
+            from.variants.iter().filter(|s| s.1.public).map(|s| s.0.clone()).collect(),
+        ]
+        .concat();
+        let path = env.input.modules[target].path.join(".");
+        let diagnostic = if public.contains(&Some(false)) {
+            Diagnostic::error("import", span, format!("`{name}` is not public in `{path}`")).help("mark it `public` there")
+        } else {
+            Diagnostic::error("import", span, format!("`{path}` has no `{name}`"))
+                .help("import a name it declares as `public`")
+                .did_you_mean(span, name, known.iter().map(String::as_str))
+        };
+        env.report(diagnostic);
+        return;
+    }
+
+    let mine = &env.scopes[module];
+    let taken = mine.types.contains_key(name)
+        || mine.functions.contains_key(name)
+        || mine.constants.contains_key(name)
+        || mine.variants.contains_key(name)
+        || env.imports[module].contains_key(name);
+    let already = env.imported.contains_key(&(module, name.to_string()));
+    let mine = &mut env.scopes[module];
+    let added = match kind {
+        Kind::Types => ty.filter(|t| t.1).map(|(item, _)| mine.types.insert(name.into(), Symbol { item, public: false })).is_some(),
+        Kind::Values => {
+            if let Some((item, true)) = function {
+                mine.functions.insert(name.into(), Symbol { item, public: false });
+            }
+            if let Some((item, true)) = constant {
+                mine.constants.insert(name.into(), Symbol { item, public: false });
+            }
+            if let Some((item, true)) = variant {
+                mine.variants.insert(name.into(), Symbol { item, public: false });
+            }
+            public.contains(&Some(true))
+        }
+    };
+    if !added {
+        return;
+    }
+    // A type brought in by the first pass is there again in the second.
+    let type_again = kind == Kind::Values && ty.is_some_and(|t| t.1);
+    if taken && !type_again || already && !type_again {
+        env.report(duplicate(span, name).help("import the module and use its prefix for one of the two"));
+    }
+    env.imported.entry((module, name.to_string())).or_insert(crate::env::Imported { target, span, removal, used: false });
 }
 
 fn duplicate(span: Span, name: &str) -> Diagnostic {
@@ -98,7 +195,19 @@ fn declare_imports(env: &mut Env, index: usize) {
     let input = env.input;
     let module = &input.modules[index];
     for import in &module.ast.imports {
-        let Some(target) = resolve_import(env.input, module.package, &import.path) else {
+        let mut wanted = import.path.clone();
+        // The old name of the prefix: say so, and go on as if it were right.
+        if wanted.len() > 1 && wanted[0] == "app" {
+            let at = Span { start: import.span.start + "import ".len() as u32, ..import.span };
+            let at = Span { end: at.start + "app".len() as u32, ..at };
+            env.report(
+                Diagnostic::error("import", import.span, format!("there is no `app`: write `{OWN_PREFIX}`"))
+                    .help("files of this project are imported by the directory they are in")
+                    .fix(at, OWN_PREFIX),
+            );
+            wanted[0] = OWN_PREFIX.into();
+        }
+        let Some(target) = resolve_import(env.input, module.package, &wanted) else {
             let path = import.path.join(".");
             let standard = env.library_names().into_iter().map(String::from);
             // The old spelling of the bundled libraries.
@@ -115,11 +224,11 @@ fn declare_imports(env: &mut Env, index: usize) {
                 }
             }
             let own = env.input.modules.iter().filter(|m| m.package == module.package);
-            let known: Vec<String> = standard.chain(own.map(|m| format!("app.{}", m.path.join(".")))).collect();
+            let known: Vec<String> = standard.chain(own.map(|m| format!("{OWN_PREFIX}.{}", m.path.join(".")))).collect();
             let at = Span { start: import.span.start + "import ".len() as u32, ..import.span };
             env.report(
                 Diagnostic::error("import", import.span, format!("there is no module `{path}`"))
-                    .help("use a library of Rose, `app.<file under source/>` or a dependency of roseline.toml")
+                    .help("use a library of Rose, `source.<file under source/>` or a dependency of roseline.toml")
                     .did_you_mean(at, &path, known.iter().map(String::as_str)),
             );
             continue;
@@ -128,9 +237,11 @@ fn declare_imports(env: &mut Env, index: usize) {
         let ModuleRef::User(found) = target;
         let top = Span { file: input.modules[found].file, start: 0, end: 0 };
         let symbol = env.declare_symbol(&prefix, crate::index::SymbolKind::Module, Some(top), format!("module {prefix}"));
-        let written = Span { start: import.span.start + "import ".len() as u32, ..import.span };
+        // The path alone: the braces after it hold other names.
+        let start = import.span.start + "import ".len() as u32;
+        let written = Span { start, end: start + import.path.join(".").len() as u32, ..import.span };
         env.record(written, symbol);
-        if env.imports[index].insert(prefix.clone(), (target, import.span)).is_some() {
+        if import.names.is_empty() && env.imports[index].insert(prefix.clone(), (target, import.span)).is_some() {
             env.report(duplicate(import.span, &prefix).help("two imports share the prefix"));
         }
     }
@@ -147,7 +258,7 @@ pub fn resolve_import(input: &Input, package: usize, path: &[String]) -> Option<
             return Some(ModuleRef::User(found));
         }
     }
-    let target = if first == "app" {
+    let target = if first == OWN_PREFIX {
         package
     } else {
         input.packages[package].dependencies.iter().find(|(n, _)| n == first)?.1

@@ -12,7 +12,14 @@ impl Parser<'_> {
             while self.eat(".") {
                 path.push(self.ident("the module name")?.0);
             }
-            module.imports.push(Import { path, span: start.to(self.previous_span()) });
+            let mut names = Vec::new();
+            if !self.newline_before() && self.eat("{") {
+                names = self.list("}", |p| p.ident("a name of the module"))?;
+                if names.is_empty() {
+                    return Err(self.error("write the names to import, or remove the braces"));
+                }
+            }
+            module.imports.push(Import { path, names, span: start.to(self.previous_span()) });
             return Ok(());
         }
         let public = self.eat("public");
@@ -81,8 +88,11 @@ impl Parser<'_> {
         let type_params = self.type_params()?;
         let def = if self.eat("{") {
             TypeDef::Record(self.list("}", Self::field)?)
+        } else if let Err(error) = self.expect("=") {
+            self.errors.push(error);
+            let at = self.previous_span();
+            TypeDef::Alias(TypeExpr { path: vec![MISSING.into()], args: Vec::new(), fails: None, optional: false, span: at })
         } else {
-            self.expect("=")?;
             // A leading `|` declares a single variant without fields.
             let leading = self.eat("|");
             let is_variant = matches!(self.peek(), TokenKind::Ident(_))
@@ -90,11 +100,18 @@ impl Parser<'_> {
             if is_variant {
                 let mut variants = vec![self.variant()?];
                 while self.eat("|") {
-                    variants.push(self.variant()?);
+                    let next = self.variant();
+                    match self.soft(next) {
+                        Some(variant) => variants.push(variant),
+                        None => break,
+                    }
                 }
                 TypeDef::Union(variants)
             } else {
-                TypeDef::Alias(self.type_expr()?)
+                let ty = self.type_expr();
+                let at = self.previous_span();
+                let unwritten = TypeExpr { path: vec![MISSING.into()], args: Vec::new(), fails: None, optional: false, span: at };
+                TypeDef::Alias(self.soft(ty).unwrap_or(unwritten))
             }
         };
         Ok(TypeDecl { name, name_span, type_params, def })
@@ -109,9 +126,51 @@ impl Parser<'_> {
 
     fn field(&mut self) -> Result<Field> {
         let (name, span) = self.ident("the field name")?;
-        self.expect(":")?;
-        let ty = self.type_expr()?;
+        let ty = self.annotation();
         Ok(Field { doc: self.doc_before(span.start), name, ty, span })
+    }
+
+    /// `: Type`. Half written, it is reported and the name is kept, so that an
+    /// editor still knows the declaration around it.
+    fn annotation(&mut self) -> TypeExpr {
+        match self.expect(":").and_then(|_| self.type_expr()) {
+            Ok(ty) => ty,
+            Err(error) => {
+                self.errors.push(error);
+                while !self.at_end() && !self.newline_before() && ![",", ")", "{", "}"].iter().any(|p| self.is(p)) {
+                    self.advance();
+                }
+                let at = self.previous_span().end;
+                let span = rose_source::Span { start: at, end: at, ..self.previous_span() };
+                TypeExpr { path: vec![MISSING.into()], args: Vec::new(), fails: None, optional: false, span }
+            }
+        }
+    }
+
+    /// Keeps what was parsed when a later part of a signature was not.
+    fn soft<T>(&mut self, result: Result<T>) -> Option<T> {
+        result.map_err(|error| self.errors.push(error)).ok()
+    }
+
+    fn params(&mut self) -> Result<Vec<Param>> {
+        let opened = self.expect("(");
+        if self.soft(opened).is_none() {
+            return Ok(Vec::new());
+        }
+        let open = self.previous_span();
+        let mut params = Vec::new();
+        while !self.eat(")") {
+            let name = self.ident("the parameter name");
+            let Some((name, span)) = self.soft(name) else { break };
+            let ty = self.annotation();
+            params.push(Param { doc: self.doc_before(span.start), name, ty, span });
+            if !self.eat(",") {
+                let closed = self.expect(")").map_err(|d| d.secondary(open, "opened here"));
+                self.soft(closed);
+                break;
+            }
+        }
+        Ok(params)
     }
 
     fn variant(&mut self) -> Result<Variant> {
@@ -134,23 +193,44 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
-        self.expect("(")?;
-        let params = self.list(")", |p| {
-            let field = p.field()?;
-            Ok(Param { name: field.name, ty: field.ty, span: field.span })
-        })?;
-        let ret = if self.eat(":") { Some(self.type_expr()?) } else { None };
+        let params = self.params()?;
+        let ret = if self.eat(":") {
+            let ty = self.type_expr();
+            self.soft(ty)
+        } else {
+            None
+        };
         if self.is("=>") {
             return Err(self.error("the return type goes after `:`"));
         }
         let fails_at = self.previous_span().end;
-        let fails = if self.eat("fails") { Some(self.type_expr()?) } else { None };
+        let fails = if self.eat("fails") {
+            let ty = self.type_expr();
+            self.soft(ty)
+        } else {
+            None
+        };
         let mut signature_end = self.previous_span().end;
-        let uses = self.uses(&mut signature_end)?;
+        let uses = self.uses(&mut signature_end);
+        let uses = self.soft(uses).unwrap_or_else(|| {
+            while !self.at_end() && !self.newline_before() && !self.is("{") {
+                self.advance();
+            }
+            Vec::new()
+        });
         if self.is("fails") {
             return Err(self.error("`fails` goes before `uses`").help("write `function name(): Result fails Error uses console`"));
         }
-        let body = if native { Block { stmts: Vec::new(), span: self.previous_span() } } else { self.block()? };
+        let empty = Block { stmts: Vec::new(), span: self.previous_span() };
+        let body = if native {
+            empty
+        } else if self.is("{") {
+            self.block()?
+        } else {
+            let missing = self.error("expected `{`");
+            self.errors.push(missing);
+            empty
+        };
         Ok(Function { name, name_span, type_params, params, ret, fails, uses, fails_at, signature_end, bounds, native, body })
     }
 

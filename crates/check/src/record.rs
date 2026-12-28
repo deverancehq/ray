@@ -71,6 +71,9 @@ impl Env<'_> {
     }
 
     pub fn function_documentation(&self, id: usize) -> Option<String> {
+        if let Some(with_parameters) = self.function_documentation.get(&id) {
+            return Some(with_parameters.clone());
+        }
         self.documentation(self.function_symbols.get(&id).copied())
     }
 
@@ -137,6 +140,7 @@ pub fn globals(env: &mut Env) {
             }
         }
     }
+    imported_names(env);
 }
 
 fn document(env: &mut Env, symbol: Option<usize>, documentation: Option<String>) {
@@ -213,11 +217,47 @@ fn describe(env: &Env, ty: usize) -> String {
 fn function_symbol(env: &mut Env, id: usize, f: &ast::Function, documentation: Option<String>) {
     let detail = signature(env, id, &f.name);
     let symbol = env.declare_symbol(&f.name, SymbolKind::Function, Some(f.name_span), detail);
-    document(env, symbol, documentation);
+    document(env, symbol, documentation.clone());
+    // Parameters are declared here, so that the body and the calls that name
+    // them speak of the same one.
+    let types: Vec<Type> = env.signatures[id].params.iter().map(|p| p.1.clone()).collect();
+    let mut listed = Vec::new();
+    for (param, ty) in f.params.iter().zip(types) {
+        let detail = format!("{}: {}", param.name, env.type_name(&ty));
+        let parameter = env.declare_symbol(&param.name, SymbolKind::Parameter, Some(param.span), detail);
+        document(env, parameter, param.doc.clone());
+        if let Some(doc) = &param.doc {
+            listed.push(format!("- `{}`: {}", param.name, doc.replace('\n', " ")));
+        }
+    }
+    if !listed.is_empty() {
+        let about = documentation.map_or_else(String::new, |d| format!("{d}\n\n"));
+        env.function_documentation.insert(id, format!("{about}{}", listed.join("\n")));
+    }
     if let Some(symbol) = symbol {
         env.function_symbols.insert(id, symbol);
         let returns = env.signatures[id].ret.clone();
         env.set_type_definition(Some(symbol), env.type_definition(&returns));
+    }
+}
+
+/// The names listed by each `import` point at what they name.
+fn imported_names(env: &mut Env) {
+    let listed: Vec<(usize, usize, String, Span)> =
+        env.imported.iter().map(|((module, name), i)| (*module, i.target, name.clone(), i.span)).collect();
+    for (_, target, name, span) in listed {
+        let scope = &env.scopes[target];
+        let symbol = if let Some(ty) = scope.types.get(&name).map(|s| s.item) {
+            env.type_symbol(ty)
+        } else if let Some(function) = scope.functions.get(&name).map(|s| s.item) {
+            env.function_symbols.get(&function).copied()
+        } else if let Some((ty, _)) = scope.variants.get(&name).map(|s| s.item) {
+            env.member_symbol(ty, &name, SymbolKind::Variant)
+        } else {
+            let constant = scope.constants.get(&name).map(|s| env.constants[s.item].name_span);
+            constant.and_then(|at| env.index.as_ref()?.find(at, SymbolKind::Constant))
+        };
+        env.record(span, symbol);
     }
 }
 

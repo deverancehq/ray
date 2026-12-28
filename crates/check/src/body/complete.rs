@@ -1,6 +1,7 @@
 //! What can be written where the editor put the cursor.
 use super::context::FnContext;
 use crate::env::ModuleRef;
+use crate::OWN_PREFIX;
 use crate::index::{Item, SymbolKind};
 use crate::types::repr;
 use rose_hir::{Type, TypeKind};
@@ -71,12 +72,37 @@ impl FnContext<'_, '_> {
                 self.env.offer(offered);
             }
         }
+        self.offer_importable();
         let mut print = item("print", SymbolKind::Function, "print(value)  uses console");
         print.insert = Some("print($1)$0".into());
         self.env.offer(print);
         let mut range = item("range", SymbolKind::Function, "range(start, end): List<Integer>");
         range.insert = Some("range($1, $2)$0".into());
         self.env.offer(range);
+    }
+
+    /// What other files of this package make public, with the import it needs.
+    fn offer_importable(&mut self) {
+        let input = self.env.input;
+        let package = input.modules[self.module].package;
+        for (index, module) in input.modules.iter().enumerate() {
+            if module.package != package || index == self.module {
+                continue;
+            }
+            let path = format!("{OWN_PREFIX}.{}", module.path.join("."));
+            let scope = &self.env.scopes[index];
+            let mut found: Vec<(String, SymbolKind)> = Vec::new();
+            found.extend(scope.functions.iter().filter(|s| s.1.public).map(|s| (s.0.clone(), SymbolKind::Function)));
+            found.extend(scope.types.iter().filter(|s| s.1.public).map(|s| (s.0.clone(), SymbolKind::Type)));
+            found.extend(scope.constants.iter().filter(|s| s.1.public).map(|s| (s.0.clone(), SymbolKind::Constant)));
+            found.extend(scope.variants.iter().filter(|s| s.1.public).map(|s| (s.0.clone(), SymbolKind::Variant)));
+            found.sort_by(|a, b| a.0.cmp(&b.0));
+            for (name, kind) in found {
+                let mut offered = item(name.clone(), kind, "");
+                offered.import = Some(format!("{path} {{ {name} }}"));
+                self.env.offer(offered);
+            }
+        }
     }
 
     fn offer_function(&mut self, name: &str, id: usize, import: Option<&str>) {

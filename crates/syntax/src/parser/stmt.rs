@@ -36,7 +36,7 @@ impl Parser<'_> {
     }
 
     /// A declaration at the start of a line: the block above was not closed.
-    fn starts_item(&self) -> bool {
+    pub(super) fn starts_item(&self) -> bool {
         let keyword = ["function", "type", "test", "public", "import"].iter().any(|k| self.is(k));
         let start = self.span().start as usize;
         keyword && (start == 0 || self.source.as_bytes()[start - 1] == b'\n')
@@ -56,6 +56,21 @@ impl Parser<'_> {
                 break;
             }
         }
+    }
+
+    /// The block of an `if` or a loop. With its `{` not written yet, the
+    /// header is kept and reported.
+    fn body(&mut self) -> Result<Block> {
+        if self.is("{") {
+            return self.block();
+        }
+        let span = self.previous_span();
+        let error = self.error("expected `{`");
+        if !self.newline_before() && !self.is("}") {
+            return Err(error);
+        }
+        self.errors.push(error);
+        Ok(Block { stmts: Vec::new(), span })
     }
 
     pub(super) fn stmt(&mut self) -> Result<Stmt> {
@@ -110,13 +125,20 @@ impl Parser<'_> {
                 return Err(self.error("`for` takes no parentheses").help("write `for item in list` or `for i in range(0, n)`"));
             }
             let (name, name_span) = self.ident("the variable name")?;
-            self.expect("in")?;
+            if let Err(error) = self.expect("in") {
+                if !self.newline_before() {
+                    return Err(error);
+                }
+                self.errors.push(error);
+                let iterable = Expr { kind: ExprKind::Name(MISSING.into()), span: name_span };
+                return Ok(StmtKind::For { name, name_span, iterable, body: Block { stmts: Vec::new(), span: name_span } });
+            }
             let iterable = self.expr()?;
-            return Ok(StmtKind::For { name, name_span, iterable, body: self.block()? });
+            return Ok(StmtKind::For { name, name_span, iterable, body: self.body()? });
         }
         if self.eat("while") {
             let cond = self.condition()?;
-            return Ok(StmtKind::While { cond, body: self.block()? });
+            return Ok(StmtKind::While { cond, body: self.body()? });
         }
         if self.eat("break") {
             return Ok(StmtKind::Break);
@@ -147,7 +169,13 @@ impl Parser<'_> {
         let cond = self.expr()?;
         if self.is("=") {
             let at = self.span();
-            return Err(self.error("`=` assigns; a condition compares").help("use `==`").fix(at, "=="));
+            let error = self.error("`=` assigns; a condition compares").help("use `==`").fix(at, "==");
+            self.errors.push(error);
+            // What would be compared is still read.
+            self.advance();
+            if !self.newline_before() && !self.is("{") {
+                self.expr()?;
+            }
         }
         Ok(cond)
     }
@@ -155,11 +183,11 @@ impl Parser<'_> {
     fn if_stmt(&mut self) -> Result<StmtKind> {
         self.deeper()?;
         let cond = self.condition()?;
-        let then = self.block()?;
+        let then = self.body()?;
         let mut otherwise = None;
         if self.eat("else") {
             let start = self.span();
-            let kind = if self.eat("if") { self.if_stmt()? } else { StmtKind::Block(self.block()?) };
+            let kind = if self.eat("if") { self.if_stmt()? } else { StmtKind::Block(self.body()?) };
             otherwise = Some(Box::new(Stmt { kind, span: start.to(self.previous_span()) }));
         }
         Ok(StmtKind::If { cond, then, otherwise })
@@ -172,21 +200,49 @@ impl Parser<'_> {
 
     pub(super) fn match_parts(&mut self) -> Result<(Expr, Vec<Arm>)> {
         let subject = self.expr()?;
-        self.expect("{")?;
+        if let Err(error) = self.expect("{") {
+            if !self.newline_before() {
+                return Err(error);
+            }
+            self.errors.push(error);
+            return Ok((subject, Vec::new()));
+        }
         let mut arms = Vec::new();
         while !self.eat("}") {
             let pattern = self.pattern()?;
-            self.expect("=>")?;
+            if let Err(error) = self.expect("=>") {
+                // The pattern is written: what it matches is already known.
+                self.errors.push(error);
+                if !self.newline_before() && !self.is("}") {
+                    self.skip_line();
+                }
+                let body = Block { stmts: Vec::new(), span: pattern.span };
+                arms.push(Arm { pattern, body, braced: false });
+                continue;
+            }
             let braced = self.is("{");
             let body = if braced {
                 self.block()?
+            } else if self.newline_before() || self.is("}") {
+                let missing = self.error("expected what this case does");
+                self.errors.push(missing);
+                Block { stmts: Vec::new(), span: pattern.span }
             } else {
-                let stmt = self.stmt()?;
-                Block { span: stmt.span, stmts: vec![stmt] }
+                match self.stmt() {
+                    Ok(stmt) => Block { span: stmt.span, stmts: vec![stmt] },
+                    Err(error) => {
+                        self.errors.push(error);
+                        self.skip_line();
+                        arms.push(Arm { body: Block { stmts: Vec::new(), span: pattern.span }, pattern, braced });
+                        continue;
+                    }
+                }
             };
             arms.push(Arm { pattern, body, braced });
             if !self.is("}") && !self.newline_before() {
-                return Err(self.error("each `match` case goes on its own line"));
+                let crowded = self.error("each `match` case goes on its own line");
+                self.errors.push(crowded);
+                self.skip_line();
             }
         }
         Ok((subject, arms))

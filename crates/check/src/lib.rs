@@ -11,12 +11,17 @@ mod perms;
 mod types;
 
 pub use body::EXAMPLE;
-pub use input::{Input, ModuleInput, PackageInput};
+pub use input::{Input, ModuleInput, PackageInput, OWN_PREFIX};
 
 use rose_hir::Program;
 use rose_source::Diagnostics;
 
 /// For every module, the modules it imports.
+/// The module that `import path` names, seen from a module of `package`.
+pub fn resolve(input: &Input, package: usize, path: &[String]) -> Option<usize> {
+    collect::resolve_import(input, package, path).map(|env::ModuleRef::User(target)| target)
+}
+
 pub fn imports_of(input: &Input) -> Vec<Vec<usize>> {
     input
         .modules

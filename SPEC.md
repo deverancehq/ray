@@ -251,14 +251,15 @@ users = try ids.parallelMap(id => try load(id))
 ## Modules and packages
 
 ```rose
-import http            // a library of Rose
-import app.users       // this project, from the root
-import stripe          // dependency
+import http                          // a library of Rose, used as `http.get`
+import source.users { User, greet }  // names of source/users.rose, used alone
+import source.users                  // the module, used as `users.greet`
+import stripe                        // dependency
 ```
 
 A package keeps its code in `source/`. An application starts at `source/main.rose`; a library is imported by its name through `source/index.rose`.
 
-A file is a module, it is used through its prefix, and `public` marks what it exposes. There are no `*` imports, relative paths, re-exports or default imports.
+A file is a module and `public` marks what it exposes. It is imported either whole, and used through its prefix, or name by name with braces, and used without one; a variant is listed on its own, as `Admin`. A listed name that is not used is an error, and two of the same name cannot be imported: take one of the modules whole. There are no `*` imports, aliases, relative paths, re-exports or default imports.
 
 ```toml
 # roseline.toml
@@ -291,7 +292,7 @@ There is no registry, by design: dependencies come from Git repositories. Each p
 
 ## Documentation and tests
 
-`///` with Markdown, without tags. Its examples are compiled.
+`///` with Markdown, without tags. Its examples are compiled. It goes above a declaration, and above each parameter, field or variant that needs its own explanation; editors show it in hover and in signature help.
 
 ```rose
 test "an unknown user gives NotFound" uses network("api.example.com") {
@@ -321,7 +322,7 @@ In a project, `check` is incremental: a module is rechecked when its source or t
 
 - Errors as you type, with quick fixes, "fix all" and organised imports.
 - Hover with documentation and a link to the type, signature help, hints for inferred types, argument names and what a long block closes.
-- Definition, type definition, references, highlights, symbols, call hierarchy, links of imports. What the language itself gives leads to a file that describes it.
+- Definition, type definition, references, highlights, symbols, call hierarchy. What the language itself gives leads to a file that describes it.
 - Completion of names, members, types, `match` cases, imports (adding them when needed), permissions and `value.match`, `.if`, `.for`, `.print`.
 - Rename, refused when it would break the program; moving a file updates its imports.
 - Extract into variable, constant or function; inline a variable; move a declaration to its own file; add a type, the missing arguments or a function that does not exist yet.

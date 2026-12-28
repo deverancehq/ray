@@ -71,6 +71,10 @@ fn quick_fixes(analysis: &Analysis, file: u32, source: &str, uri: &Url, range: R
                 found.push((format!("Add `import {name}`"), add_import(source, name), true));
             }
         }
+        let named = d.help.as_ref().and_then(|h| h.strip_prefix("write `import ")?.strip_suffix('`'));
+        if let Some(named) = named.filter(|n| n.ends_with('}')) {
+            found.push((format!("Add `import {named}`"), add_import(source, named), true));
+        }
         for (title, edit, preferred) in found {
             let mut quick = action(title, CodeActionKind::QUICKFIX, uri, vec![edit]);
             quick.diagnostics = Some(vec![diagnostics::convert(analysis, d)]);
@@ -120,9 +124,19 @@ fn organise_imports(analysis: &Analysis, file: u32, source: &str, uri: &Url) -> 
         .imports
         .iter()
         .filter(|i| !unused.contains(&i.span.start))
-        .map(|i| i.path.join("."))
+        .filter_map(|i| {
+            let path = i.path.join(".");
+            if i.names.is_empty() {
+                return Some(path);
+            }
+            let mut kept: Vec<&str> =
+                i.names.iter().filter(|n| !unused.contains(&n.1.start)).map(|n| n.0.as_str()).collect();
+            kept.sort_unstable();
+            (!kept.is_empty()).then(|| format!("{path} {{ {} }}", kept.join(", ")))
+        })
         .collect();
-    names.sort_by_key(|n| (n.starts_with("app."), n.clone()));
+    let own = format!("{}.", rose_check::OWN_PREFIX);
+    names.sort_by_key(|n| (n.starts_with(&own), n.clone()));
     names.dedup();
     let new: String = names.iter().map(|n| format!("import {n}")).collect::<Vec<_>>().join("\n");
     // Comments between imports would be lost: leave those files alone.

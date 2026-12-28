@@ -17,11 +17,24 @@ pub struct Parsed {
 
 pub fn parse(file: u32, source: &str) -> Parsed {
     let empty = ast::Module { imports: Vec::new(), items: Vec::new() };
-    let (tokens, comments) = match lex(file, source, 0, source.len()) {
-        Ok(lexed) => lexed,
-        Err(d) => return Parsed { module: empty, comments: Vec::new(), diagnostics: vec![d] },
+    let mut readable = source.to_string();
+    let mut unreadable = Vec::new();
+    let (tokens, comments) = loop {
+        match lex(file, &readable, 0, readable.len()) {
+            Ok(lexed) => break lexed,
+            Err(d) => {
+                let start = d.span.start as usize;
+                let end = readable.get(start..).and_then(|rest| rest.find('\n')).map_or(readable.len(), |i| start + i);
+                unreadable.push(d);
+                // Spaces of the same length, so that every position holds.
+                if start >= end || !readable.is_char_boundary(start) || unreadable.len() > LINES {
+                    return Parsed { module: empty, comments: Vec::new(), diagnostics: unreadable };
+                }
+                readable.replace_range(start..end, &" ".repeat(end - start));
+            }
+        }
     };
-    let mut parser = Parser { source, file, tokens, pos: 0, comments: &comments, depth: 0, errors: Vec::new() };
+    let mut parser = Parser { source: &readable, file, tokens, pos: 0, comments: &comments, depth: 0, errors: Vec::new() };
     let mut module = empty;
     let mut diagnostics = Vec::new();
     while !parser.at_end() {
@@ -32,9 +45,17 @@ pub fn parse(file: u32, source: &str) -> Parsed {
         }
     }
     diagnostics.append(&mut parser.errors);
+    // What follows from the blanked text would only be noise.
+    if !unreadable.is_empty() {
+        unreadable.truncate(1);
+        diagnostics = unreadable;
+    }
     diagnostics.sort_by_key(|d| d.span.start);
     Parsed { module, comments, diagnostics }
 }
+
+/// Lines that may be skipped before giving a file up.
+const LINES: usize = 20;
 
 pub(crate) type Result<T> = std::result::Result<T, Diagnostic>;
 
@@ -132,9 +153,27 @@ impl Parser<'_> {
         let open = self.previous_span();
         let mut items = Vec::new();
         while !self.eat(close) {
-            items.push(item(self)?);
+            // Nothing more of this list can follow: it was left open.
+            if self.at_end() || [")", "]", "}", "{"].iter().any(|p| *p != close && self.is(p)) || self.starts_item() {
+                let error = self.error(format!("expected `{close}`")).secondary(open, "opened here");
+                self.errors.push(error);
+                break;
+            }
+            match item(self) {
+                Ok(found) => items.push(found),
+                // It ran into the next line: the list was left open.
+                Err(error) if self.newline_before() => {
+                    self.errors.push(error);
+                    break;
+                }
+                Err(error) => return Err(error),
+            }
             if !self.eat(",") {
-                self.expect(close).map_err(|d| d.secondary(open, "opened here"))?;
+                // Left open, what was listed still stands.
+                let closed = self.expect(close).map_err(|d| d.secondary(open, "opened here"));
+                if let Err(error) = closed {
+                    self.errors.push(error);
+                }
                 break;
             }
         }

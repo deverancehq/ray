@@ -1,4 +1,4 @@
-//! Outline, project symbols, links, folding and growing the selection.
+//! Outline, project symbols, folding and growing the selection.
 use crate::analysis::Analysis;
 use crate::text;
 use crate::workspace::Workspace;
@@ -113,21 +113,6 @@ pub fn workspace_symbols(
         (!s.name.to_lowercase().starts_with(&query), s.name.clone(), at)
     });
     Ok(found)
-}
-
-/// Each `import` leads to its module.
-pub fn links(workspace: &mut Workspace, params: DocumentLinkParams) -> Result<Vec<DocumentLink>, String> {
-    let (analysis, file, _) = workspace.at(&params.text_document.uri)?;
-    Ok(analysis
-        .index
-        .occurrences
-        .iter()
-        .filter(|o| o.span.file == file && analysis.index.symbols[o.symbol].kind == Kind::Module)
-        .filter_map(|o| {
-            let target = analysis.index.symbols[o.symbol].definition?;
-            Some(DocumentLink { range: analysis.range(o.span), target: analysis.uri(target.file), tooltip: None, data: None })
-        })
-        .collect())
 }
 
 /// Matching brackets, as byte offsets, ignoring texts and comments.

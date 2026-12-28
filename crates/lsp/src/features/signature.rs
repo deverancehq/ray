@@ -1,3 +1,4 @@
+use crate::features::member_docs;
 use crate::builtins;
 use crate::features::completion::patched;
 use crate::text;
@@ -34,6 +35,8 @@ pub fn help(workspace: &mut Workspace, params: SignatureHelpParams) -> Result<Op
         let own = symbol.documentation.clone();
         own.or_else(|| symbol.definition.is_none().then(|| builtins::documentation(&symbol.detail)).flatten())
     });
+    let definition = callee.and_then(|o| analysis.index.symbols[o.symbol].definition);
+    let members = definition.map(|at| member_docs(&analysis, at)).unwrap_or_default();
     Ok(Some(SignatureHelp {
         signatures: vec![SignatureInformation {
             label: call.label.clone(),
@@ -41,7 +44,11 @@ pub fn help(workspace: &mut Workspace, params: SignatureHelpParams) -> Result<Op
             parameters: Some(
                 call.parameters
                     .iter()
-                    .map(|p| ParameterInformation { label: ParameterLabel::Simple(p.clone()), documentation: None })
+                    .map(|p| {
+                        let name = p.split(':').next().unwrap_or_default();
+                        let documentation = members.iter().find(|m| m.0 == name).map(|m| crate::features::documented(m.1));
+                        ParameterInformation { label: ParameterLabel::Simple(p.clone()), documentation }
+                    })
                     .collect(),
             ),
             active_parameter: Some(active as u32),

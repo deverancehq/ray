@@ -70,7 +70,8 @@ None can use what another produces."),
     ("import", "Modules are imported whole and used through their last name.
 
     import std.files       // files.read(...)
-    import app.users       // source/users.rose
+    import source.users               // used as users.find
+    import source.users { User, find } // used as User and find
     import stripe          // a dependency of roseline.toml"),
     ("test", "`expect` belongs to `test` blocks.
 

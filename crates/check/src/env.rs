@@ -25,6 +25,15 @@ pub enum ModuleRef {
     User(usize),
 }
 
+/// A name of `import a.b { name }`.
+pub struct Imported {
+    pub target: usize,
+    pub span: Span,
+    /// What to delete to stop importing it.
+    pub removal: Span,
+    pub used: bool,
+}
+
 /// What a bounded type parameter is known to support.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Bound {
@@ -97,6 +106,8 @@ pub struct Env<'a> {
     /// Where each type parameter in scope is declared.
     pub type_param_spans: HashMap<String, Span>,
     pub function_symbols: HashMap<usize, usize>,
+    /// What completion shows for a function whose parameters are documented.
+    pub function_documentation: HashMap<usize, String>,
     /// Opaque type parameters with a bound.
     pub bounds: HashMap<usize, Bound>,
     pub constants: Vec<Constant<'a>>,
@@ -110,6 +121,8 @@ pub struct Env<'a> {
     /// Import prefix to module, per input module.
     pub imports: Vec<HashMap<String, (ModuleRef, Span)>>,
     pub used_imports: HashSet<(usize, String)>,
+    /// Names imported one by one, per module.
+    pub imported: HashMap<(usize, String), Imported>,
     /// Indexed like `program.functions`.
     pub signatures: Vec<Signature>,
     pub program: Program,
@@ -136,6 +149,7 @@ impl<'a> Env<'a> {
             member_spans: HashMap::new(),
             type_param_spans: HashMap::new(),
             function_symbols: HashMap::new(),
+            function_documentation: HashMap::new(),
             constants: Vec::new(),
             expanding: Vec::new(),
             type_module: HashMap::new(),
@@ -143,6 +157,7 @@ impl<'a> Env<'a> {
             prelude: Scope::default(),
             imports: input.modules.iter().map(|_| HashMap::new()).collect(),
             used_imports: HashSet::new(),
+            imported: HashMap::new(),
             signatures: Vec::new(),
             program: Program::default(),
             diagnostics: Vec::new(),
@@ -153,6 +168,21 @@ impl<'a> Env<'a> {
         self.diagnostics.push(diagnostic);
     }
 
+    /// `import source.x { name }`, if a file of the package of `module` has it.
+    pub fn exporter(&self, module: usize, name: &str) -> Option<String> {
+        let package = self.input.modules[module].package;
+        let has = |scope: &Scope| {
+            scope.functions.get(name).map(|s| s.public).or_else(|| scope.types.get(name).map(|s| s.public))
+                .or_else(|| scope.constants.get(name).map(|s| s.public))
+                .or_else(|| scope.variants.get(name).map(|s| s.public))
+                == Some(true)
+        };
+        let found = (0..self.input.modules.len())
+            .find(|&i| i != module && self.input.modules[i].package == package && has(&self.scopes[i]))?;
+        let path = self.input.modules[found].path.join(".");
+        Some(format!("import {}.{path} {{ {name} }}", crate::OWN_PREFIX))
+    }
+
     /// Looks up `name`, optionally qualified by an import prefix.
     pub fn lookup<T: Copy>(
         &mut self,
@@ -161,7 +191,15 @@ impl<'a> Env<'a> {
         table: impl Fn(&Scope) -> &HashMap<String, Symbol<T>>,
     ) -> Option<T> {
         match path {
-            [name] => table(&self.scopes[module]).get(name).or_else(|| table(&self.prelude).get(name)).map(|s| s.item),
+            [name] => {
+                let found = table(&self.scopes[module]).get(name).or_else(|| table(&self.prelude).get(name)).map(|s| s.item);
+                if found.is_some() {
+                    if let Some(imported) = self.imported.get_mut(&(module, name.clone())) {
+                        imported.used = true;
+                    }
+                }
+                found
+            }
             [prefix, name] => {
                 let (target, _) = *self.imports[module].get(prefix)?;
                 let ModuleRef::User(target) = target;

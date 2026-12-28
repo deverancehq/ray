@@ -191,7 +191,7 @@ fn check_only_rechecks_what_a_change_reaches() {
     sandbox.write("inc/source/other.rose", "public function two(): Integer {\n  return 2\n}\n");
     sandbox.write(
         "inc/source/main.rose",
-        "import app.values\n\nfunction main() uses console {\n  print(values.answer() + 1)\n}\n",
+        "import source.values\n\nfunction main() uses console {\n  print(values.answer() + 1)\n}\n",
     );
     assert_eq!(ok(&sandbox, "inc", &["check"]), "no errors\n");
     assert_eq!(ok(&sandbox, "inc", &["check"]), "no errors (3 of 3 modules unchanged)\n");
@@ -249,4 +249,43 @@ function main() uses console, network, clock {{
     sandbox.write("t.rose", &source.replace("import net\n", "import net\nimport time\n"));
     assert_eq!(ok(&sandbox, ".", &["run", "t.rose"]), "ping\n");
     assert_eq!(server.join().expect("server"), 0, "the client did not close");
+}
+
+#[test]
+fn the_old_app_prefix_is_rewritten() {
+    let sandbox = Sandbox::new("old-prefix");
+    sandbox.write("roseline.toml", "[package]\nname = \"old\"\n");
+    sandbox.write("source/values.rose", "public function answer(): Integer {\n  return 42\n}\n");
+    sandbox.write("source/main.rose", "import app.values\n\nfunction main() uses console {\n  print(values.answer())\n}\n");
+    let fixed = sandbox.roseline(".", &["check", "--fix"]);
+    let main = std::fs::read_to_string(sandbox.path.join("source/main.rose")).expect("main");
+    assert!(main.starts_with("import source.values\n"), "{main}\n{fixed:?}");
+}
+
+const USERS: &str = "public type User { name: Text }\n\npublic type Role = Admin | Guest\n\npublic LIMIT = 3\n\n\
+    public function greet(user: User): Text {\n  return \"hi {user.name}\"\n}\n\nfunction secret(): Integer {\n  return 1\n}\n";
+
+#[test]
+fn names_can_be_imported_one_by_one() {
+    let sandbox = Sandbox::new("named-imports");
+    sandbox.write("roseline.toml", "[package]\nname = \"named\"\n");
+    sandbox.write("source/users.rose", USERS);
+    sandbox.write(
+        "source/main.rose",
+        "import source.users { User, Role, Admin, LIMIT, greet }\n\nfunction main() uses console {\n  \
+         role: Role = Admin\n  print(\"{greet(User(name: \"Ana\"))} {LIMIT} {role == Admin}\")\n}\n",
+    );
+    let run = sandbox.roseline(".", &["run"]);
+    assert!(text(&run).contains("hi Ana 3 true"), "{}", text(&run));
+
+    sandbox.write("source/main.rose", "import source.users { User, secret, nope, LIMIT }\n\nfunction main() {\n}\n");
+    let found = text(&sandbox.roseline(".", &["check"]));
+    for expected in ["`User` is imported and never used", "`secret` is not public", "has no `nope`"] {
+        assert!(found.contains(expected), "{expected}: {found}");
+    }
+
+    sandbox.write("source/main.rose", "import source.users { LIMIT, greet, User }\n\nfunction main() uses console {\n  print(greet(User(name: \"x\")))\n}\n");
+    sandbox.roseline(".", &["check", "--fix"]);
+    let main = std::fs::read_to_string(sandbox.path.join("source/main.rose")).expect("main");
+    assert!(main.starts_with("import source.users { greet, User }\n"), "{main}");
 }

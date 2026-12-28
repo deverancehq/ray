@@ -201,7 +201,11 @@ impl<'e, 'a> FnContext<'e, 'a> {
         let mutable = if self.frame.locals[id].mutable { "mutable " } else { "" };
         let detail = format!("{mutable}{name}: {}", self.env.type_name(&ty));
         let definition = self.env.type_definition(&ty);
-        let symbol = self.env.declare_symbol(name, kind, Some(span), detail);
+        let parameter = self.env.index.as_ref().and_then(|i| i.find(span, crate::index::SymbolKind::Parameter));
+        let symbol = match parameter.filter(|_| self.env.indexing().is_some()) {
+            Some(declared) => Some(declared),
+            None => self.env.declare_symbol(name, kind, Some(span), detail),
+        };
         if let (Some(symbol), Some(index)) = (symbol, self.env.indexing()) {
             index.symbols[symbol].type_definition = definition;
         }

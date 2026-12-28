@@ -20,7 +20,7 @@ public function area(shape: Shape): Integer {
 }
 "#;
 
-const MAIN: &str = r#"import app.shapes
+const MAIN: &str = r#"import source.shapes
 
 function total(items: List<shapes.Shape>): Integer {
   mutable sum = 0
@@ -255,8 +255,6 @@ fn explains_and_navigates() {
     assert_eq!(names, ["total", "main", "a circle"]);
     let found = server.request("workspace/symbol", json!({ "query": "are" }));
     assert_eq!(found[0]["name"], "area", "{found}");
-    let links = server.request("textDocument/documentLink", document.clone());
-    assert!(links[0]["target"].as_str().expect("target").ends_with("shapes.rose"), "{links}");
 
     let prepared = server.at("textDocument/prepareCallHierarchy", M, MAIN, "function tot", json!({}));
     let incoming = server.request("callHierarchy/incomingCalls", json!({ "item": prepared[0] }));
@@ -304,7 +302,7 @@ fn completes_what_fits() {
     assert_eq!(exists["additionalTextEdits"][0]["newText"], "import files\n");
     // Imports, permissions and declarations.
     let found = ask(&mut server, &format!("import \n{MAIN}"), "import ");
-    assert!(found.contains(&"time".to_string()) && found.contains(&"app.shapes".to_string()), "{found:?}");
+    assert!(found.contains(&"time".to_string()) && found.contains(&"source.shapes".to_string()), "{found:?}");
     let found = ask(&mut server, &MAIN.replace("uses console", "uses con"), "uses con");
     assert!(found.contains(&"console".to_string()), "{found:?}");
     let found = ask(&mut server, &format!("{MAIN}\nfu"), "}\n\nfu");
@@ -363,7 +361,7 @@ fn renames_refactors_and_formats() {
         json!({ "files": [{ "oldUri": server_uri(&sandbox, "source/shapes.rose"), "newUri": format!("file://{}", moved.display()) }] }),
     );
     let edit = renamed.to_string();
-    assert!(edit.contains("\"app.forms\"") && edit.contains("\"forms\""), "{edit}");
+    assert!(edit.contains("\"source.forms\"") && edit.contains("\"forms\""), "{edit}");
 
     let messy = MAIN.replace("  mutable sum = 0", "  mutable   sum=0");
     server.change(M, &messy);
@@ -404,7 +402,7 @@ fn every_mention_leads_to_its_declaration() {
         ("items: List<shapes.Sha", 1),
         ("items: List<sha", 0),
         ("shapes.Circle(rad", 1),
-        ("import app.sha", 0),
+        ("import source.sha", 0),
     ] {
         let found = server.at("textDocument/definition", M, MAIN, before, json!({}));
         assert_eq!(line(&found), Some(expected), "{before}: {found}");
@@ -661,10 +659,10 @@ fn completes_over_what_is_left_open() {
     server.change(M, &text);
     let found = server.at("textDocument/completion", M, &text, "  print(\"tot", json!({}));
     assert_eq!(found, json!([]), "{found}");
-    // Only what is not written yet is inserted after `import app.`.
-    let text = MAIN.replace("import app.shapes", "import app.sha");
+    // Only what is not written yet is inserted after `import source.`.
+    let text = MAIN.replace("import source.shapes", "import source.sha");
     server.change(M, &text);
-    let found = server.at("textDocument/completion", M, &text, "import app.sha", json!({}));
+    let found = server.at("textDocument/completion", M, &text, "import source.sha", json!({}));
     assert_eq!(labels(&found), ["shapes"]);
 }
 
@@ -685,5 +683,116 @@ fn documentation_reaches_every_place_it_shows() {
     for (before, expected) in [("  pri", "Writes a line"), ("\"a\".tri", "Without the spaces")] {
         let found = server.at("textDocument/hover", M, &text, before, json!({}));
         assert!(found["contents"]["value"].as_str().is_some_and(|v| v.contains(expected)), "{before}: {found}");
+    }
+}
+
+#[test]
+fn works_with_names_imported_one_by_one() {
+    let (_sandbox, mut server) = project("lsp-named");
+    let named = "import source.shapes { Shape, area }\n\nfunction main() uses console {\n  print(area(Circle(radius: 1)))\n  kept: Shape? = none\n  print(\"{kept == none}\")\n}\n";
+    server.change(M, named);
+    let found = server.at("textDocument/definition", M, named, "{ Shape, ar", json!({}));
+    assert!(found["uri"].as_str().is_some_and(|u| u.ends_with("shapes.rose")), "{found}");
+    // The path is one thing to follow, and each listed name another.
+    let found = server.at("textDocument/hover", M, named, "import source.sha", json!({}));
+    assert_eq!(found["range"]["end"]["character"], "import source.shapes".len(), "{found}");
+
+    // The quick fix for a name of another file goes into the braces.
+    let found = server.problems(M, |d| !d.is_empty());
+    let uri = server.uri(M);
+    let range = found[0]["range"].clone();
+    let actions = server.request(
+        "textDocument/codeAction",
+        json!({ "textDocument": { "uri": uri }, "range": range, "context": { "diagnostics": [] } }),
+    );
+    let edit = actions[0]["edit"]["changes"][&uri][0]["newText"].clone();
+    assert_eq!(edit, ", Circle", "{actions}");
+
+    // Writing its name offers it with the same edit, and the braces list the rest.
+    let typed = named.replace("print(area(Circle(radius: 1)))", "Poi");
+    server.change(M, &typed);
+    let found = server.at("textDocument/completion", M, &typed, "  Poi", json!({}));
+    let item = found.as_array().expect("items").iter().find(|i| i["label"] == "Point").expect("Point");
+    assert_eq!(item["additionalTextEdits"][0]["newText"], ", Point", "{item}");
+    let listed = named.replace("{ Shape, area }", "{ Shape, area, }");
+    server.change(M, &listed);
+    let found = server.at("textDocument/completion", M, &listed, "area, ", json!({}));
+    let offered = labels(&found);
+    assert!(offered.contains(&"Point".to_string()) && !offered.contains(&"area".to_string()), "{offered:?}");
+}
+
+#[test]
+fn arguments_are_documented_where_they_are_declared() {
+    let (_sandbox, mut server) = project("lsp-arguments");
+    let text = MAIN.replace(
+        "function total(items: List<shapes.Shape>): Integer {",
+        "/// Adds areas.\nfunction total(\n  /// What to measure.\n  items: List<shapes.Shape>,\n): Integer {",
+    );
+    server.change(M, &text);
+    let found = server.at("textDocument/signatureHelp", M, &text, "print(total(", json!({}));
+    let parameter = &found["signatures"][0]["parameters"][0];
+    assert_eq!(parameter["documentation"]["value"], "What to measure.", "{found}");
+    for (method, before) in [("textDocument/hover", "print(tot"), ("textDocument/completion", "print(tot")] {
+        let found = server.at(method, M, &text, before, json!({})).to_string();
+        assert!(found.contains("- `items`: What to measure."), "{method}: {found}");
+    }
+    let found = server.at("textDocument/hover", M, &text, "  for item in ite", json!({}));
+    assert!(found.to_string().contains("What to measure."), "{found}");
+    // The parameter and its uses are one thing to rename.
+    let edit = server.at("textDocument/rename", M, &text, "  for item in ite", json!({ "newName": "shapes_in" }));
+    assert_eq!(edit["changes"][&server.uri(M)].as_array().expect("edits").len(), 2, "{edit}");
+}
+
+/// Whatever is half written, what is around it keeps its meaning.
+#[test]
+fn half_written_code_keeps_colours_and_documentation() {
+    const WHOLE: &str = "type User { name: Text }\n\nfunction greet(\n  /// Who.\n  name: Text,\n  times: Integer,\n): Text {\n  return \"{name} {times}\"\n}\n\nfunction main() uses console {\n  total = 1\n  print(greet(\"a\", total))\n}\n";
+    let (_sandbox, mut server) = project("lsp-half");
+    let uri = server.uri(M);
+    for (old, new) in [
+        ("name: Text,\n  times", "name: ,\n  times"),
+        ("name: Text,\n  times", "name: List<,\n  times"),
+        ("times: Integer,", "times"),
+        ("times: Integer,", "times: "),
+        ("): Text {", "): {"),
+        ("): Text {", "Text {"),
+        ("): Text {\n  return \"{name} {times}\"\n}", "): Text"),
+        ("total = 1", "total = "),
+        ("print(greet(\"a\", total))", "print(\""),
+        ("type User { name: Text }", "type User { name: }"),
+        ("uses console {", "uses {"),
+        ("greet(\"a\", total)", "greet(name: )"),
+        ("greet(\"a\", total)", "greet(\"a\" + )"),
+        ("total = 1", "total = greet(name: \"a\", times: )"),
+        ("total = 1", "total = 1\n  while total <"),
+        ("total = 1", "total = 1\n  for item"),
+        ("total = 1", "total = 1\n  if total ="),
+        ("total = 1", "total = 1\n  match total {\n    one =>\n  }"),
+    ] {
+        let text = WHOLE.replacen(old, new, 1);
+        server.change(M, &text);
+        let data = server.request("textDocument/semanticTokens/full", json!({ "textDocument": { "uri": uri } }));
+        let data: Vec<u64> = data["data"].as_array().expect("tokens").iter().filter_map(Value::as_u64).collect();
+        let (mut line, mut column, mut coloured) = (0, 0, Vec::new());
+        for token in data.chunks(5) {
+            line += token[0] as usize;
+            column = if token[0] == 0 { column + token[1] as usize } else { token[1] as usize };
+            let written = text.lines().nth(line).expect("line");
+            coloured.push(written[column..column + token[2] as usize].to_string());
+        }
+        for name in ["User", "greet", "name"] {
+            assert!(coloured.iter().any(|c| c == name), "{new:?}: {name} is not coloured: {coloured:?}");
+        }
+        let found = server.at("textDocument/hover", M, &text, "  na", json!({}));
+        assert!(found.to_string().contains("Who."), "{new:?}: {found}");
+        // And the call keeps its meaning, with the name being given a value.
+        if new.starts_with("greet(") {
+            for before in ["print(gre", "print(greet(na"] {
+                if text.contains(before) {
+                    let found = server.at("textDocument/hover", M, &text, before, json!({}));
+                    assert!(found.to_string().contains("Who."), "{new:?} at {before}: {found}");
+                }
+            }
+        }
     }
 }

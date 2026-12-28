@@ -32,6 +32,10 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         crate::body::offer_types(env, module, prefix);
         return Type::Unknown;
     }
+    // Already reported by the parser.
+    if expr.path.first().is_some_and(|p| p == rose_syntax::ast::MISSING) {
+        return Type::Unknown;
+    }
     let name = expr.path.join(".");
     let mut args: Vec<Type> = expr.args.iter().map(|a| resolve(env, module, a)).collect();
     if name.is_empty() {
@@ -52,14 +56,16 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         "Integer" | "Decimal" | "Float" | "Boolean" | "Text" | "Bytes" | "Unit" | "Never" => Some(0),
         _ => None,
     };
-    if let Some(arity) = builtin.filter(|a| *a != args.len()) {
-        env.report(Diagnostic::error("type", expr.span, format!("`{name}` takes {arity} type parameters")));
-        return Type::Unknown;
-    }
+    // Named before its arguments are checked, so that it is explained while
+    // they are still being written.
     if builtin.is_some() {
         let detail = format!("type {name}");
         let symbol = env.declare_symbol(&name, SymbolKind::Type, None, detail);
         env.record(written(expr), symbol);
+    }
+    if let Some(arity) = builtin.filter(|a| *a != args.len()) {
+        env.report(Diagnostic::error("type", expr.span, format!("`{name}` takes {arity} type parameters")));
+        return Type::Unknown;
     }
     match name.as_str() {
         "Integer" => Type::Integer,

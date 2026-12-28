@@ -9,6 +9,16 @@ impl Printer<'_> {
         for import in &module.imports {
             self.start_line(import.span.start);
             self.push(&format!("import {}", import.path.join(".")));
+            let names: Vec<&str> = import.names.iter().map(|n| n.0.as_str()).collect();
+            if !names.is_empty() {
+                let joined = names.join(", ");
+                if import.path.join(".").len() + joined.len() < 88 {
+                    self.push(&format!(" {{ {joined} }}"));
+                } else {
+                    let lines: String = names.iter().map(|n| format!("  {n},\n")).collect();
+                    self.push(&format!(" {{\n{lines}}}"));
+                }
+            }
             self.end_line(import.span.end);
         }
         for (i, item) in module.items.iter().enumerate() {

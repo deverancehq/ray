@@ -5,6 +5,7 @@ use crate::text;
 use crate::workspace::Workspace;
 use lsp_types::*;
 use rose_check::index::SymbolKind;
+use rose_check::OWN_PREFIX;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -102,7 +103,7 @@ pub fn files(workspace: &mut Workspace, params: RenameFilesParams) -> Result<Opt
         let Some(file) = analysis.file(&old) else { continue };
         let top = rose_source::Span { file, start: 0, end: 0 };
         let Some(module) = analysis.index.find(top, SymbolKind::Module) else { continue };
-        let imported = format!("app.{}", from.join("."));
+        let imported = format!("{OWN_PREFIX}.{}", from.join("."));
         for o in analysis.index.uses(module) {
             if o.is_definition || !analysis.editable(o.span.file) {
                 continue;
@@ -110,7 +111,7 @@ pub fn files(workspace: &mut Workspace, params: RenameFilesParams) -> Result<Opt
             // The whole path in an `import`, the prefix everywhere else.
             let written = &analysis.source(o.span.file)[o.span.start as usize..o.span.end as usize];
             let new_text = if written == imported {
-                format!("app.{}", to.join("."))
+                format!("{OWN_PREFIX}.{}", to.join("."))
             } else if written == last && last != next {
                 next.clone()
             } else {

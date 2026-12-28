@@ -1,3 +1,5 @@
+use crate::features::member_docs;
+use rose_check::index::SymbolKind;
 use crate::builtins;
 use crate::features::markdown;
 use crate::text;
@@ -15,6 +17,16 @@ pub fn hover(workspace: &mut Workspace, params: HoverParams) -> Result<Option<Ho
     let builtin = || symbol.definition.is_none().then(|| builtins::documentation(&symbol.detail)).flatten();
     if let Some(documentation) = documentation.or_else(builtin) {
         value.push_str(&format!("\n\n{}", markdown(&documentation)));
+    }
+    // Each documented argument of a function, under what it does.
+    if let Some(at) = symbol.definition.filter(|_| symbol.kind == SymbolKind::Function) {
+        let listed: Vec<String> = member_docs(&analysis, at)
+            .iter()
+            .map(|(name, doc)| format!("- `{name}`: {}", doc.replace('\n', " ")))
+            .collect();
+        if !listed.is_empty() {
+            value.push_str(&format!("\n\n{}", listed.join("\n")));
+        }
     }
     if let Some(span) = symbol.type_definition {
         if let Some(uri) = analysis.uri(span.file) {

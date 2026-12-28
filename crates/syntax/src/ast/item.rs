@@ -1,6 +1,9 @@
 use super::Block;
 use rose_source::Span;
 
+/// The path of a type that was not written where one goes.
+pub const MISSING: &str = "?";
+
 #[derive(Clone, Debug)]
 pub struct Module {
     pub imports: Vec<Import>,
@@ -10,6 +13,8 @@ pub struct Module {
 #[derive(Clone, Debug)]
 pub struct Import {
     pub path: Vec<String>,
+    /// `import a.b { One, two }`: written alone; empty for `import a.b`.
+    pub names: Vec<(String, Span)>,
     pub span: Span,
 }
 
@@ -84,6 +89,8 @@ pub struct Permission {
 
 #[derive(Clone, Debug)]
 pub struct Param {
+    /// Text of the `///` lines above it.
+    pub doc: Option<String>,
     pub name: String,
     pub ty: TypeExpr,
     pub span: Span,

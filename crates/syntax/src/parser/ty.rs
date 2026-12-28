@@ -23,7 +23,13 @@ impl Parser<'_> {
         }
         let mut path = vec![self.ident("a type")?.0];
         while self.eat(".") {
-            path.push(self.ident("a type")?.0);
+            match self.ident("a type") {
+                Ok(name) => path.push(name.0),
+                Err(error) => {
+                    self.errors.push(error);
+                    break;
+                }
+            }
         }
         let args = if self.eat("<") { self.list(">", Self::type_expr)? } else { Vec::new() };
         if self.is("[") {

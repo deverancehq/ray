@@ -345,7 +345,7 @@ fn move_to_file(ctx: &mut Ctx, at: usize, uri: &Url) -> Option<CodeAction> {
             edits.push((o.span.start as usize, o.span.start as usize, format!("{file_name}.")));
         }
     }
-    let line = add_import(ctx.source, &format!("app.{file_name}"));
+    let line = add_import(ctx.source, &format!("{}.{file_name}", rose_check::OWN_PREFIX));
     let import_at = text::offset(ctx.source, line.range.start);
     edits.push((import_at, import_at, line.new_text));
 

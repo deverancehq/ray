@@ -43,7 +43,7 @@ pub struct Dependency {
 
 /// Names usable in `import`.
 pub fn is_name(name: &str) -> bool {
-    !matches!(name, "app" | "std" | "")
+    !matches!(name, rose_check::OWN_PREFIX | "app" | "std" | "")
         && rose_library::LIBRARIES.iter().all(|l| l.0 != name)
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         && !name.starts_with(|c: char| c.is_ascii_digit())

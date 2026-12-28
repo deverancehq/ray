@@ -90,7 +90,15 @@ impl Parser<'_> {
             self.deeper()?;
             let start = expr.span;
             let kind = if self.eat(".") {
-                let (name, name_span) = self.ident("a field or method")?;
+                let (name, name_span) = match self.ident("a field or method") {
+                    Ok(named) => named,
+                    Err(error) if self.newline_before() || [")", ",", "]", "}"].iter().any(|p| self.is(p)) => {
+                        self.errors.push(error);
+                        let at = self.previous_span().end;
+                        (MISSING.into(), rose_source::Span { start: at, end: at, ..self.previous_span() })
+                    }
+                    Err(error) => return Err(error),
+                };
                 ExprKind::Field { base: Box::new(expr), name, name_span }
             } else if self.is("(") && !self.newline_before() {
                 self.advance();
@@ -211,12 +219,32 @@ impl Parser<'_> {
                 ExprKind::Match { subject: Box::new(subject), arms }
             }
             _ => {
-                return Err(self
+                let error = self
                     .habit()
-                    .unwrap_or_else(|| self.error("expected an expression").label("nothing that has a value")))
+                    .unwrap_or_else(|| self.error("expected an expression").label("nothing that has a value"));
+                if !self.half_written() {
+                    return Err(error);
+                }
+                // Reported, and the rest of the statement still means something.
+                self.errors.push(error);
+                let at = self.previous_span().end;
+                let span = rose_source::Span { start: at, end: at, ..self.previous_span() };
+                return Ok(Expr { kind: ExprKind::Name(MISSING.into()), span });
             }
         };
         Ok(Expr { kind, span: start.to(self.previous_span()) })
+    }
+
+    /// A value missing where one was being written: `f(name: )`, `1 + )`. Only
+    /// right after what asks for it, so that the parser always moves forward.
+    fn half_written(&self) -> bool {
+        let asks = self.pos > 0
+            && match &self.tokens[self.pos - 1].kind {
+                TokenKind::Punct(p) => !matches!(*p, ")" | "]" | "}" | "{"),
+                TokenKind::Keyword(k) => matches!(*k, "in" | "if" | "while" | "match" | "return" | "fail"),
+                _ => false,
+            };
+        asks && (self.newline_before() || [")", ",", "]", "}"].iter().any(|p| self.is(p)))
     }
 
     fn at_lambda(&self) -> bool {

@@ -363,7 +363,10 @@ impl FnContext<'_, '_> {
         let known = self.known_names();
         let mut d = Diagnostic::error("name", name_span, format!("`{shown}` does not exist"))
             .label("not found")
-            .help("check the name; if it lives in another module, import it and mark it `public`");
+            .help(match self.env.exporter(self.module, &shown) {
+                Some(import) => format!("write `{import}`"),
+                None => "check the name; if it lives in another module, import it and mark it `public`".into(),
+            });
         if path.len() == 1 && name_span.end - name_span.start > shown.len() as u32 {
             let at = Span { end: name_span.start + shown.len() as u32, ..name_span };
             d = d.did_you_mean(at, &shown, known.iter().map(String::as_str));
@@ -379,7 +382,9 @@ impl FnContext<'_, '_> {
         let params: Vec<_> = variants[variant].fields.iter().map(|f| (f.name.clone(), f.ty.clone())).collect();
         let symbol = self.env.member_symbol(ty, &name, SymbolKind::Variant);
         // Written alone, or before the arguments.
-        let end = if args.is_empty() { span.end } else { self.callee.map_or(span.end, |c| c.end) };
+        // `f(Empty)` leaves `f` as the last callee: only one inside counts.
+        let callee = self.callee.filter(|c| c.start >= span.start && c.end <= span.end);
+        let end = callee.map_or(span.end, |c| c.end);
         let written = Span { start: end.saturating_sub(name.len() as u32), end, ..span };
         self.env.record(written, symbol);
         for arg in args {

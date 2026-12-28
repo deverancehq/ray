@@ -194,6 +194,10 @@ impl FnContext<'_, '_> {
             self.offer_names();
             return unknown(span);
         }
+        // Not written yet, as the parser already said.
+        if name == rose_syntax::ast::MISSING {
+            return unknown(span);
+        }
         if let Some(id) = self.find(name) {
             self.mark_read(id);
             self.record_local(id, span);
@@ -210,7 +214,12 @@ impl FnContext<'_, '_> {
         if let Some(function) = self.env.lookup(self.module, &[name.to_string()], |s| &s.functions) {
             return self.function_value(function, name, span);
         }
-        let d = Diagnostic::error("name", span, format!("`{name}` does not exist")).label("not found here");
+        let mut d = Diagnostic::error("name", span, format!("`{name}` does not exist")).label("not found here");
+        if let Some(import) = self.env.exporter(self.module, name) {
+            d = d.help(format!("write `{import}`"));
+            self.env.report(d);
+            return unknown(span);
+        }
         let d = match name {
             "null" | "undefined" | "nil" => {
                 d.note("Rose has no `null`").help("use `none` and a `T?` type").suggest(span, "none")
@@ -243,6 +252,13 @@ impl FnContext<'_, '_> {
     }
 
     fn field(&mut self, base: &ast::Expr, name: &str, name_span: Span, span: Span) -> Expr {
+        // `value.` with the name still to write: the value keeps its meaning.
+        if name == rose_syntax::ast::MISSING {
+            if self.module_prefix(base).is_none() {
+                self.expr(base, None);
+            }
+            return unknown(span);
+        }
         if let Some((prefix, ModuleRef::User(target))) = self.module_prefix(base) {
             if name == CURSOR {
                 self.offer_exports(target, None);
