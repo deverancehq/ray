@@ -9,7 +9,7 @@
 
 typedef int64_t Val;
 
-enum { K_UNIT, K_INTEGER, K_DECIMAL, K_FLOAT, K_BOOLEAN, K_TEXT, K_LIST, K_MAP, K_OPTIONAL, K_RECORD, K_UNION, K_FUNCTION };
+enum { K_UNIT, K_INTEGER, K_DECIMAL, K_FLOAT, K_BOOLEAN, K_TEXT, K_LIST, K_MAP, K_OPTIONAL, K_RECORD, K_UNION, K_FUNCTION, K_BYTES, K_HANDLE };
 /* A function value is a record: [code, capture descriptor, captures...]. */
 
 typedef struct RoseType RoseType;
@@ -36,6 +36,8 @@ typedef struct {
 typedef struct { int64_t rc; Val fields[]; } Record;
 typedef struct { int64_t rc; int64_t tag; Val fields[]; } Union;
 typedef struct { int64_t rc; Val value; } Box;
+/* A resource: `close` runs when the last reference goes. */
+typedef struct Handle { int64_t rc; void (*close)(struct Handle *); int64_t descriptor; } Handle;
 
 #define PTR(type, v) ((type *)(intptr_t)(v))
 #define VAL(p) ((Val)(intptr_t)(p))
@@ -75,6 +77,7 @@ typedef struct { char *data; size_t len, cap; } Buffer;
 void rose_buffer_add(Buffer *b, const char *s, size_t n);
 void rose_buffer_str(Buffer *b, const char *s);
 void rose_buffer_quoted(Buffer *b, const char *s, size_t n);
+void rose_buffer_hex(Buffer *b, const char *s, size_t n);
 #define ROSE_SCALAR 64
 size_t rose_format_scalar(char *out, Val v, int64_t kind);
 void rose_buffer_scalar(Buffer *b, Val v, int64_t kind);

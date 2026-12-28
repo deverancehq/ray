@@ -15,6 +15,8 @@ const SOURCES: &[(&str, &str)] = &[
     ("task.c", include_str!("../c/task.c")),
     ("system.c", include_str!("../c/system.c")),
     ("math.c", include_str!("../c/math.c")),
+    ("bytes.c", include_str!("../c/bytes.c")),
+    ("net.c", include_str!("../c/net.c")),
     ("http.c", include_str!("../c/http.c")),
     ("headers.c", include_str!("../c/headers.c")),
     ("server.c", include_str!("../c/server.c")),

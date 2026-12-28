@@ -27,4 +27,6 @@ pub struct Input {
     pub unchanged: std::collections::HashSet<usize>,
     /// Module with the list functions written in Rose.
     pub prelude: Option<usize>,
+    /// The package of the bundled libraries, the only one allowed `native`.
+    pub library_package: Option<usize>,
 }

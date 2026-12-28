@@ -69,6 +69,7 @@ fn fill(env: &mut Env, id: usize) {
             variants.into_iter().map(|v| Variant { fields: fields(env, v.fields), name: v.name }).collect(),
         ),
         TypeKind::Newtype(inner) => TypeKind::Newtype(substitute(env, &inner, &bound)),
+        TypeKind::Handle => TypeKind::Handle,
     };
     env.program.types[id].kind = kind;
 }
@@ -198,6 +199,7 @@ pub fn instantiate(env: &mut Env, function: usize, types: &[Type]) -> usize {
         ret: Type::Unit,
         fails: None,
         body: Default::default(),
+        native: None,
         span: template.span,
     });
     env.function_instances.insert(key, id);

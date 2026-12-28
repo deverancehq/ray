@@ -11,6 +11,7 @@ static int64_t fields_equal(const Val *a, const Val *b, const RoseVariant *varia
 int64_t rose_equals(Val a, Val b, const RoseType *t) {
     switch (t->kind) {
     case K_FLOAT: { double x, y; memcpy(&x, &a, 8); memcpy(&y, &b, 8); return x == y; }
+    case K_BYTES:
     case K_TEXT: return PTR(Text, a)->len == PTR(Text, b)->len && !memcmp(PTR(Text, a)->data, PTR(Text, b)->data, (size_t)PTR(Text, a)->len);
     case K_LIST: {
         List *x = PTR(List, a), *y = PTR(List, b);
@@ -84,6 +85,13 @@ static void show(Buffer *b, Val v, const RoseType *t, bool nested) {
     case K_RECORD: show_fields(b, PTR(Record, v)->fields, &t->variants[0]); break;
     case K_UNION: show_fields(b, PTR(Union, v)->fields, &t->variants[PTR(Union, v)->tag]); break;
     case K_FUNCTION: rose_buffer_str(b, "function"); break;
+    case K_HANDLE: rose_buffer_str(b, t->name); break;
+    case K_BYTES: {
+        rose_buffer_str(b, "Bytes(");
+        rose_buffer_hex(b, PTR(Text, v)->data, (size_t)PTR(Text, v)->len);
+        rose_buffer_str(b, ")");
+        break;
+    }
     default: rose_buffer_scalar(b, v, t->kind);
     }
 }

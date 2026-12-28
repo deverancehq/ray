@@ -1,6 +1,6 @@
 //! Reads and parses every source file into the checker's input.
 use crate::{read, Graph, Result};
-use rose_check::{Input, ModuleInput, PackageInput, EXAMPLE, LIST_LIBRARY};
+use rose_check::{Input, ModuleInput, PackageInput, EXAMPLE, LIBRARIES};
 use rose_source::{Diagnostics, SourceMap};
 use rose_syntax::ast::{Function, ItemKind, Module};
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ fn sources(directory: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
 
 pub fn load(graph: &Graph) -> Result<Loaded> {
     let mut loaded = Loaded {
-        input: Input { packages: Vec::new(), modules: Vec::new(), prelude: None, unchanged: Default::default() },
+        input: Input { packages: Vec::new(), modules: Vec::new(), prelude: None, library_package: None, unchanged: Default::default() },
         map: SourceMap::default(),
         diagnostics: Vec::new(),
     };
@@ -64,6 +64,7 @@ pub fn load_file(file: &Path) -> Result<Loaded> {
             packages: vec![PackageInput { name: "main".into(), dependencies: Vec::new(), allow: None, tests: true }],
             modules: Vec::new(),
             prelude: None,
+            library_package: None,
             unchanged: Default::default(),
         },
         map: SourceMap::default(),
@@ -74,15 +75,19 @@ pub fn load_file(file: &Path) -> Result<Loaded> {
     Ok(loaded)
 }
 
-/// The part of the standard library written in Rose.
+/// The libraries written in Rose.
 fn standard_library(loaded: &mut Loaded) {
-    let id = loaded.map.add("std/list.rose".into(), LIST_LIBRARY.to_string());
-    let parsed = rose_syntax::parse(id, LIST_LIBRARY);
-    loaded.diagnostics.extend(parsed.diagnostics);
     let package = loaded.input.packages.len();
-    loaded.input.packages.push(PackageInput { name: "std".into(), dependencies: Vec::new(), allow: None, tests: false });
+    loaded.input.packages.push(PackageInput { name: "rose".into(), dependencies: Vec::new(), allow: None, tests: false });
+    loaded.input.library_package = Some(package);
     loaded.input.prelude = Some(loaded.input.modules.len());
-    loaded.input.modules.push(ModuleInput { package, path: vec!["list".into()], file: id, ast: parsed.module });
+    for (name, source) in LIBRARIES {
+        let id = loaded.map.add(format!("rose/{name}.rose").into(), source.to_string());
+        let parsed = rose_syntax::parse(id, source);
+        loaded.diagnostics.extend(parsed.diagnostics);
+        let module = ModuleInput { package, path: vec![name.to_string()], file: id, ast: parsed.module };
+        loaded.input.modules.push(module);
+    }
 }
 
 fn add_module(loaded: &mut Loaded, package: usize, path: Vec<String>, file: PathBuf) -> Result<()> {

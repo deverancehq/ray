@@ -1,7 +1,7 @@
 //! What `check` can skip: a module is unchanged when neither its source nor
 //! the public face of anything it imports has moved since it passed.
 use crate::Loaded;
-use rose_check::LIST_LIBRARY;
+use rose_check::LIBRARIES;
 use rose_syntax::ast::ItemKind;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -70,7 +70,8 @@ impl Incremental {
                     }
                 }
                 let mut hash = Sha256::new();
-                for part in [&compiler, LIST_LIBRARY, &loaded.map.file(module.file).text] {
+                let libraries: String = LIBRARIES.iter().map(|l| l.1).collect();
+                for part in [&compiler, &libraries, &loaded.map.file(module.file).text] {
                     hash.update((part.len() as u64).to_le_bytes());
                     hash.update(part);
                 }

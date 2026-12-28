@@ -1,0 +1,23 @@
+/// The bytes of a text, in UTF-8.
+public native function of(text: Text): Bytes
+
+/// One byte per number, each between 0 and 255; `none` if one is not.
+public native function fromList(values: List<Integer>): Bytes?
+
+/// Reads pairs of hexadecimal digits.
+public native function fromHex(digits: Text): Bytes?
+
+public native function toHex(data: Bytes): Text
+
+/// `none` when the bytes are not valid UTF-8.
+public native function toText(data: Bytes): Text?
+
+public native function length(data: Bytes): Integer
+
+/// The byte at `position`, from 0 to 255.
+public native function at(data: Bytes, position: Integer): Integer?
+
+/// Bytes from position `from` up to `to`, clamped to the data.
+public native function slice(data: Bytes, from: Integer, to: Integer): Bytes
+
+public native function join(first: Bytes, second: Bytes): Bytes

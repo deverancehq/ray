@@ -46,9 +46,14 @@ impl Printer<'_> {
 
     fn type_decl(&mut self, decl: &TypeDecl, item: &Item) {
         let multiline = self.broken(item.span.start, item.span.end);
+        if matches!(decl.def, TypeDef::Native) {
+            self.push(&format!("native type {}", decl.name));
+            return;
+        }
         self.push(&format!("type {}", decl.name));
         self.type_params(&decl.type_params);
         match &decl.def {
+            TypeDef::Native => {}
             TypeDef::Alias(t) => {
                 self.push(" = ");
                 self.type_expr(t);
@@ -123,6 +128,9 @@ impl Printer<'_> {
     }
 
     fn function(&mut self, f: &Function) {
+        if f.native {
+            self.push("native ");
+        }
         self.push(&format!("function {}", f.name));
         self.type_params(&f.type_params);
         let multiline = f.params.first().is_some_and(|p| self.broken(f.name_span.end, p.span.start));
@@ -140,19 +148,27 @@ impl Printer<'_> {
         }
         let length: usize = f.uses.iter().map(|p| self.slice(p.span).len() + 2).sum();
         if f.uses.is_empty() {
-            self.push(" ");
+            if !f.native {
+                self.push(" ");
+            }
         } else if self.column() + length + " uses {".len() <= LINE {
             self.push(" ");
             self.uses(&f.uses);
-            self.push(" ");
+            if !f.native {
+                self.push(" ");
+            }
         } else {
             self.indent += 1;
             self.newline();
             self.uses(&f.uses);
             self.indent -= 1;
-            self.newline();
+            if !f.native {
+                self.newline();
+            }
         }
-        self.block(&f.body);
+        if !f.native {
+            self.block(&f.body);
+        }
     }
 
     fn test(&mut self, f: &Function) {

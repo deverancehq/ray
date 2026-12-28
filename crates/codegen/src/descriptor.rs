@@ -2,8 +2,8 @@
 use crate::function::Emitter;
 use rose_hir::{Field, Type, TypeKind};
 
-const KINDS: [&str; 12] =
-    ["unit", "integer", "decimal", "float", "boolean", "text", "list", "map", "optional", "record", "union", "function"];
+const KINDS: [&str; 14] =
+    ["unit", "integer", "decimal", "float", "boolean", "text", "list", "map", "optional", "record", "union", "function", "bytes", "handle"];
 
 fn kind(name: &str) -> usize {
     KINDS.iter().position(|k| *k == name).unwrap_or(0)
@@ -24,7 +24,7 @@ impl Emitter<'_> {
     pub fn heap(&self, ty: &Type) -> bool {
         matches!(
             self.repr(ty),
-            Type::Text | Type::List(_) | Type::Map(..) | Type::Optional(_) | Type::Named(_) | Type::Function(..)
+            Type::Text | Type::Bytes | Type::List(_) | Type::Map(..) | Type::Optional(_) | Type::Named(_) | Type::Function(..)
         )
     }
 
@@ -44,6 +44,7 @@ impl Emitter<'_> {
             Type::Float => ("float", "Float".into()),
             Type::Boolean => ("boolean", "Boolean".into()),
             Type::Text => ("text", "Text".into()),
+            Type::Bytes => ("bytes", "Bytes".into()),
             Type::List(item) => {
                 a = self.descriptor(item);
                 ("list", "List".into())
@@ -68,6 +69,7 @@ impl Emitter<'_> {
                     }
                     TypeKind::Union(v) => ("union", v.iter().map(|v| (v.name.clone(), v.fields.clone())).collect()),
                     TypeKind::Newtype(_) => ("unit", Vec::new()),
+                    TypeKind::Handle => ("handle", Vec::new()),
                 };
                 count = list.len();
                 variants = self.variants(&list);

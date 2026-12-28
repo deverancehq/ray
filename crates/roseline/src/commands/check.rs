@@ -23,7 +23,8 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         if let Some(cache) = &cache {
             cache.save(&failed_modules(&target, &diagnostics));
         }
-        let skipped = target.loaded.input.unchanged.len();
+        let input = &target.loaded.input;
+        let skipped = input.unchanged.iter().filter(|&&m| Some(input.modules[m].package) != input.library_package).count();
         if fix && round < ROUNDS && apply(&target, &diagnostics)? {
             continue;
         }
@@ -31,7 +32,8 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
             println!("{}", render_json(&target.loaded.map, &diagnostics));
         } else if diagnostics.is_empty() {
             if skipped > 0 {
-                let total = target.loaded.input.modules.len() - usize::from(target.loaded.input.prelude.is_some());
+                let input = &target.loaded.input;
+                let total = input.modules.iter().filter(|m| Some(m.package) != input.library_package).count();
                 println!("no errors ({skipped} of {total} modules unchanged)");
             } else {
                 println!("no errors");

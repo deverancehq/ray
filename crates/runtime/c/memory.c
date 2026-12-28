@@ -61,6 +61,7 @@ void rose_release(Val v, const RoseType *t) {
     int64_t left = rose_threaded ? __atomic_sub_fetch(PTR(int64_t, v), 1, __ATOMIC_ACQ_REL) : --*PTR(int64_t, v);
     if (left != 0) return;
     switch (t->kind) {
+    case K_HANDLE: PTR(Handle, v)->close(PTR(Handle, v)); break;
     case K_LIST: {
         List *l = PTR(List, v);
         if (rose_heap(t->a)) for (int64_t i = 0; i < l->len; i++) rose_release(l->items[i], t->a);

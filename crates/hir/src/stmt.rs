@@ -82,6 +82,8 @@ pub struct Function {
     pub ret: Type,
     pub fails: Option<Type>,
     pub body: Block,
+    /// The runtime symbol that implements it, instead of a body.
+    pub native: Option<String>,
     pub span: Span,
 }
 

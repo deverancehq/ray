@@ -1,0 +1,4 @@
+// expect: syntax
+native function steal(): Text
+
+function main() {}

@@ -150,6 +150,7 @@ impl<'a> Env<'a> {
             Type::Float => "Float".into(),
             Type::Boolean => "Boolean".into(),
             Type::Text => "Text".into(),
+            Type::Bytes => "Bytes".into(),
             Type::List(t) => format!("List<{}>", self.type_name(t)),
             Type::Map(k, v) => format!("Map<{}, {}>", self.type_name(k), self.type_name(v)),
             Type::Optional(t) => format!("{}?", self.type_name(t)),

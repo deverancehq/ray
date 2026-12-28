@@ -206,3 +206,46 @@ fn check_only_rechecks_what_a_change_reaches() {
         assert!(!output.status.success() && text(&output).contains("main.rose"), "{}", text(&output));
     }
 }
+
+#[test]
+fn a_tcp_connection_closes_when_it_is_dropped() {
+    let sandbox = Sandbox::new("tcp");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+    let port = listener.local_addr().expect("address").port();
+    // Echoes once and then waits for the client to hang up on its own.
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("client");
+        let mut buffer = [0; 64];
+        let n = stream.read(&mut buffer).expect("data");
+        stream.write_all(&buffer[..n]).expect("echo");
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).expect("timeout");
+        stream.read(&mut buffer).expect("the connection is closed")
+    });
+    let source = format!(
+        r#"import bytes
+import net
+
+function exchange(): Text fails net.NetError uses network {{
+  connection = try net.connect(host: "127.0.0.1", port: {port}, timeout: 2000)
+  try connection.send(bytes.of("ping"))
+  reply = try connection.receive(64)
+  return match reply.toText() {{
+    text: Text => text
+    none => "not text"
+  }}
+}}
+
+function main() uses console, network, clock {{
+  match exchange() {{
+    reply: Text => print(reply)
+    error: net.NetError => print(error.message)
+  }}
+  // The server must see the hang up before the program ends.
+  clock.sleep(300)
+}}
+"#
+    );
+    sandbox.write("t.rose", &source.replace("import net\n", "import net\nimport std.clock\n"));
+    assert_eq!(ok(&sandbox, ".", &["run", "t.rose"]), "ping\n");
+    assert_eq!(server.join().expect("server"), 0, "the client did not close");
+}

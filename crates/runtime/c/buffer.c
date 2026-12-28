@@ -75,3 +75,12 @@ Val rose_buffer_text(Buffer *b) {
     *b = (Buffer){0};
     return out;
 }
+
+void rose_buffer_hex(Buffer *b, const char *s, size_t n) {
+    static const char digits[] = "0123456789abcdef";
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        char pair[2] = { digits[c >> 4], digits[c & 15] };
+        rose_buffer_add(b, pair, 2);
+    }
+}

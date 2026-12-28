@@ -244,6 +244,12 @@ impl FnContext<'_, '_> {
             return unknown(span);
         }
         let base = self.expr(base, None);
+        if name == "length" && base.ty == Type::Bytes {
+            return match self.method_call(base, "length", &[], span) {
+                Ok(call) => call,
+                Err(_) => unknown(span),
+            };
+        }
         if name == "length" {
             let builtin = match repr(self.env, &base.ty) {
                 Type::Text => Some(Builtin::TextLength),

@@ -100,6 +100,15 @@ pub fn resolve_import(input: &Input, package: usize, path: &[String]) -> Option<
         let [name] = rest else { return None };
         return STD_MODULES.iter().find(|m| *m == name).map(|m| ModuleRef::Std(m));
     }
+    // A bundled library is imported by its bare name.
+    if rest.is_empty() {
+        let library = input.modules.iter().position(|m| {
+            Some(m.package) == input.library_package && m.path.len() == 1 && m.path[0] == *first
+        });
+        if let Some(found) = library.filter(|i| Some(*i) != input.prelude) {
+            return Some(ModuleRef::User(found));
+        }
+    }
     let target = if first == "app" {
         package
     } else {
@@ -127,6 +136,10 @@ fn define_type(env: &mut Env, module: usize, id: usize, public: bool, decl: &ast
         out
     };
     let kind = match &decl.def {
+        ast::TypeDef::Native => {
+            require_library(env, module, decl.name_span);
+            TypeKind::Handle
+        }
         ast::TypeDef::Alias(t) => TypeKind::Newtype(types::resolve(env, module, t)),
         ast::TypeDef::Record(list) => TypeKind::Record(fields(env, list)),
         ast::TypeDef::Union(list) => {
@@ -165,7 +178,20 @@ fn check_type_cycles(env: &mut Env) {
     }
 }
 
+/// `native` would let any package do anything without declaring it.
+fn require_library(env: &mut Env, module: usize, span: Span) {
+    if Some(env.input.modules[module].package) != env.input.library_package {
+        env.report(
+            Diagnostic::error("syntax", span, "`native` is only for the libraries that come with Rose")
+                .help("write the body in Rose"),
+        );
+    }
+}
+
 fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a ast::Function) {
+    if f.native {
+        require_library(env, module, f.name_span);
+    }
     let generic = generics::opaques(env, &f.type_params);
     generics::bind(env, &f.type_params, &generic.iter().map(|p| Type::Named(*p)).collect::<Vec<_>>());
     let params = f.params.iter().map(|p| (p.name.clone(), types::resolve(env, module, &p.ty))).collect();
@@ -197,6 +223,7 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         ret: Type::Unit,
         fails: None,
         body: Default::default(),
+        native: None,
         span: f.name_span,
     });
     let symbol = Symbol { item: id, public };

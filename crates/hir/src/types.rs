@@ -8,6 +8,7 @@ pub enum Type {
     Float,
     Boolean,
     Text,
+    Bytes,
     List(Box<Type>),
     Map(Box<Type>, Box<Type>),
     Optional(Box<Type>),
@@ -34,6 +35,8 @@ pub struct Variant {
 
 #[derive(Clone, Debug)]
 pub enum TypeKind {
+    /// A resource of the runtime, closed when the last reference goes.
+    Handle,
     /// Nominal wrapper; same representation as the inner type.
     Newtype(Type),
     Record(Vec<Field>),

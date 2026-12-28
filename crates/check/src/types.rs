@@ -27,7 +27,7 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
     let builtin = match name.as_str() {
         "List" => Some(1),
         "Map" => Some(2),
-        "Integer" | "Decimal" | "Float" | "Boolean" | "Text" | "Unit" => Some(0),
+        "Integer" | "Decimal" | "Float" | "Boolean" | "Text" | "Bytes" | "Unit" => Some(0),
         _ => None,
     };
     if let Some(arity) = builtin.filter(|a| *a != args.len()) {
@@ -40,6 +40,7 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         "Float" => Type::Float,
         "Boolean" => Type::Boolean,
         "Text" => Type::Text,
+        "Bytes" => Type::Bytes,
         "Unit" => Type::Unit,
         "List" => Type::List(Box::new(args[0].clone())),
         "Map" => {

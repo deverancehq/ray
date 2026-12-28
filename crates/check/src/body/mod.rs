@@ -42,7 +42,9 @@ pub fn check_all(env: &mut Env) {
                     crate::generics::bind(env, &f.type_params, &opaque);
                 }
                 let unchanged = input.unchanged.contains(&index);
-                if !unchanged {
+                if f.native {
+                    native(env, &module.path, id, f, signature);
+                } else if !unchanged {
                     function(env, index, id, f, signature);
                 }
                 env.type_params.clear();
@@ -81,6 +83,21 @@ fn instances(env: &mut Env) {
         env.in_instance = false;
         env.type_params.clear();
     }
+}
+
+/// A function the runtime implements: only its signature is Rose.
+fn native(env: &mut Env, path: &[String], id: usize, f: &ast::Function, signature: Signature) {
+    let locals: Vec<rose_hir::Local> = signature
+        .params
+        .iter()
+        .map(|(name, ty)| rose_hir::Local { name: name.clone(), ty: ty.clone(), mutable: false })
+        .collect();
+    let function = &mut env.program.functions[id];
+    function.params = (0..locals.len()).collect();
+    function.locals = locals;
+    function.ret = signature.ret;
+    function.fails = signature.fails;
+    function.native = Some(format!("rose_{}_{}", path.join("_"), f.name));
 }
 
 fn entry_point(env: &mut Env, id: usize, f: &ast::Function) {
@@ -147,6 +164,7 @@ fn test(env: &mut Env, module: usize, f: &ast::Function) {
         ret: Type::Unit,
         fails: Some(Type::Unknown),
         body,
+        native: None,
         span: f.name_span,
     };
     rose_hir::mark_moves(&mut function);

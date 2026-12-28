@@ -164,9 +164,20 @@ impl FnContext<'_, '_> {
         call
     }
 
+    /// The module of a bundled library.
+    pub fn library(&self, name: &str) -> Option<usize> {
+        let input = self.env.input;
+        input.modules.iter().position(|m| Some(m.package) == input.library_package && m.path == [name])
+    }
+
     /// `value.name(...)` for a function of the module that declares the type
     /// of `value` and takes it first. Gives the receiver back otherwise.
     pub fn method_call(&mut self, receiver: Expr, name: &str, args: &[ast::Arg], span: Span) -> Result<Expr, Expr> {
+        if receiver.ty == Type::Bytes {
+            let Some(module) = self.library("bytes") else { return Err(receiver) };
+            let Some(symbol) = self.env.scopes[module].functions.get(name).copied() else { return Err(receiver) };
+            return Ok(self.function_call(symbol.item, name, Some(receiver), args, span));
+        }
         let Type::Named(id) = receiver.ty else { return Err(receiver) };
         let declared = self.env.instance_of.get(&id).map_or(id, |(template, _)| *template);
         let Some(&module) = self.env.type_module.get(&declared) else { return Err(receiver) };
@@ -208,6 +219,10 @@ impl FnContext<'_, '_> {
                     let mut values = self.arguments(&shown, &params, args, span, false);
                     let value = values.pop().unwrap_or_else(|| unknown(span));
                     return Expr { ty: Type::Named(id), span, ..value };
+                }
+                TypeKind::Handle => {
+                    self.error("type", name_span, format!("`{shown}` cannot be built: a function of its library opens it"));
+                    return unknown(span);
                 }
                 TypeKind::Union(_) => {
                     self.error("type", name_span, format!("`{shown}` is a union: build one of its variants"));

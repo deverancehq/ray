@@ -67,6 +67,7 @@ impl FnContext<'_, '_> {
             ret: ret.clone(),
             fails: fails.clone(),
             body: block,
+            native: None,
             span,
         };
         rose_hir::mark_moves(&mut function);

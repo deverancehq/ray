@@ -25,10 +25,18 @@ impl Parser<'_> {
             module.items.push(Item { public, doc, kind, span: start.to(self.previous_span()) });
             return Ok(());
         }
-        let kind = if self.eat("type") {
+        let native = matches!(self.peek(), TokenKind::Ident(w) if w == "native")
+            && matches!(self.peek_at(1), TokenKind::Keyword("type" | "function"));
+        if native {
+            self.advance();
+        }
+        let kind = if native && self.eat("type") {
+            let (name, name_span) = self.ident("the type name")?;
+            ItemKind::Type(TypeDecl { name, name_span, type_params: Vec::new(), def: TypeDef::Native })
+        } else if self.eat("type") {
             ItemKind::Type(self.type_decl()?)
         } else if self.eat("function") {
-            ItemKind::Function(self.function()?)
+            ItemKind::Function(self.function(native)?)
         } else if self.eat("test") {
             ItemKind::Test(self.test()?)
         } else {
@@ -112,7 +120,7 @@ impl Parser<'_> {
         Ok(Variant { name, fields, span })
     }
 
-    fn function(&mut self) -> Result<Function> {
+    fn function(&mut self, native: bool) -> Result<Function> {
         let (name, name_span) = self.ident("the function name")?;
         let type_params = self.type_params()?;
         self.expect("(")?;
@@ -131,8 +139,8 @@ impl Parser<'_> {
         if self.is("fails") {
             return Err(self.error("`fails` goes before `uses`").help("write `function name(): Result fails Error uses console`"));
         }
-        let body = self.block()?;
-        Ok(Function { name, name_span, type_params, params, ret, fails, uses, fails_at, signature_end, body })
+        let body = if native { Block { stmts: Vec::new(), span: self.previous_span() } } else { self.block()? };
+        Ok(Function { name, name_span, type_params, params, ret, fails, uses, fails_at, signature_end, native, body })
     }
 
     fn test(&mut self) -> Result<Function> {
@@ -148,7 +156,7 @@ impl Parser<'_> {
         let mut signature_end = name_span.end;
         let uses = self.uses(&mut signature_end)?;
         let body = self.block()?;
-        Ok(Function { name, name_span, type_params: Vec::new(), params: Vec::new(), ret: None, fails: None, uses, fails_at: signature_end, signature_end, body })
+        Ok(Function { name, name_span, type_params: Vec::new(), params: Vec::new(), ret: None, fails: None, uses, fails_at: signature_end, signature_end, native: false, body })
     }
 
     fn uses(&mut self, signature_end: &mut u32) -> Result<Vec<Permission>> {
