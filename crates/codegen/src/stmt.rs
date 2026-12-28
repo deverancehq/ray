@@ -169,7 +169,7 @@ impl Lowering<'_, '_> {
         let (ok, bad) = (self.body.label("ok"), self.body.label("bad"));
         self.body.branch_nonzero(&c, &ok, &bad);
         self.body.start(&bad);
-        self.test_failure("`expect` no se cumple", span);
+        self.test_failure("`expect` failed", span);
         self.body.jump(&ok);
         self.body.start(&ok);
     }
@@ -187,7 +187,7 @@ impl Lowering<'_, '_> {
         self.body.branch_nonzero(&error, &failed, &passed);
         self.body.start(&passed);
         self.release(&result, &call.ty);
-        self.test_failure("se esperaba un error y la llamada funcionó", span);
+        self.test_failure("expected an error, but the call succeeded", span);
         self.body.jump(&done);
         self.body.start(&failed);
         let tag_at = self.field_pointer(&error, 0, 1);

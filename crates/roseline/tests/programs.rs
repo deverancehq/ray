@@ -52,9 +52,9 @@ fn formatted_programs_stay_formatted() {
 fn arithmetic_and_bounds_abort() {
     let sandbox = Sandbox::new("panics");
     for (body, message) in [
-        ("x = 9223372036854775807\n  print(x + 1)", "desbordamiento en p.rose:3"),
-        ("x = 0\n  print(1 / x)", "división por cero"),
-        ("x = [1]\n  print(x[3])", "índice fuera de la lista"),
+        ("x = 9223372036854775807\n  print(x + 1)", "overflow at p.rose:3"),
+        ("x = 0\n  print(1 / x)", "division by zero"),
+        ("x = [1]\n  print(x[3])", "index out of range"),
     ] {
         sandbox.write("p.rose", &format!("function main() uses console {{\n  {body}\n}}\n"));
         let output = sandbox.roseline(".", &["run", "p.rose"]);

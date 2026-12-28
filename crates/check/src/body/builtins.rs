@@ -68,7 +68,7 @@ impl FnContext<'_, '_> {
     pub fn std_call(&mut self, module: &str, name: &str, args: &[ast::Arg], name_span: Span, span: Span) -> Expr {
         if (module, name) == ("json", "encode") {
             let [arg] = args else {
-                self.error("type", span, "`json.encode` recibe un valor");
+                self.error("type", span, "`json.encode` takes one value");
                 return unknown(span);
             };
             let value = self.expr(&arg.value, None);
@@ -76,7 +76,7 @@ impl FnContext<'_, '_> {
             return node(kind, Type::Text, span);
         }
         let Some(entry) = entry(module, name) else {
-            self.env.report(Diagnostic::error("name", name_span, format!("`std.{module}` no tiene `{name}`")));
+            self.env.report(Diagnostic::error("name", name_span, format!("`std.{module}` has no `{name}`")));
             return unknown(span);
         };
         let mut hosts = Vec::new();

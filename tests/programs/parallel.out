@@ -1,4 +1,4 @@
-listo x, listo y, true
-falta /no/existe
+done x, done y, true
+missing /no/such/file
 [{"kind":"Gone","path":"a\"b"}]
-hola
+hello

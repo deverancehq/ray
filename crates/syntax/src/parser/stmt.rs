@@ -8,11 +8,11 @@ impl Parser<'_> {
         let mut stmts = Vec::new();
         while !self.is("}") {
             if self.at_end() {
-                return Err(self.error("falta `}`"));
+                return Err(self.error("missing `}`"));
             }
             stmts.push(self.stmt()?);
             if !self.is("}") && !self.newline_before() {
-                return Err(self.error("cada sentencia va en su propia línea"));
+                return Err(self.error("each statement goes on its own line"));
             }
         }
         let end = self.expect("}")?;
@@ -27,13 +27,13 @@ impl Parser<'_> {
 
     fn stmt_kind(&mut self) -> Result<StmtKind> {
         if self.eat("mutable") {
-            let (name, name_span) = self.ident("el nombre de la variable")?;
+            let (name, name_span) = self.ident("the variable name")?;
             let ty = if self.eat(":") { Some(self.type_expr()?) } else { None };
             self.expect("=")?;
             return Ok(StmtKind::Declare { mutable: true, name, name_span, ty, value: self.expr()? });
         }
         if matches!(self.peek(), TokenKind::Ident(_)) && matches!(self.peek_at(1), TokenKind::Punct(":")) {
-            let (name, name_span) = self.ident("el nombre de la variable")?;
+            let (name, name_span) = self.ident("the variable name")?;
             self.expect(":")?;
             let ty = Some(self.type_expr()?);
             self.expect("=")?;
@@ -45,8 +45,8 @@ impl Parser<'_> {
                 let written = &self.source[name.start as usize..name.end as usize];
                 let replacement = if word == "var" { format!("mutable {written}") } else { written.to_string() };
                 return Err(self
-                    .error(format!("Rose no tiene `{word}`"))
-                    .help("escribe `nombre = valor`, o `mutable nombre = valor` si va a cambiar")
+                    .error(format!("Rose has no `{word}`"))
+                    .help("write `name = value`, or `mutable name = value` if it will change")
                     .fix(self.span().to(name), replacement));
             }
         }
@@ -61,7 +61,7 @@ impl Parser<'_> {
             return self.if_stmt();
         }
         if self.eat("for") {
-            let (name, name_span) = self.ident("el nombre de la variable")?;
+            let (name, name_span) = self.ident("the variable name")?;
             self.expect("in")?;
             let iterable = self.expr()?;
             return Ok(StmtKind::For { name, name_span, iterable, body: self.block()? });
@@ -84,7 +84,7 @@ impl Parser<'_> {
         }
         if self.eat("expect") {
             let expr = self.expr()?;
-            let fails = if self.eat("fails") { Some(self.ident("la variante esperada")?) } else { None };
+            let fails = if self.eat("fails") { Some(self.ident("the expected variant")?) } else { None };
             return Ok(StmtKind::Expect { expr, fails });
         }
         let target = self.expr()?;
@@ -122,7 +122,7 @@ impl Parser<'_> {
             };
             arms.push(Arm { pattern, body, braced });
             if !self.is("}") && !self.newline_before() {
-                return Err(self.error("cada caso de `match` va en su propia línea"));
+                return Err(self.error("each `match` case goes on its own line"));
             }
         }
         Ok(StmtKind::Match { subject, arms })

@@ -76,13 +76,13 @@ static bool allowed(const char *url, const char *const *hosts, int64_t count) {
 
 static Val request(Val url, const Text *body, const char *const *hosts, int64_t count, Val *error) {
     pthread_once(&once, load);
-    if (!ready) return failure("no se pudo cargar libcurl.so.4", error);
+    if (!ready) return failure("could not load libcurl.so.4", error);
     const char *address = PTR(Text, url)->data;
-    if (strlen(address) != (size_t)PTR(Text, url)->len) return failure("URL no válida", error);
-    if (count && !allowed(address, hosts, count)) return failure("host no permitido por `uses network(...)`", error);
-    if (rose_cancelled()) return failure("cancelado: otra tarea falló", error);
+    if (strlen(address) != (size_t)PTR(Text, url)->len) return failure("invalid URL", error);
+    if (count && !allowed(address, hosts, count)) return failure("host not allowed by `uses network(...)`", error);
+    if (rose_cancelled()) return failure("cancelled: another task failed", error);
     CURL *h = curl.init();
-    if (!h) return failure("no se pudo iniciar la petición", error);
+    if (!h) return failure("could not start the request", error);
     Buffer response = {0};
     curl.set(h, 10002, address);                /* URL */
     curl.set(h, 20011, receive);                /* WRITEFUNCTION */

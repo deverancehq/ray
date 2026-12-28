@@ -53,7 +53,7 @@ impl Manifest {
         let manifest: Manifest = toml::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
         for name in manifest.dependencies.keys() {
             if !is_name(name) {
-                return Err(format!("{}: `{name}` no sirve como nombre de dependencia (letras, números y _)", path.display()));
+                return Err(format!("{}: `{name}` is not a valid dependency name (letters, numbers and _)", path.display()));
             }
         }
         Ok(manifest)

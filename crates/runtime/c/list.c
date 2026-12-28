@@ -22,12 +22,12 @@ void rose_list_push(Val v, Val item) {
 
 /* Address of an existing element; indexing outside the list aborts. */
 Val *rose_list_slot(Val v, int64_t index, const char *at) {
-    if (index < 0 || index >= L(v)->len) rose_panic("índice fuera de la lista", at);
+    if (index < 0 || index >= L(v)->len) rose_panic("index out of range", at);
     return &L(v)->items[index];
 }
 
 void rose_list_pop(Val v, const RoseType *t, const char *at) {
-    if (!L(v)->len) rose_panic("`pop` en una lista vacía", at);
+    if (!L(v)->len) rose_panic("`pop` on an empty list", at);
     rose_release(L(v)->items[--L(v)->len], t->a);
 }
 
@@ -53,7 +53,7 @@ Val rose_list_join(Val v, Val separator) {
 }
 
 Val rose_range(int64_t start, int64_t end) {
-    if (end > start && (uint64_t)end - (uint64_t)start > (1u << 28)) rose_panic("`range` demasiado grande", "");
+    if (end > start && (uint64_t)end - (uint64_t)start > (1u << 28)) rose_panic("`range` is too large", "");
     Val out = rose_list_new(end > start ? end - start : 0);
     for (int64_t i = start; i < end; i++) rose_list_push(out, i);
     return out;

@@ -11,7 +11,7 @@ impl FnContext<'_, '_> {
         let value = self.expr(value, annotated.as_ref());
         let ty = annotated.unwrap_or_else(|| value.ty.clone());
         if ty == Type::Unit {
-            self.error("type", value.span, "esto no devuelve ningún valor");
+            self.error("type", value.span, "this returns no value");
         }
         let local = self.declare(name, name_span, ty, mutable, true);
         Stmt::Let { local, value }
@@ -38,14 +38,14 @@ impl FnContext<'_, '_> {
         match &e.kind {
             ast::ExprKind::Name(name) => {
                 let Some(local) = self.find(name) else {
-                    self.error("name", e.span, format!("`{name}` no existe"));
+                    self.error("name", e.span, format!("`{name}` does not exist"));
                     return None;
                 };
                 let info = self.local(local).clone();
                 if !info.mutable {
                     self.env.report(
-                        Diagnostic::error("mutability", e.span, format!("`{name}` no es mutable"))
-                            .help(format!("decláralo con `mutable {name} = ...`; para un parámetro, `mutable copia = {name}`")),
+                        Diagnostic::error("mutability", e.span, format!("`{name}` is not mutable"))
+                            .help(format!("declare it with `mutable {name} = ...`; for a parameter, `mutable copy = {name}`")),
                     );
                 }
                 self.mark_written(local);
@@ -54,7 +54,7 @@ impl FnContext<'_, '_> {
             ast::ExprKind::Field { base, name, name_span } => {
                 let mut place = self.place(base)?;
                 let Some((index, ty)) = self.record_field(&place.ty, name) else {
-                    self.error("type", *name_span, format!("no existe el campo `{name}`"));
+                    self.error("type", *name_span, format!("there is no field `{name}`"));
                     return None;
                 };
                 place.types.push(std::mem::replace(&mut place.ty, ty));
@@ -67,7 +67,7 @@ impl FnContext<'_, '_> {
                     Type::List(item) => (Type::Integer, *item),
                     Type::Map(key, value) => (*key, *value),
                     _ => {
-                        self.error("type", e.span, "solo `List` y `Map` admiten `[...]`");
+                        self.error("type", e.span, "only `List` and `Map` support `[...]`");
                         return None;
                     }
                 };
@@ -77,7 +77,7 @@ impl FnContext<'_, '_> {
                 Some(place)
             }
             _ => {
-                self.error("syntax", e.span, "a la izquierda de `=` va una variable, campo o elemento");
+                self.error("syntax", e.span, "the left side of `=` must be a variable, field or element");
                 None
             }
         }
@@ -96,7 +96,7 @@ impl FnContext<'_, '_> {
             (Type::List(_), "pop", []) => Stmt::Pop { place },
             (Type::Map(key, _), "remove", [arg]) => Stmt::Remove { key: self.expr(&arg.value, Some(&key)), place },
             _ => {
-                self.error("type", e.span, "uso no válido: `lista.push(x)`, `lista.pop()` o `mapa.remove(clave)`");
+                self.error("type", e.span, "invalid use: `list.push(x)`, `list.pop()` or `map.remove(key)`");
                 return None;
             }
         };

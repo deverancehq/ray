@@ -13,7 +13,7 @@ impl Parser<'_> {
         if self.eat("or") {
             let mut binding = None;
             if matches!(self.peek(), TokenKind::Ident(_)) && matches!(self.peek_at(1), TokenKind::Punct("=>")) {
-                binding = Some(self.ident("un nombre")?);
+                binding = Some(self.ident("a name")?);
                 self.advance();
             }
             self.expect("fail")?;
@@ -65,7 +65,7 @@ impl Parser<'_> {
         loop {
             let start = expr.span;
             let kind = if self.eat(".") {
-                let (name, name_span) = self.ident("un campo o método")?;
+                let (name, name_span) = self.ident("a field or method")?;
                 ExprKind::Field { base: Box::new(expr), name, name_span }
             } else if self.is("(") && !self.newline_before() {
                 self.advance();
@@ -105,7 +105,7 @@ impl Parser<'_> {
     fn arg(&mut self) -> Result<Arg> {
         let mut name = None;
         if matches!(self.peek(), TokenKind::Ident(_)) && matches!(self.peek_at(1), TokenKind::Punct(":")) {
-            name = Some(self.ident("el argumento")?.0);
+            name = Some(self.ident("the argument")?.0);
             self.advance();
         }
         Ok(Arg { name, value: self.expr()? })
@@ -150,7 +150,7 @@ impl Parser<'_> {
                 ExprKind::List(self.list("]", Self::expr)?)
             }
             TokenKind::Keyword("try") => return self.expr(),
-            _ => return Err(self.error("se esperaba una expresión")),
+            _ => return Err(self.error("expected an expression")),
         };
         Ok(Expr { kind, span: start.to(self.previous_span()) })
     }
@@ -165,7 +165,7 @@ impl Parser<'_> {
                     let mut inner = Parser { source: self.source, file: self.file, tokens, pos: 0, comments: &[] };
                     let expr = inner.expr()?;
                     if !inner.at_end() {
-                        return Err(inner.error("sobra código dentro de `{}`"));
+                        return Err(inner.error("unexpected code inside `{}`"));
                     }
                     TextSegment::Expr(Box::new(expr))
                 }

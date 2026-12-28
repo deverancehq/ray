@@ -10,11 +10,11 @@ pub fn declared(env: &mut Env, list: &[Permission]) -> Vec<Perm> {
     for p in list {
         if !NAMES.contains(&p.name.as_str()) {
             env.report(
-                Diagnostic::error("permission", p.span, format!("el permiso `{}` no existe", p.name))
-                    .help(format!("los permisos son: {}", NAMES.join(", "))),
+                Diagnostic::error("permission", p.span, format!("there is no permission `{}`", p.name))
+                    .help(format!("the permissions are: {}", NAMES.join(", "))),
             );
         } else if p.host.is_some() && p.name != "network" {
-            env.report(Diagnostic::error("permission", p.span, "solo `network` admite un host"));
+            env.report(Diagnostic::error("permission", p.span, "only `network` takes a host"));
         }
         out.push(Perm { name: p.name.clone(), host: p.host.clone() });
     }
@@ -65,8 +65,8 @@ pub fn check_allow(env: &mut Env) {
         let name = env.input.packages[package].name.clone();
         let entry = need.host.as_ref().map_or(need.name.clone(), |h| format!("{}:{h}", need.name));
         env.report(
-            Diagnostic::error("permission", span, format!("`{name}` pide `{}` y no está permitido", show(&need)))
-                .help(format!("si confías en él, añade \"{entry}\" a su `allow` en roseline.toml")),
+            Diagnostic::error("permission", span, format!("`{name}` asks for `{}`, which is not allowed", show(&need)))
+                .help(format!("if you trust it, add \"{entry}\" to its `allow` in roseline.toml")),
         );
     }
 }

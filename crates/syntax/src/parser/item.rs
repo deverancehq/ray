@@ -8,9 +8,9 @@ impl Parser<'_> {
         let start = self.span();
         let doc = self.doc_before(start.start);
         if self.eat("import") {
-            let mut path = vec![self.ident("el nombre del módulo")?.0];
+            let mut path = vec![self.ident("the module name")?.0];
             while self.eat(".") {
-                path.push(self.ident("el nombre del módulo")?.0);
+                path.push(self.ident("the module name")?.0);
             }
             module.imports.push(Import { path, span: start.to(self.previous_span()) });
             return Ok(());
@@ -32,14 +32,14 @@ impl Parser<'_> {
     /// Error for code written by TypeScript habit.
     fn foreign_keyword(&self) -> Diagnostic {
         let help = match self.peek() {
-            TokenKind::Ident(w) if w == "class" => "Rose no tiene clases: declara los datos con `type` y el comportamiento con `function`",
-            TokenKind::Ident(w) if w == "interface" || w == "struct" || w == "enum" => "usa `type Nombre { campo: Tipo }` o `type Nombre = A | B`",
-            TokenKind::Ident(w) if w == "const" || w == "let" || w == "var" => "en el nivel superior solo hay `import`, `type`, `function` y `test`",
-            TokenKind::Ident(w) if w == "export" => "se escribe `public`",
-            TokenKind::Ident(w) if w == "fn" || w == "func" || w == "def" || w == "async" => "se escribe `function`, sin `async`",
-            _ => "aquí solo puede ir `import`, `type`, `function` o `test`",
+            TokenKind::Ident(w) if w == "class" => "Rose has no classes: declare data with `type` and behaviour with `function`",
+            TokenKind::Ident(w) if w == "interface" || w == "struct" || w == "enum" => "use `type Name { field: Type }` or `type Name = A | B`",
+            TokenKind::Ident(w) if w == "const" || w == "let" || w == "var" => "the top level only has `import`, `type`, `function` and `test`",
+            TokenKind::Ident(w) if w == "export" => "it is written `public`",
+            TokenKind::Ident(w) if w == "fn" || w == "func" || w == "def" || w == "async" => "it is written `function`, without `async`",
+            _ => "only `import`, `type`, `function` or `test` can go here",
         };
-        self.error("declaración no válida").help(help)
+        self.error("invalid declaration").help(help)
     }
 
     fn doc_before(&self, start: u32) -> Option<String> {
@@ -60,7 +60,7 @@ impl Parser<'_> {
     }
 
     fn type_decl(&mut self) -> Result<TypeDecl> {
-        let (name, name_span) = self.ident("el nombre del tipo")?;
+        let (name, name_span) = self.ident("the type name")?;
         let def = if self.eat("{") {
             TypeDef::Record(self.list("}", Self::field)?)
         } else {
@@ -83,22 +83,22 @@ impl Parser<'_> {
     }
 
     fn field(&mut self) -> Result<Field> {
-        let (name, span) = self.ident("el nombre del campo")?;
+        let (name, span) = self.ident("the field name")?;
         self.expect(":")?;
         let ty = self.type_expr()?;
         Ok(Field { name, ty, span })
     }
 
     fn variant(&mut self) -> Result<Variant> {
-        let (name, span) = self.ident("el nombre de la variante")?;
+        let (name, span) = self.ident("the variant name")?;
         let fields = if !self.newline_before() && self.eat("(") { self.list(")", Self::field)? } else { Vec::new() };
         Ok(Variant { name, fields, span })
     }
 
     fn function(&mut self) -> Result<Function> {
-        let (name, name_span) = self.ident("el nombre de la función")?;
+        let (name, name_span) = self.ident("the function name")?;
         if self.is("<") {
-            return Err(self.error("las funciones genéricas no existen todavía").help("escribe el tipo concreto"));
+            return Err(self.error("generic functions do not exist yet").help("write the concrete type"));
         }
         self.expect("(")?;
         let params = self.list(")", |p| {
@@ -107,7 +107,7 @@ impl Parser<'_> {
         })?;
         let ret = if self.eat(":") { Some(self.type_expr()?) } else { None };
         if self.is("=>") {
-            return Err(self.error("el tipo de retorno va tras `:`"));
+            return Err(self.error("the return type goes after `:`"));
         }
         let fails = if self.eat("fails") { Some(self.type_expr()?) } else { None };
         let mut signature_end = self.previous_span().end;
@@ -121,9 +121,9 @@ impl Parser<'_> {
         let name = match self.peek().clone() {
             TokenKind::Text(parts) => match parts.as_slice() {
                 [crate::TextPart::Literal(s)] => s.clone(),
-                _ => return Err(self.error("el nombre de un test es texto sin interpolación")),
+                _ => return Err(self.error("a test name is a text without interpolation")),
             },
-            _ => return Err(self.error("se esperaba el nombre del test entre comillas")),
+            _ => return Err(self.error("expected the test name in quotes")),
         };
         self.advance();
         let mut signature_end = name_span.end;
@@ -138,15 +138,15 @@ impl Parser<'_> {
             return Ok(uses);
         }
         loop {
-            let (name, span) = self.ident("un permiso")?;
+            let (name, span) = self.ident("a permission")?;
             let mut host = None;
             if self.eat("(") {
                 match self.advance().kind {
                     TokenKind::Text(parts) => match parts.as_slice() {
                         [crate::TextPart::Literal(s)] => host = Some(s.clone()),
-                        _ => return Err(self.error("el host es texto sin interpolación")),
+                        _ => return Err(self.error("the host is a text without interpolation")),
                     },
-                    _ => return Err(self.error("se esperaba el host entre comillas")),
+                    _ => return Err(self.error("expected the host in quotes")),
                 }
                 self.expect(")")?;
             }

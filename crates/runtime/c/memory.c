@@ -8,7 +8,7 @@ const RoseType rose_type_text = { K_TEXT, "Text", 0, 0, 0, 0 };
 
 void *rose_alloc(size_t size) {
     void *p = calloc(1, size ? size : 1);
-    if (!p) rose_panic("sin memoria", "");
+    if (!p) rose_panic("out of memory", "");
     __atomic_add_fetch(&live, 1, __ATOMIC_RELAXED);
     return p;
 }
@@ -16,7 +16,7 @@ void *rose_alloc(size_t size) {
 void *rose_realloc(void *p, size_t size) {
     if (!p) return rose_alloc(size);
     void *q = realloc(p, size ? size : 1);
-    if (!q) rose_panic("sin memoria", "");
+    if (!q) rose_panic("out of memory", "");
     return q;
 }
 
@@ -28,7 +28,7 @@ void rose_free(void *p) {
 
 void rose_leak_report(void) {
     if (getenv("ROSE_LEAKCHECK") && live != 0) {
-        fprintf(stderr, "leak: %lld objetos sin liberar\n", (long long)live);
+        fprintf(stderr, "leak: %lld objects not freed\n", (long long)live);
         _Exit(99);
     }
 }
@@ -106,7 +106,7 @@ static Val clone(Val v, const RoseType *t) {
         }
         return out;
     }
-    default: rose_panic("no se puede copiar este valor", "");
+    default: rose_panic("this value cannot be copied", "");
     }
 }
 

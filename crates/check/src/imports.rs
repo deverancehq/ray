@@ -12,8 +12,8 @@ pub fn check_unused(env: &mut Env) {
     }
     for (prefix, span) in unused {
         env.report(
-            Diagnostic::error("unused", span, format!("el import `{prefix}` no se usa"))
-                .help("bórralo")
+            Diagnostic::error("unused", span, format!("the import `{prefix}` is never used"))
+                .help("delete it")
                 .fix(span, ""),
         );
     }

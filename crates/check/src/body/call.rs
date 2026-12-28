@@ -18,7 +18,7 @@ impl FnContext<'_, '_> {
     ) -> Expr {
         let generic_allowed = matches!(&callee.kind, ast::ExprKind::Field { name, .. } if name == "json");
         if !type_args.is_empty() && !generic_allowed {
-            self.error("type", span, "solo `json<T>()` lleva parámetros de tipo");
+            self.error("type", span, "only `json<T>()` takes type parameters");
         }
         match &callee.kind {
             ast::ExprKind::Name(name) if self.find(name).is_none() => self.named_call(name, args, expected, span),
@@ -34,7 +34,7 @@ impl FnContext<'_, '_> {
                 }
             },
             _ => {
-                self.error("type", callee.span, "esto no se puede llamar");
+                self.error("type", callee.span, "this cannot be called");
                 unknown(span)
             }
         }
@@ -52,7 +52,7 @@ impl FnContext<'_, '_> {
                     })
                     .collect::<Vec<_>>();
                 if values.len() != 1 {
-                    self.error("type", span, "`print` recibe un valor");
+                    self.error("type", span, "`print` takes one value");
                 }
                 node(ExprKind::Builtin { builtin: Builtin::Print, args: values, hosts: Vec::new() }, Type::Unit, span)
             }
@@ -65,14 +65,14 @@ impl FnContext<'_, '_> {
             "Text" | "Integer" | "Decimal" | "Float" => self.conversion(name, args, span),
             "Map" => {
                 if !args.is_empty() {
-                    self.error("type", span, "`Map()` se crea vacío; añade con `mapa[clave] = valor`");
+                    self.error("type", span, "`Map()` starts empty; add with `map[key] = value`");
                 }
                 match expected {
                     Some(t) if matches!(repr(self.env, t), Type::Map(..)) => node(ExprKind::Map, t.clone(), span),
                     _ => {
                         self.env.report(
-                            Diagnostic::error("type", span, "no se puede saber el tipo de `Map()`")
-                                .help("anótalo: `mutable m: Map<Text, Integer> = Map()`"),
+                            Diagnostic::error("type", span, "cannot infer the type of `Map()`")
+                                .help("annotate it: `mutable m: Map<Text, Integer> = Map()`"),
                         );
                         unknown(span)
                     }
@@ -84,7 +84,7 @@ impl FnContext<'_, '_> {
 
     fn conversion(&mut self, target: &str, args: &[ast::Arg], span: Span) -> Expr {
         let [arg] = args else {
-            self.error("type", span, format!("`{target}(...)` recibe un valor"));
+            self.error("type", span, format!("`{target}(...)` takes one value"));
             return unknown(span);
         };
         let value = self.expr(&arg.value, None);
@@ -101,8 +101,8 @@ impl FnContext<'_, '_> {
             _ => {
                 let name = self.env.type_name(&value.ty);
                 self.env.report(
-                    Diagnostic::error("type", span, format!("no hay conversión de `{name}` a `{target}`"))
-                        .help("un texto se convierte con `.toInteger()`, `.toDecimal()` o `.toFloat()`"),
+                    Diagnostic::error("type", span, format!("there is no conversion from `{name}` to `{target}`"))
+                        .help("convert a text with `.toInteger()`, `.toDecimal()` or `.toFloat()`"),
                 );
                 None
             }
@@ -150,14 +150,14 @@ impl FnContext<'_, '_> {
                     return Expr { ty: Type::Named(id), span, ..value };
                 }
                 TypeKind::Union(_) => {
-                    self.error("type", name_span, format!("`{shown}` es una unión: construye una de sus variantes"));
+                    self.error("type", name_span, format!("`{shown}` is a union: build one of its variants"));
                     return unknown(span);
                 }
             }
         }
         self.env.report(
-            Diagnostic::error("name", name_span, format!("`{shown}` no existe"))
-                .help("comprueba el nombre; si es de otro módulo, impórtalo y márcalo `public`"),
+            Diagnostic::error("name", name_span, format!("`{shown}` does not exist"))
+                .help("check the name; if it lives in another module, import it and mark it `public`"),
         );
         unknown(span)
     }
@@ -192,11 +192,11 @@ impl FnContext<'_, '_> {
                 None => None,
             };
             let Some(index) = index else {
-                let what = if is_data { "campo" } else { "parámetro" };
+                let what = if is_data { "field" } else { "parameter" };
                 let names = params.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(", ");
                 self.env.report(
-                    Diagnostic::error("type", arg.value.span, format!("`{callee}` no tiene ese {what}"))
-                        .help(format!("son: ({names}); los posicionales van antes que los nombrados")),
+                    Diagnostic::error("type", arg.value.span, format!("`{callee}` has no such {what}"))
+                        .help(format!("they are: ({names}); positional arguments go before named ones")),
                 );
                 continue;
             };
@@ -206,19 +206,19 @@ impl FnContext<'_, '_> {
             let shared = !conventional && params.iter().filter(|p| p.1 == *ty).count() > 1;
             if arg.name.is_none() && shared {
                 self.env.report(
-                    Diagnostic::error("name", arg.value.span, format!("nombra el argumento `{name}`"))
-                        .help("dos parámetros comparten tipo")
+                    Diagnostic::error("name", arg.value.span, format!("name the argument `{name}`"))
+                        .help("two parameters share a type")
                         .fix(Span { end: arg.value.span.start, ..arg.value.span }, format!("{name}: ")),
                 );
             }
             if slots[index].is_some() {
-                self.error("type", arg.value.span, format!("`{name}` se pasa dos veces"));
+                self.error("type", arg.value.span, format!("`{name}` is passed twice"));
             }
             slots[index] = Some(self.expr(&arg.value, Some(ty)));
         }
         let missing: Vec<&str> = params.iter().zip(&slots).filter(|(_, s)| s.is_none()).map(|(p, _)| p.0.as_str()).collect();
         if !missing.is_empty() {
-            self.error("type", span, format!("a `{callee}` le falta: {}", missing.join(", ")));
+            self.error("type", span, format!("`{callee}` is missing: {}", missing.join(", ")));
         }
         slots.into_iter().map(|s| s.unwrap_or_else(|| unknown(span))).collect()
     }

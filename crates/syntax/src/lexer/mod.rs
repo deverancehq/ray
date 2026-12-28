@@ -25,8 +25,8 @@ pub fn lex(file: u32, source: &str, from: usize, to: usize) -> Result<(Vec<Token
         if c.is_whitespace() || c == ';' {
             if c == ';' {
                 let span = Span::new(file, pos, pos + 1);
-                return Err(Diagnostic::error("syntax", span, "Rose no usa `;`")
-                    .help("borra el `;`: cada sentencia termina al final de la línea")
+                return Err(Diagnostic::error("syntax", span, "Rose does not use `;`")
+                    .help("delete the `;`: each statement ends at the end of its line")
                     .fix(span, ""));
             }
             newline |= c == '\n';
@@ -62,7 +62,7 @@ pub fn lex(file: u32, source: &str, from: usize, to: usize) -> Result<(Vec<Token
             TokenKind::Punct(p)
         } else {
             let span = Span::new(file, pos, pos + c.len_utf8());
-            return Err(Diagnostic::error("syntax", span, format!("carácter inesperado `{c}`")));
+            return Err(Diagnostic::error("syntax", span, format!("unexpected character `{c}`")));
         };
         tokens.push(Token { kind, span: Span::new(file, start, pos), newline_before: newline });
         newline = false;

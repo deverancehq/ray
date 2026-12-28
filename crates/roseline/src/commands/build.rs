@@ -9,7 +9,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut output = None;
     if let Some(at) = args.iter().position(|a| a == "-o") {
         if at + 1 >= args.len() {
-            return Err("`-o` necesita una ruta".into());
+            return Err("`-o` needs a path".into());
         }
         output = Some(PathBuf::from(args.remove(at + 1)));
         args.remove(at);

@@ -46,8 +46,8 @@ pub fn check_all(env: &mut Env) {
 fn entry_point(env: &mut Env, id: usize, f: &ast::Function) {
     if !f.params.is_empty() || f.ret.is_some() {
         env.report(
-            Diagnostic::error("type", f.name_span, "`main` no tiene parámetros ni retorno")
-                .help("los argumentos se leen con `process.arguments()`"),
+            Diagnostic::error("type", f.name_span, "`main` takes no parameters and returns nothing")
+                .help("read arguments with `process.arguments()`"),
         );
     }
     env.program.main = Some(id);
@@ -66,8 +66,8 @@ fn function(env: &mut Env, module: usize, id: usize, f: &ast::Function) {
     if signature.ret != Type::Unit && !stmt::diverges(&body) {
         let ty = ctx.env.type_name(&signature.ret);
         ctx.env.report(
-            Diagnostic::error("type", f.name_span, format!("`{}` no devuelve `{ty}` en todos los caminos", f.name))
-                .help("añade un `return` al final"),
+            Diagnostic::error("type", f.name_span, format!("`{}` does not return `{ty}` on every path", f.name))
+                .help("add a `return` at the end"),
         );
     }
     let locals = ctx.finish();

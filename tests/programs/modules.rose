@@ -21,15 +21,15 @@ function main() fails Failure
 {
   chain = Link(id: 1, next: Link(id: 2, next: none))
   print(length(chain))
-  path = "salida.txt"
-  _ = try files.write(path: path, content: "uno\ndos\n")
-    or fail Broken(reason: "escribir")
-  text = try files.read(path) or fail Broken(reason: "leer")
+  path = "output.txt"
+  _ = try files.write(path: path, content: "one\ntwo\n")
+    or fail Broken(reason: "write")
+  text = try files.read(path) or fail Broken(reason: "read")
   print(text.trim().split("\n"))
-  _ = try files.remove(path) or fail Broken(reason: "borrar")
+  _ = try files.remove(path) or fail Broken(reason: "delete")
   print(files.exists(path))
-  print(environment.get("ROSE_NO_EXISTE"))
+  print(environment.get("ROSE_UNSET"))
   print(process.arguments())
   print(random.integer(5, 5))
-  fail Broken(reason: "final {Integer(chain.id) + 1}")
+  fail Broken(reason: "last {Integer(chain.id) + 1}")
 }

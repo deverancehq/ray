@@ -15,8 +15,8 @@ function add(items: List<Item>, item: Item): List<Item> {
 }
 
 function main() uses console {
-  a = [Item(name: "té", price: 3)]
-  b = add(a, Item(name: "pan", price: 2))
+  a = [Item(name: "tea", price: 3)]
+  b = add(a, Item(name: "bread", price: 2))
   print("{a.length} {b.length} {total(b)}")
   print(a)
   print(b)
@@ -28,22 +28,22 @@ function main() uses console {
   print("{matrix} {copy}")
 
   mutable ages: Map<Text, Integer> = Map()
-  ages["ana"] = 30
-  ages["luis"] = 25
-  ages["ana"] = 31
-  ages.remove("luis")
+  ages["ann"] = 30
+  ages["luke"] = 25
+  ages["ann"] = 31
+  ages.remove("luke")
   ages["eva"] = 22
   print(ages)
-  match ages.get("ana") {
-    age: Integer => print("ana {age}")
+  match ages.get("ann") {
+    age: Integer => print("ann {age}")
     none => print("?")
   }
-  print(ages.has("luis"))
+  print(ages.has("luke"))
   for name in ages.keys() {
     print("{name}={ages[name]}")
   }
 
-  words = "  uno,dos,tres  ".trim().split(",")
+  words = "  one,two,three  ".trim().split(",")
   print(words.join(" | ").toUpperCase())
   print("ñandú".length)
   print("ñandú".slice(1, 3))
@@ -78,14 +78,14 @@ function main() uses console {
     print(label)
   }
   for word in words {
-    if word == "dos" {
+    if word == "two" {
       break
     }
     print(word)
   }
   match n {
-    6 => print("seis")
-    _ => print("otro")
+    6 => print("six")
+    _ => print("other")
   }
   print([1, 2] == [1, 2] && "a" < "b")
 }

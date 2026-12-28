@@ -25,7 +25,7 @@ impl FnContext<'_, '_> {
                 let mut variants = self.variants(id);
                 for arm in arms {
                     if !self.variant_arm(&mut variants, id, arm) {
-                        self.bad_arm(arm, "usa `Variante(...)` o `_`");
+                        self.bad_arm(arm, "use `Variant(...)` or `_`");
                     }
                 }
                 self.exhaustive(&variants, id, span);
@@ -40,14 +40,14 @@ impl FnContext<'_, '_> {
             }
             _ => {
                 let ty = self.env.type_name(&subject.ty);
-                self.error("match", subject.span, format!("`match` no sirve para `{ty}`"));
+                self.error("match", subject.span, format!("`match` does not work on `{ty}`"));
                 None
             }
         }
     }
 
     fn bad_arm(&mut self, arm: &ast::Arm, help: &str) {
-        self.env.report(Diagnostic::error("match", arm.pattern.span, "patrón no válido aquí").help(help));
+        self.env.report(Diagnostic::error("match", arm.pattern.span, "invalid pattern here").help(help));
         self.block(&arm.body);
     }
 
@@ -69,18 +69,18 @@ impl FnContext<'_, '_> {
                     let ty = types::resolve(self.env, self.module, ty);
                     if ty != inner && ty != Type::Unknown {
                         let want = self.env.type_name(&inner);
-                        self.error("match", arm.pattern.span, format!("aquí el valor es `{want}`"));
+                        self.error("match", arm.pattern.span, format!("the value here is `{want}`"));
                     }
                     some = Some(self.bound_block(name, arm.pattern.span, inner.clone(), &arm.body));
                 }
                 P::Wildcard if some.is_none() => some = Some((None, self.block(&arm.body))),
                 P::Wildcard if none.is_none() => none = Some(self.block(&arm.body)),
-                _ => self.bad_arm(arm, "un `T?` se cubre con `nombre: T => ...` y `none => ...`"),
+                _ => self.bad_arm(arm, "cover a `T?` with `name: T => ...` and `none => ...`"),
             }
         }
         if some.is_none() || none.is_none() {
-            let missing = if none.is_none() { "none" } else { "nombre: Tipo" };
-            self.error("match", span, format!("`match` incompleto: falta `{missing}`"));
+            let missing = if none.is_none() { "none" } else { "name: Type" };
+            self.error("match", span, format!("incomplete `match`: missing `{missing}`"));
         }
         let (binding, some) = some.unwrap_or_default();
         Stmt::MatchOptional { subject, binding, some, none: none.unwrap_or_default() }
@@ -108,8 +108,8 @@ impl FnContext<'_, '_> {
                 let Some(index) = variants.iter().position(|v| v.name == name) else {
                     let names = variants.iter().map(|v| v.name.as_str()).collect::<Vec<_>>().join(", ");
                     self.env.report(
-                        Diagnostic::error("match", arm.pattern.span, format!("no existe la variante `{name}`"))
-                            .help(format!("las variantes son: {names}")),
+                        Diagnostic::error("match", arm.pattern.span, format!("there is no variant `{name}`"))
+                            .help(format!("the variants are: {names}")),
                     );
                     self.block(&arm.body);
                     return true;
@@ -119,7 +119,7 @@ impl FnContext<'_, '_> {
             _ => return false,
         };
         if out.wildcard || variant.is_some_and(|v| out.covered[v]) {
-            self.error("match", arm.pattern.span, "este caso ya está cubierto");
+            self.error("match", arm.pattern.span, "this case is already covered");
         }
         match variant {
             Some(v) => out.covered[v] = true,
@@ -128,7 +128,7 @@ impl FnContext<'_, '_> {
         let fields = variant.map(|v| variants[v].fields.clone()).unwrap_or_default();
         if !bindings.is_empty() && bindings.len() != fields.len() {
             let n = fields.len();
-            self.error("match", arm.pattern.span, format!("la variante tiene {n} campos (usa `_` para ignorar)"));
+            self.error("match", arm.pattern.span, format!("the variant has {n} fields (use `_` to ignore one)"));
         }
         self.open();
         let locals = bindings
@@ -150,8 +150,8 @@ impl FnContext<'_, '_> {
         let missing: Vec<&str> =
             variants.iter().zip(&seen.covered).filter(|(_, c)| !**c).map(|(v, _)| v.name.as_str()).collect();
         if !missing.is_empty() {
-            let message = format!("`match` incompleto: falta {}", missing.join(", "));
-            self.env.report(Diagnostic::error("match", span, message).help("añade esos casos o `_ => ...`"));
+            let message = format!("incomplete `match`: missing {}", missing.join(", "));
+            self.env.report(Diagnostic::error("match", span, message).help("add those cases or `_ => ...`"));
         }
     }
 
@@ -159,7 +159,7 @@ impl FnContext<'_, '_> {
         let call = self.expr_raw(value, None);
         let Some(error_type) = call.fails.clone() else {
             if call.ty != Type::Unknown {
-                self.error("error", value.span, "`try` sobra: esto no puede fallar");
+                self.error("error", value.span, "`try` is not needed: this cannot fail");
             }
             return None;
         };
@@ -181,7 +181,7 @@ impl FnContext<'_, '_> {
                     variants.wildcard = true;
                     errors_handled = true;
                 } else {
-                    self.bad_arm(arm, "el tipo debe ser el del resultado o el del error");
+                    self.bad_arm(arm, "the type must be that of the result or of the error");
                 }
                 continue;
             }
@@ -202,20 +202,20 @@ impl FnContext<'_, '_> {
             }
             match error_id {
                 Some(id) if self.variant_arm(&mut variants, id, arm) => {}
-                _ => self.bad_arm(arm, "usa `nombre: Tipo`, una variante del error o `_`"),
+                _ => self.bad_arm(arm, "use `name: Type`, a variant of the error or `_`"),
             }
         }
         if success.is_none() {
             let ty = self.env.type_name(&call.ty);
-            let help = if call.ty == Type::Unit { "_ => ...".to_string() } else { format!("nombre: {ty} => ...") };
-            self.env.report(Diagnostic::error("match", span, "falta el caso de éxito").help(format!("añade `{help}`")));
+            let help = if call.ty == Type::Unit { "_ => ...".to_string() } else { format!("name: {ty} => ...") };
+            self.env.report(Diagnostic::error("match", span, "missing the success case").help(format!("add `{help}`")));
         }
         match error_id {
             Some(id) => self.exhaustive(&variants, id, span),
             None if !variants.wildcard => {
                 let ty = self.env.type_name(&error_type);
                 self.env.report(
-                    Diagnostic::error("match", span, "falta el caso de error").help(format!("añade `error: {ty} => ...`")),
+                    Diagnostic::error("match", span, "missing the error case").help(format!("add `error: {ty} => ...`")),
                 );
             }
             None => {}
@@ -234,11 +234,11 @@ impl FnContext<'_, '_> {
                     cases.push((value, self.block(&arm.body)));
                 }
                 P::Wildcard if default.is_none() => default = Some(self.block(&arm.body)),
-                _ => self.bad_arm(arm, "usa un literal o `_`"),
+                _ => self.bad_arm(arm, "use a literal or `_`"),
             }
         }
         if default.is_none() {
-            self.env.report(Diagnostic::error("match", span, "`match` incompleto").help("añade `_ => ...`"));
+            self.env.report(Diagnostic::error("match", span, "incomplete `match`").help("add `_ => ...`"));
         }
         Stmt::MatchLiteral { subject, arms: cases, default: default.unwrap_or_default() }
     }

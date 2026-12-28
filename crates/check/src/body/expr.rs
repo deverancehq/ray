@@ -24,8 +24,8 @@ impl FnContext<'_, '_> {
         let value = self.expr_raw(e, expected);
         if value.fails.is_some() {
             self.env.report(
-                Diagnostic::error("error", e.span, "esta llamada puede fallar")
-                    .help("propaga el error con `try`, o usa `match try ...`")
+                Diagnostic::error("error", e.span, "this call can fail")
+                    .help("propagate the error with `try`, or use `match try ...`")
                     .fix(Span { end: e.span.start, ..e.span }, "try "),
             );
         }
@@ -47,13 +47,13 @@ impl FnContext<'_, '_> {
         }
         let want = self.env.type_name(expected);
         let got = self.env.type_name(&value.ty);
-        let mut d = Diagnostic::error("type", value.span, format!("se esperaba `{want}` y esto es `{got}`"));
+        let mut d = Diagnostic::error("type", value.span, format!("expected `{want}`, found `{got}`"));
         if let Type::Optional(inner) = &value.ty {
             if **inner == *expected {
-                d = d.help("comprueba con `match valor { x: Tipo => ... none => ... }`");
+                d = d.help("check it with `match value { x: Type => ... none => ... }`");
             }
         } else if repr(self.env, expected) == repr(self.env, &value.ty) {
-            d = d.help(format!("convierte con `{want}(...)`"));
+            d = d.help(format!("convert with `{want}(...)`"));
         }
         self.env.report(d);
         unknown(value.span)
@@ -72,7 +72,7 @@ impl FnContext<'_, '_> {
                 Some(t @ Type::Optional(_)) => node(ExprKind::None, t.clone(), span),
                 Some(Type::Unknown) => unknown(span),
                 _ => {
-                    self.error("type", span, "`none` solo vale donde se espera un `T?`");
+                    self.error("type", span, "`none` is only valid where a `T?` is expected");
                     unknown(span)
                 }
             },
@@ -111,7 +111,7 @@ impl FnContext<'_, '_> {
     fn integer(&mut self, digits: &str, expected: Option<&Type>, span: Span) -> Expr {
         if let Some(Type::Decimal | Type::Float) = self.numeric_target(expected) { return self.number(digits, expected, span) }
         let value = digits.parse().unwrap_or_else(|_| {
-            self.error("type", span, "el número no cabe en `Integer`");
+            self.error("type", span, "the number does not fit in `Integer`");
             0
         });
         self.literal(ExprKind::Integer(value), Type::Integer, expected, span)
@@ -123,7 +123,7 @@ impl FnContext<'_, '_> {
             return self.literal(ExprKind::Float(value), Type::Float, expected, span);
         }
         let value = parse_decimal(digits).unwrap_or_else(|| {
-            self.error("type", span, "`Decimal` admite 6 decimales y valores hasta 9 billones");
+            self.error("type", span, "`Decimal` holds 6 decimal places and values up to 9 trillion");
             0
         });
         self.literal(ExprKind::Decimal(value), Type::Decimal, expected, span)
@@ -152,7 +152,7 @@ impl FnContext<'_, '_> {
             return value;
         }
         if value.ty == Type::Unit {
-            self.error("type", value.span, "esto no devuelve ningún valor");
+            self.error("type", value.span, "this returns no value");
         }
         let span = value.span;
         node(ExprKind::Builtin { builtin: Builtin::ToText, args: vec![value], hosts: Vec::new() }, Type::Text, span)
@@ -167,12 +167,12 @@ impl FnContext<'_, '_> {
         if let Some((ty, variant)) = self.env.lookup(self.module, &[name.to_string()], |s| &s.variants) {
             return self.construct_variant(ty, variant, &[], span);
         }
-        let mut d = Diagnostic::error("name", span, format!("`{name}` no existe"));
+        let mut d = Diagnostic::error("name", span, format!("`{name}` does not exist"));
         d = d.help(match name {
-            "null" | "undefined" | "nil" => "usa `none` y un tipo `T?`",
-            "this" | "self" => "no hay objetos: pasa el valor como parámetro",
-            "console" => "escribe `print(...)`",
-            _ => "declárala antes con `nombre = valor`",
+            "null" | "undefined" | "nil" => "use `none` and a `T?` type",
+            "this" | "self" => "there are no objects: pass the value as a parameter",
+            "console" => "write `print(...)`",
+            _ => "declare it first with `name = value`",
         });
         self.env.report(d);
         unknown(span)
@@ -195,7 +195,7 @@ impl FnContext<'_, '_> {
             if let Some((ty, variant)) = self.env.lookup(self.module, &path, |s| &s.variants) {
                 return self.construct_variant(ty, variant, &[], span);
             }
-            self.error("name", name_span, format!("`{prefix}.{name}` no es un valor público"));
+            self.error("name", name_span, format!("`{prefix}.{name}` is not a public value"));
             return unknown(span);
         }
         let base = self.expr(base, None);
@@ -215,11 +215,11 @@ impl FnContext<'_, '_> {
             None => {
                 if base.ty != Type::Unknown {
                     let ty = self.env.type_name(&base.ty);
-                    let mut d = Diagnostic::error("type", name_span, format!("`{ty}` no tiene el campo `{name}`"));
+                    let mut d = Diagnostic::error("type", name_span, format!("`{ty}` has no field `{name}`"));
                     if matches!(base.ty, Type::Optional(_)) {
-                        d = d.help("primero comprueba con `match` que no es `none`");
+                        d = d.help("first check with `match` that it is not `none`");
                     } else if matches!(&base.ty, Type::Named(id) if matches!(self.env.program.types[*id].kind, TypeKind::Union(_))) {
-                        d = d.help("es una unión: usa `match` para ver qué variante es");
+                        d = d.help("it is a union: use `match` to see which variant it is");
                     }
                     self.env.report(d);
                 }
@@ -241,7 +241,7 @@ impl FnContext<'_, '_> {
             Type::Map(key, value) => (*key, *value),
             Type::Unknown => (Type::Unknown, Type::Unknown),
             _ => {
-                self.error("type", span, "solo `List` y `Map` admiten `[...]`");
+                self.error("type", span, "only `List` and `Map` support `[...]`");
                 (Type::Unknown, Type::Unknown)
             }
         };
@@ -266,8 +266,8 @@ impl FnContext<'_, '_> {
         }
         let item_type = item_type.unwrap_or_else(|| {
             self.env.report(
-                Diagnostic::error("type", span, "no se puede saber el tipo de `[]`")
-                    .help("anótalo: `nombre: List<Tipo> = []`"),
+                Diagnostic::error("type", span, "cannot infer the type of `[]`")
+                    .help("annotate it: `name: List<Type> = []`"),
             );
             Type::Unknown
         });
@@ -284,7 +284,7 @@ impl FnContext<'_, '_> {
         let Some(error_type) = call.fails.clone() else {
             if call.ty != Type::Unknown {
                 self.env.report(
-                    Diagnostic::error("error", span, "`try` sobra: esto no puede fallar")
+                    Diagnostic::error("error", span, "`try` is not needed: this cannot fail")
                         .fix(Span { end: value.span.start, ..span }, ""),
                 );
             }
@@ -293,8 +293,8 @@ impl FnContext<'_, '_> {
         let Some(own) = self.fails.clone() else {
             let name = self.env.type_name(&error_type);
             self.env.report(
-                Diagnostic::error("error", span, format!("esta función no declara que falle con `{name}`"))
-                    .help("añade `fails Tipo` a la firma, o usa `match try ...`"),
+                Diagnostic::error("error", span, format!("this function does not declare that it fails with `{name}`"))
+                    .help("add `fails Type` to the signature, or use `match try ...`"),
             );
             return unknown(span);
         };
@@ -305,8 +305,8 @@ impl FnContext<'_, '_> {
                     let have = self.env.type_name(&error_type);
                     let want = self.env.type_name(&own);
                     self.env.report(
-                        Diagnostic::error("error", span, format!("el error es `{have}` y la función falla con `{want}`"))
-                            .help("conviértelo: `try ... or fail Variante(...)`"),
+                        Diagnostic::error("error", span, format!("the error is `{have}` but the function fails with `{want}`"))
+                            .help("convert it: `try ... or fail Variant(...)`"),
                     );
                 }
                 None

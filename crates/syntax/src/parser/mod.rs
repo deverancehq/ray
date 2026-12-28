@@ -94,15 +94,15 @@ impl Parser<'_> {
         if self.is(text) {
             Ok(self.advance().span)
         } else {
-            Err(self.error(format!("se esperaba `{text}`")))
+            Err(self.error(format!("expected `{text}`")))
         }
     }
 
     fn ident(&mut self, what: &str) -> Result<(String, Span)> {
         match self.peek().clone() {
             TokenKind::Ident(name) => Ok((name, self.advance().span)),
-            TokenKind::Keyword(k) => Err(self.error(format!("`{k}` es palabra reservada")).help(format!("usa otro nombre para {what}"))),
-            _ => Err(self.error(format!("se esperaba {what}"))),
+            TokenKind::Keyword(k) => Err(self.error(format!("`{k}` is a reserved word")).help(format!("use another name for {what}"))),
+            _ => Err(self.error(format!("expected {what}"))),
         }
     }
 

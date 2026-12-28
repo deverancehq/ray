@@ -16,7 +16,7 @@
 
 extern char **environ;
 
-#define CANCELLED "cancelado: otra tarea falló"
+#define CANCELLED "cancelled: another task failed"
 #define BYTES(v) PTR(Text, v)->data
 
 static Val file_error(Val path, const char *message, Val *error) {
@@ -185,12 +185,12 @@ void rose_clock_sleep(int64_t milliseconds) {
 
 /* Uniform in [minimum, maximum]. */
 int64_t rose_random_integer(int64_t minimum, int64_t maximum) {
-    if (maximum < minimum) rose_panic("`random.integer`: el mínimo supera al máximo", "");
+    if (maximum < minimum) rose_panic("`random.integer`: the minimum exceeds the maximum", "");
     uint64_t span = (uint64_t)maximum - (uint64_t)minimum + 1;
     uint64_t limit = span ? UINT64_MAX - UINT64_MAX % span : 0;
     uint64_t r;
     do {
-        if (getrandom(&r, sizeof r, 0) != sizeof r) rose_panic("no hay aleatoriedad", "");
+        if (getrandom(&r, sizeof r, 0) != sizeof r) rose_panic("no randomness available", "");
     } while (span && r >= limit);
     return (int64_t)((uint64_t)minimum + (span ? r % span : r));
 }

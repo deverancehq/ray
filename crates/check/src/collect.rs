@@ -41,7 +41,7 @@ pub fn collect(env: &mut Env) {
 }
 
 fn duplicate(span: Span, name: &str) -> Diagnostic {
-    Diagnostic::error("name", span, format!("`{name}` ya está declarado")).help("usa otro nombre")
+    Diagnostic::error("name", span, format!("`{name}` is already declared")).help("use another name")
 }
 
 fn declare_imports(env: &mut Env, index: usize) {
@@ -51,15 +51,15 @@ fn declare_imports(env: &mut Env, index: usize) {
         let Some(target) = resolve_import(env, module.package, &import.path) else {
             let path = import.path.join(".");
             env.report(
-                Diagnostic::error("import", import.span, format!("no existe el módulo `{path}`")).help(
-                    "usa `std.<módulo>`, `app.<archivo bajo src/>` o el nombre de una dependencia de roseline.toml",
+                Diagnostic::error("import", import.span, format!("there is no module `{path}`")).help(
+                    "use `std.<module>`, `app.<file under src/>` or a dependency name from roseline.toml",
                 ),
             );
             continue;
         };
         let prefix = import.path.last().cloned().unwrap_or_default();
         if env.imports[index].insert(prefix.clone(), (target, import.span)).is_some() {
-            env.report(duplicate(import.span, &prefix).help("dos imports comparten el prefijo"));
+            env.report(duplicate(import.span, &prefix).help("two imports share the prefix"));
         }
     }
 }
@@ -132,7 +132,7 @@ fn check_type_cycles(env: &mut Env) {
             _ => None,
         });
         env.program.types[id].kind = TypeKind::Newtype(Type::Unknown);
-        env.report(Diagnostic::error("type", span.unwrap_or_default(), format!("`{name}` se define con sí mismo")));
+        env.report(Diagnostic::error("type", span.unwrap_or_default(), format!("`{name}` is defined in terms of itself")));
     }
 }
 
@@ -144,8 +144,8 @@ fn declare_function(env: &mut Env, module: usize, public: bool, f: &ast::Functio
         let heap = matches!(&ty, Type::Named(id) if !matches!(env.program.types[*id].kind, TypeKind::Newtype(_)));
         if !heap && ty != Type::Unknown {
             env.report(
-                Diagnostic::error("type", t.span, "el tipo de error debe ser un registro o una unión")
-                    .help("declara `type MiError = NotFound(id: Text) | ...`"),
+                Diagnostic::error("type", t.span, "the error type must be a record or a union")
+                    .help("declare `type MyError = NotFound(id: Text) | ...`"),
             );
         }
         ty

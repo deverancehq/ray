@@ -1,5 +1,5 @@
-ana a@b.c
-roto 2
-no existe 3
-correo de 1: a@b.c
+ann a@b.c
+broken 2
+missing 3
+email of 1: a@b.c
 Wrapped(message: "NotFound(id: \"9\")")

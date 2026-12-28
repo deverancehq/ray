@@ -24,8 +24,8 @@ impl FnContext<'_, '_> {
             StmtKind::Fail(e) => {
                 let Some(fails) = self.fails.clone() else {
                     self.env.report(
-                        Diagnostic::error("error", s.span, "esta función no declara `fails`")
-                            .help("añade `fails TipoDeError` a la firma"),
+                        Diagnostic::error("error", s.span, "this function does not declare `fails`")
+                            .help("add `fails ErrorType` to the signature"),
                     );
                     return None;
                 };
@@ -59,7 +59,7 @@ impl FnContext<'_, '_> {
             }
             StmtKind::Break | StmtKind::Continue => {
                 if self.loop_depth == 0 {
-                    self.error("syntax", s.span, "solo dentro de un bucle");
+                    self.error("syntax", s.span, "only inside a loop");
                 }
                 if matches!(s.kind, StmtKind::Break) { Stmt::Break } else { Stmt::Continue }
             }
@@ -80,11 +80,11 @@ impl FnContext<'_, '_> {
         };
         let value = self.expr(e, None);
         if !is_call && value.ty != Type::Unknown {
-            self.error("unused", e.span, "esta expresión no hace nada");
+            self.error("unused", e.span, "this expression does nothing");
         } else if !matches!(value.ty, Type::Unit | Type::Unknown) {
             self.env.report(
-                Diagnostic::error("unused", e.span, "el resultado no se usa")
-                    .help("guárdalo, o descártalo con `_ = ...`")
+                Diagnostic::error("unused", e.span, "the result is not used")
+                    .help("keep it, or discard it with `_ = ...`")
                     .fix(Span { end: e.span.start, ..e.span }, "_ = "),
             );
         }
@@ -97,8 +97,8 @@ impl FnContext<'_, '_> {
             Some(e) => {
                 if ret == Type::Unit {
                     self.env.report(
-                        Diagnostic::error("type", span, "esta función no devuelve nada")
-                            .help("declara el tipo de retorno tras `:`"),
+                        Diagnostic::error("type", span, "this function returns nothing")
+                            .help("declare the return type after `:`"),
                     );
                     return Stmt::Return(Some(self.expr(e, None)));
                 }
@@ -106,7 +106,7 @@ impl FnContext<'_, '_> {
             }
             None => {
                 if ret != Type::Unit {
-                    self.error("type", span, "falta el valor que se devuelve");
+                    self.error("type", span, "missing the returned value");
                 }
                 Stmt::Return(None)
             }
@@ -120,8 +120,8 @@ impl FnContext<'_, '_> {
             Type::Unknown => Type::Unknown,
             _ => {
                 self.env.report(
-                    Diagnostic::error("type", iterable.span, "`for` recorre una `List`")
-                        .help("para un `Map` usa `.keys()`; para números, `range(0, n)`"),
+                    Diagnostic::error("type", iterable.span, "`for` iterates over a `List`")
+                        .help("for a `Map` use `.keys()`; for numbers, `range(0, n)`"),
                 );
                 Type::Unknown
             }
@@ -151,13 +151,13 @@ impl FnContext<'_, '_> {
                 StmtKind::Assign { target, value } => match &target.kind {
                     ast::ExprKind::Name(n) => (Some((n.clone(), target.span)), value),
                     _ => {
-                        self.error("parallel", s.span, "en `parallel` cada tarea crea una variable nueva");
+                        self.error("parallel", s.span, "in `parallel` each task creates a new variable");
                         continue;
                     }
                 },
                 StmtKind::Expr(e) => (None, e),
                 _ => {
-                    self.error("parallel", s.span, "dentro de `parallel` solo van `nombre = llamada` o llamadas");
+                    self.error("parallel", s.span, "inside `parallel` only `name = call` or calls are allowed");
                     continue;
                 }
             };
@@ -167,7 +167,7 @@ impl FnContext<'_, '_> {
                 ExprKind::Call { .. } | ExprKind::Builtin { .. } | ExprKind::Try { .. } | ExprKind::None
             );
             if !callable {
-                self.error("parallel", value.span, "cada tarea es una llamada");
+                self.error("parallel", value.span, "each task is a call");
             }
             targets.push(name.filter(|(n, _)| n != "_"));
             tasks.push(Task { target: None, value });
@@ -176,7 +176,7 @@ impl FnContext<'_, '_> {
         for (task, target) in tasks.iter_mut().zip(targets) {
             if let Some((name, span)) = target {
                 if self.find(&name).is_some() {
-                    self.error("parallel", span, format!("`{name}` ya existe; usa un nombre nuevo"));
+                    self.error("parallel", span, format!("`{name}` already exists; use a new name"));
                 }
                 task.target = Some(self.declare(&name, span, task.value.ty.clone(), false, true));
             }
@@ -186,14 +186,14 @@ impl FnContext<'_, '_> {
 
     fn expect_stmt(&mut self, expr: &ast::Expr, fails: Option<&(String, Span)>, span: Span) -> Option<Stmt> {
         if self.fails != Some(Type::Unknown) {
-            self.error("test", span, "`expect` solo va dentro de un `test`");
+            self.error("test", span, "`expect` only goes inside a `test`");
         }
         let Some((variant, at)) = fails else {
             return Some(Stmt::Expect { cond: self.expr(expr, Some(&Type::Boolean)), span });
         };
         let call = self.expr_raw(expr, None);
         let Some(Type::Named(id)) = call.fails else {
-            self.error("test", span, "`expect ... fails` necesita una llamada que pueda fallar");
+            self.error("test", span, "`expect ... fails` needs a call that can fail");
             return None;
         };
         let index = match &self.env.program.types[id].kind {
@@ -202,7 +202,7 @@ impl FnContext<'_, '_> {
         };
         let Some(variant) = index else {
             let ty = self.env.type_name(&Type::Named(id));
-            self.error("test", *at, format!("`{ty}` no tiene la variante `{variant}`"));
+            self.error("test", *at, format!("`{ty}` has no variant `{variant}`"));
             return None;
         };
         Some(Stmt::ExpectFails { call, variant, span })

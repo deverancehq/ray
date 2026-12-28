@@ -5,17 +5,17 @@ mod frontend;
 
 use std::process::ExitCode;
 
-const HELP: &str = "roseline: compilador y herramientas de Rose
+const HELP: &str = "roseline: compiler and tools for Rose
 
-  new <nombre>              crea un proyecto
-  check [--json] [--fix]    tipos, errores y permisos
-  run [archivo] [-- args]   compila sin optimizar y ejecuta
-  build [archivo] [-o ruta] compila el binario optimizado
-  test [archivo]            ejecuta los `test`
-  format [--check]          da formato al código
-  doc [nombre]              firmas y documentación
-  add repo@versión [--allow permiso]
-  hooks install             instala los hooks de Git del manifiesto
+  new <name>                creates a project
+  check [--json] [--fix]    types, errors and permissions
+  run [file] [-- args]      builds without optimising and runs
+  build [file] [-o path]    builds the optimised binary
+  test [file]               runs the `test` blocks
+  format [--check]          formats the code
+  doc [name]                signatures and documentation
+  add repo@version [--allow permission]
+  hooks install             installs the Git hooks of the manifest
   version";
 
 fn main() -> ExitCode {
@@ -42,7 +42,7 @@ fn main() -> ExitCode {
             println!("{HELP}");
             Ok(ExitCode::SUCCESS)
         }
-        other => Err(format!("comando desconocido `{other}`; prueba `roseline help`")),
+        other => Err(format!("unknown command `{other}`; try `roseline help`")),
     };
     result.unwrap_or_else(|message| {
         eprintln!("error: {message}");

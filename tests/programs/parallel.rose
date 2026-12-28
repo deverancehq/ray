@@ -7,7 +7,7 @@ type Missing = Gone(path: Text)
 
 function slow(name: Text, milliseconds: Integer): Text uses clock {
   clock.sleep(milliseconds)
-  return "listo {name}"
+  return "done {name}"
 }
 
 function read(path: Text): Text fails Missing uses files {
@@ -17,7 +17,7 @@ function read(path: Text): Text fails Missing uses files {
 function both(prefix: Text): Text fails Missing uses clock, files {
   parallel {
     a = slow(prefix, 100)
-    b = try read("/no/existe")
+    b = try read("/no/such/file")
   }
   return "{a}{b}"
 }
@@ -32,10 +32,10 @@ function main() uses clock, files, console, process {
   print("{one}, {two}, {clock.now() - start < 390}")
   match try both("z") {
     text: Text => print(text)
-    Gone(path) => print("falta {path}")
+    Gone(path) => print("missing {path}")
   }
   print(json.encode([Gone(path: "a\"b")]))
-  match try process.run("echo", ["hola"]) {
+  match try process.run("echo", ["hello"]) {
     result: ProcessResult => print(result.output.trim())
     error: ProcessError => print(error.message)
   }

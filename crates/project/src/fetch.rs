@@ -41,14 +41,14 @@ pub fn fetch(request: &Request, locked: Option<&str>) -> Result<Fetched> {
         let entry = store.join(hash);
         if entry.is_dir() {
             if cache::hash(&entry)? != hash {
-                return Err(format!("la copia en caché de {} está alterada: borra {}", request.source(), entry.display()));
+                return Err(format!("the cached copy of {} was modified: delete {}", request.source(), entry.display()));
             }
             return open(entry, hash.to_string());
         }
     }
     let version = request.version;
     if version.is_empty() || !version.chars().all(|c| c.is_ascii_alphanumeric() || ".+-".contains(c)) {
-        return Err(format!("versión no válida: `{version}`"));
+        return Err(format!("invalid version: `{version}`"));
     }
     std::fs::create_dir_all(&store).map_err(|e| e.to_string())?;
     let work = store.join(format!(".download-{}", std::process::id()));
@@ -59,7 +59,7 @@ pub fn fetch(request: &Request, locked: Option<&str>) -> Result<Fetched> {
     if let Some(expected) = locked {
         if expected != hash {
             return Err(format!(
-                "{} {version} no coincide con roseline.lock: el contenido publicado cambió",
+                "{} {version} does not match roseline.lock: the published content changed",
                 request.source()
             ));
         }
@@ -100,7 +100,7 @@ fn download(request: &Request, work: &Path, store: &Path) -> Result<(PathBuf, St
         let _ = std::fs::remove_dir_all(&repository);
         clone(&url, tag, &repository)
     }) {
-        return Err(format!("no se pudo descargar {url} con el tag {}", tags.join(" o ")));
+        return Err(format!("could not download {url} with tag {}", tags.join(" or ")));
     }
     let repository = repository.canonicalize().map_err(|e| e.to_string())?;
     let member = match request.member {
@@ -120,7 +120,7 @@ fn download(request: &Request, work: &Path, store: &Path) -> Result<(PathBuf, St
         for dependency in manifest.dependencies.values().filter_map(|d| d.path.as_ref()) {
             let target = directory.join(dependency).canonicalize().map_err(|e| format!("{dependency}: {e}"))?;
             if !target.starts_with(&repository) {
-                return Err(format!("`{dependency}` sale del repositorio"));
+                return Err(format!("`{dependency}` leaves the repository"));
             }
             pending.push(target);
         }
@@ -141,7 +141,7 @@ fn download(request: &Request, work: &Path, store: &Path) -> Result<(PathBuf, St
 
 fn find_member(repository: &Path, name: &str) -> Result<PathBuf> {
     if !is_name(name) {
-        return Err(format!("nombre de paquete no válido: `{name}`"));
+        return Err(format!("invalid package name: `{name}`"));
     }
     let manifest = Manifest::read(&repository.join(MANIFEST))?;
     let members = manifest.workspace.map(|w| w.members).unwrap_or_default();
@@ -155,5 +155,5 @@ fn find_member(repository: &Path, name: &str) -> Result<PathBuf> {
             return Ok(directory);
         }
     }
-    Err(format!("el repositorio no tiene un paquete `{name}` en su workspace"))
+    Err(format!("the repository has no package `{name}` in its workspace"))
 }

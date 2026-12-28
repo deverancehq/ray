@@ -21,7 +21,7 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         _ => 0,
     };
     if args.len() != arity {
-        env.report(Diagnostic::error("type", expr.span, format!("`{name}` lleva {arity} parámetros de tipo")));
+        env.report(Diagnostic::error("type", expr.span, format!("`{name}` takes {arity} type parameters")));
         return Type::Unknown;
     }
     match name.as_str() {
@@ -34,7 +34,7 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         "List" => Type::List(Box::new(args[0].clone())),
         "Map" => {
             if !matches!(args[0], Type::Unknown) && !matches!(repr(env, &args[0]), Type::Text | Type::Integer) {
-                env.report(Diagnostic::error("type", expr.span, "las claves de `Map` son `Text` o `Integer`"));
+                env.report(Diagnostic::error("type", expr.span, "`Map` keys are `Text` or `Integer`"));
             }
             Type::Map(Box::new(args[0].clone()), Box::new(args[1].clone()))
         }
@@ -42,15 +42,15 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
             Some(id) => Type::Named(id),
             None => {
                 let help = match name.as_str() {
-                    "string" | "String" => "se escribe `Text`",
-                    "number" => "usa `Integer`, `Decimal` o `Float`",
-                    "boolean" | "bool" | "Bool" => "se escribe `Boolean`",
-                    "int" | "Int" => "se escribe `Integer`",
-                    "void" => "omite el tipo de retorno",
-                    "Array" => "se escribe `List<T>`",
-                    _ => "declara el tipo con `type`, o impórtalo y usa su prefijo; debe ser `public`",
+                    "string" | "String" => "it is written `Text`",
+                    "number" => "use `Integer`, `Decimal` or `Float`",
+                    "boolean" | "bool" | "Bool" => "it is written `Boolean`",
+                    "int" | "Int" => "it is written `Integer`",
+                    "void" => "omit the return type",
+                    "Array" => "it is written `List<T>`",
+                    _ => "declare it with `type`, or import it and use its prefix; it must be `public`",
                 };
-                env.report(Diagnostic::error("type", expr.span, format!("el tipo `{name}` no existe")).help(help));
+                env.report(Diagnostic::error("type", expr.span, format!("the type `{name}` does not exist")).help(help));
                 Type::Unknown
             }
         },

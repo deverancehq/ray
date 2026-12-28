@@ -7,7 +7,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let wanted = match args {
         [] => None,
         [name] => Some(name.as_str()),
-        _ => return Err("uso: roseline doc [módulo o nombre]".into()),
+        _ => return Err("usage: roseline doc [module or name]".into()),
     };
     let target = frontend::open(None)?;
     let map = &target.loaded.map;
@@ -48,7 +48,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     if !found {
-        return Err(format!("no hay nada público llamado `{}`", wanted.unwrap_or("(nada)")));
+        return Err(format!("there is nothing public called `{}`", wanted.unwrap_or("(nothing)")));
     }
     Ok(ExitCode::SUCCESS)
 }

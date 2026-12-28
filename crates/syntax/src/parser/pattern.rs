@@ -6,7 +6,7 @@ impl Parser<'_> {
     pub(super) fn pattern(&mut self) -> Result<Pattern> {
         let start = self.span();
         if self.is("case") || matches!(self.peek(), TokenKind::Ident(w) if w == "case") {
-            return Err(self.error("`match` no usa `case`").help("escribe `Patron => ...`").fix(start, ""));
+            return Err(self.error("`match` does not use `case`").help("write `Pattern => ...`").fix(start, ""));
         }
         let kind = if self.eat("none") {
             PatternKind::None
@@ -15,7 +15,7 @@ impl Parser<'_> {
         {
             PatternKind::Literal(self.expr()?)
         } else {
-            let (name, _) = self.ident("un patrón")?;
+            let (name, _) = self.ident("a pattern")?;
             if name == "_" {
                 PatternKind::Wildcard
             } else if self.eat(":") {
@@ -23,9 +23,9 @@ impl Parser<'_> {
             } else {
                 let mut path = vec![name];
                 while self.eat(".") {
-                    path.push(self.ident("una variante")?.0);
+                    path.push(self.ident("a variant")?.0);
                 }
-                let bindings = if self.eat("(") { self.list(")", |p| p.ident("un nombre"))? } else { Vec::new() };
+                let bindings = if self.eat("(") { self.list(")", |p| p.ident("a name"))? } else { Vec::new() };
                 PatternKind::Variant { path, bindings }
             }
         };

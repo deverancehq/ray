@@ -1,13 +1,13 @@
 1 2 5
-[Item(name: "té", price: 3)]
-[Item(name: "té", price: 3), Item(name: "pan", price: 2)]
+[Item(name: "tea", price: 3)]
+[Item(name: "tea", price: 3), Item(name: "bread", price: 2)]
 [[1, 20], [3, 4]] [[1, 2], [3]]
-{"ana": 31, "eva": 22}
-ana 31
+{"ann": 31, "eva": 22}
+ann 31
 false
-ana=31
+ann=31
 eva=22
-UNO | DOS | TRES
+ONE | TWO | THREE
 5
 an
 a+b+c
@@ -19,6 +19,6 @@ a+b+c
 6
 i=0
 i=2
-uno
-seis
+one
+six
 true

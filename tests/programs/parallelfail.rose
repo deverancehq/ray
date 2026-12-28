@@ -5,7 +5,7 @@ type Oops = Boom(label: Text)
 function work(label: Text, wait: Integer, ok: Boolean): Text fails Oops
   uses clock
 {
-  keep = "trabajo {label}"
+  keep = "work {label}"
   clock.sleep(wait)
   if !ok {
     fail Boom(label: label)
@@ -17,8 +17,8 @@ function all(): Text fails Oops uses clock {
   shared = "s{1}"
   parallel {
     a = try work(shared, wait: 10, ok: true)
-    b = try work("segundo {shared}", wait: 60, ok: false)
-    c = try work("primero", wait: 20, ok: false)
+    b = try work("second {shared}", wait: 60, ok: false)
+    c = try work("first", wait: 20, ok: false)
   }
   return "{a}{b}{c}{shared}"
 }
@@ -27,7 +27,7 @@ function main() uses clock, console {
   for _ in range(0, 3) {
     match try all() {
       text: Text => print(text)
-      Boom(label) => print("falló {label}")
+      Boom(label) => print("failed {label}")
     }
   }
 }

@@ -6,16 +6,16 @@ type LoadError = NotFound(id: UserId) | Broken(reason: Text, code: Integer)
 
 function load(id: UserId): User fails LoadError {
   if id == "1" {
-    return User(id: id, email: "a@b.c", nick: "ana")
+    return User(id: id, email: "a@b.c", nick: "ann")
   }
   if id == "2" {
-    fail Broken(reason: "roto {id}", code: 7)
+    fail Broken(reason: "broken {id}", code: 7)
   }
   fail NotFound(id: id)
 }
 
 function email(id: UserId): Text fails LoadError {
-  greeting = "correo de {id}: "
+  greeting = "email of {id}: "
   user = try load(id)
   return "{greeting}{user.email}"
 }
@@ -28,7 +28,7 @@ function show(id: UserId) uses console {
         none => print(user.email)
       }
     }
-    NotFound(missing) => print("no existe {missing}")
+    NotFound(missing) => print("missing {missing}")
     Broken(reason, _) => print(reason)
   }
 }
@@ -51,19 +51,19 @@ function main() uses console {
   }
 }
 
-test "un usuario inexistente" {
+test "an unknown user" {
   expect load("3") fails NotFound
 }
 
-test "correo" {
+test "email" {
   value = try email("1")
-  expect value == "correo de 1: a@b.c"
+  expect value == "email of 1: a@b.c"
 }
 
-test "falla a propósito" {
+test "fails on purpose" {
   expect 1 + 1 == 3
 }
 
-test "error sin manejar" {
+test "unhandled error" {
   _ = try load("2")
 }

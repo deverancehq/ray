@@ -25,8 +25,8 @@ fn ok(sandbox: &Sandbox, directory: &str, args: &[&str]) -> String {
 fn a_new_project_runs_tests_and_installs_hooks() {
     let sandbox = Sandbox::new("new");
     ok(&sandbox, ".", &["new", "demo"]);
-    assert!(ok(&sandbox, "demo", &["run"]).contains("hola, Rose"));
-    assert!(ok(&sandbox, "demo", &["test"]).contains("1 correctos"));
+    assert!(ok(&sandbox, "demo", &["run"]).contains("hello, Rose"));
+    assert!(ok(&sandbox, "demo", &["test"]).contains("1 passed"));
     ok(&sandbox, "demo", &["format", "--check"]);
     ok(&sandbox, "demo", &["build"]);
     git(&sandbox, "demo", &["init", "-q"]);
@@ -55,11 +55,11 @@ fn a_package_from_a_monorepo_is_locked_and_limited() {
     ok(&sandbox, ".", &["new", "shop"]);
     let repository = sandbox.path.join("mono").display().to_string();
     let added = ok(&sandbox, "shop", &["add", &format!("{repository}#billing@1.0.0")]);
-    assert!(added.contains("pide: clock"), "{added}");
+    assert!(added.contains("asks for: clock"), "{added}");
     sandbox.write("shop/src/main.rose", "import billing\n\nfunction main() uses console {\n  print(billing.invoice(5))\n}\n");
 
     let refused = sandbox.roseline("shop", &["check"]);
-    assert!(!refused.status.success() && text(&refused).contains("no está permitido"), "{}", text(&refused));
+    assert!(!refused.status.success() && text(&refused).contains("is not allowed"), "{}", text(&refused));
 
     let manifest = std::fs::read_to_string(sandbox.path.join("shop/roseline.toml")).expect("manifest");
     sandbox.write("shop/roseline.toml", &manifest.replace("version = \"1.0.0\" }", "version = \"1.0.0\", allow = [\"clock\"] }"));
@@ -122,6 +122,6 @@ function main() uses network("127.0.0.1"), console {{
     let output = ok(&sandbox, ".", &["run", "h.rose"]);
     assert_eq!(
         output,
-        "Person(name: \"Ana ñ\", age: 30, shape: Circle(r: 2), nick: none)\nse esperaba un número\nhost no permitido por `uses network(...)`\n"
+        "Person(name: \"Ana ñ\", age: 30, shape: Circle(r: 2), nick: none)\nexpected a number\nhost not allowed by `uses network(...)`\n"
     );
 }

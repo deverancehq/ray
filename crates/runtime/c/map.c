@@ -84,7 +84,7 @@ void rose_map_set(Val v, Val key, Val value, const RoseType *t) {
 /* Address of an existing value; reading a missing key aborts. */
 Val *rose_map_slot(Val v, Val key, const char *at) {
     int64_t found = rose_map_find(v, key);
-    if (found < 0) rose_panic("la clave no está en el mapa (usa `.get`)", at);
+    if (found < 0) rose_panic("the key is not in the map (use `.get`)", at);
     return &M(v)->values[found];
 }
 

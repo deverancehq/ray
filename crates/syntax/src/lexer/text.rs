@@ -8,8 +8,8 @@ pub(super) fn text(file: u32, src: &str, pos: &mut usize) -> Result<TokenKind, D
     let mut literal = String::new();
     let mut chars = src[start + 1..].char_indices().map(|(i, c)| (i + start + 1, c));
     let unterminated = || {
-        Diagnostic::error("syntax", Span::new(file, start, start + 1), "texto sin cerrar")
-            .help("añade `\"` al final; para una llave literal escribe `\\{`")
+        Diagnostic::error("syntax", Span::new(file, start, start + 1), "unterminated text")
+            .help("add `\"` at the end; write `\\{` for a literal brace")
     };
 
     while let Some((i, c)) = chars.next() {
@@ -31,8 +31,8 @@ pub(super) fn text(file: u32, src: &str, pos: &mut usize) -> Result<TokenKind, D
                     '"' | '\\' | '{' | '}' => escape,
                     _ => {
                         let span = Span::new(file, i, j + escape.len_utf8());
-                        return Err(Diagnostic::error("syntax", span, "escape desconocido")
-                            .help("los válidos son \\n \\t \\r \\\" \\\\ \\{ \\}"));
+                        return Err(Diagnostic::error("syntax", span, "unknown escape")
+                            .help("the valid ones are \\n \\t \\r \\\" \\\\ \\{ \\}"));
                     }
                 });
             }

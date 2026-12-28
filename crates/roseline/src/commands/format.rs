@@ -20,10 +20,10 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
             Ok(out) => {
                 pending += 1;
                 if check {
-                    println!("sin formato: {}", file.display());
+                    println!("not formatted: {}", file.display());
                 } else {
                     std::fs::write(&file, out).map_err(io)?;
-                    println!("formateado: {}", file.display());
+                    println!("formatted: {}", file.display());
                 }
             }
             Err(Error::Syntax(diagnostics)) => {
@@ -33,7 +33,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
                 failed = true;
             }
             Err(Error::Unsafe) => {
-                eprintln!("error: {} no se tocó: el formateador habría cambiado el código (fallo de Roseline)", file.display());
+                eprintln!("error: {} was left untouched: the formatter would have changed the code (Roseline bug)", file.display());
                 failed = true;
             }
         }

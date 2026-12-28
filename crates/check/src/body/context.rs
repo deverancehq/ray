@@ -68,8 +68,8 @@ impl<'e, 'a> FnContext<'e, 'a> {
     pub fn declare(&mut self, name: &str, span: Span, ty: Type, mutable: bool, must_use: bool) -> LocalId {
         if name != "_" && (self.find(name).is_some() || self.env.imports[self.module].contains_key(name)) {
             self.env.report(
-                Diagnostic::error("name", span, format!("`{name}` ya existe en este ámbito"))
-                    .help("usa otro nombre: Rose no permite redeclarar"),
+                Diagnostic::error("name", span, format!("`{name}` already exists in this scope"))
+                    .help("use another name: Rose does not allow redeclaring"),
             );
         }
         let id = self.hidden(name, ty, mutable);
@@ -109,8 +109,8 @@ impl<'e, 'a> FnContext<'e, 'a> {
         let at = Span { file: self.file, start: self.signature_end, end: self.signature_end };
         let insert = if self.has_uses || self.missing.len() > 1 { format!(", {shown}") } else { format!("\n  uses {shown}") };
         self.env.report(
-            Diagnostic::error("permission", span, format!("falta el permiso `{shown}`"))
-                .help(format!("añade `uses {shown}` a la firma"))
+            Diagnostic::error("permission", span, format!("missing permission `{shown}`"))
+                .help(format!("add `uses {shown}` to the signature"))
                 .fix(at, insert),
         );
     }
@@ -124,13 +124,13 @@ impl<'e, 'a> FnContext<'e, 'a> {
         for (local, usage) in self.locals.iter().zip(&self.usage) {
             if usage.must_use && !usage.read {
                 self.env.report(
-                    Diagnostic::error("unused", usage.span, format!("`{}` no se usa", local.name))
-                        .help("bórrala, o escribe `_ = ...` si solo quieres el efecto"),
+                    Diagnostic::error("unused", usage.span, format!("`{}` is never used", local.name))
+                        .help("delete it, or write `_ = ...` if you only want the effect"),
                 );
             } else if usage.must_use && local.mutable && !usage.written {
                 self.env.report(
-                    Diagnostic::error("unused", usage.span, format!("`{}` es `mutable` pero nunca cambia", local.name))
-                        .help("quita `mutable`"),
+                    Diagnostic::error("unused", usage.span, format!("`{}` is `mutable` but never changes", local.name))
+                        .help("remove `mutable`"),
                 );
             }
         }

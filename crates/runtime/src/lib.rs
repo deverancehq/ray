@@ -37,7 +37,7 @@ pub fn objects(cache: &Path, flags: &[&str]) -> Result<Vec<PathBuf>, String> {
     if objects.iter().all(|o| o.exists()) {
         return Ok(objects);
     }
-    let io = |e: std::io::Error| format!("no se pudo preparar el runtime en {}: {e}", directory.display());
+    let io = |e: std::io::Error| format!("could not prepare the runtime in {}: {e}", directory.display());
     std::fs::create_dir_all(&directory).map_err(io)?;
     std::fs::write(directory.join("rose.h"), HEADER).map_err(io)?;
     for ((name, source), object) in SOURCES.iter().zip(&objects) {
@@ -52,9 +52,9 @@ pub fn objects(cache: &Path, flags: &[&str]) -> Result<Vec<PathBuf>, String> {
             .arg("-o")
             .arg(&partial)
             .output()
-            .map_err(|e| format!("no se pudo ejecutar clang (¿está instalado?): {e}"))?;
+            .map_err(|e| format!("could not run clang (is it installed?): {e}"))?;
         if !output.status.success() {
-            return Err(format!("clang falló con el runtime:\n{}", String::from_utf8_lossy(&output.stderr)));
+            return Err(format!("clang failed on the runtime:\n{}", String::from_utf8_lossy(&output.stderr)));
         }
         std::fs::rename(&partial, object).map_err(io)?;
     }

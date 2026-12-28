@@ -9,17 +9,17 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         if arg == "--allow" {
-            allow.push(args.next().ok_or("`--allow` necesita un permiso")?.clone());
+            allow.push(args.next().ok_or("`--allow` needs a permission")?.clone());
         } else {
             specs.push(arg);
         }
     }
-    let [spec] = specs.as_slice() else { return Err("uso: roseline add repo@versión [--allow permiso]".into()) };
+    let [spec] = specs.as_slice() else { return Err("usage: roseline add repo@version [--allow permission]".into()) };
     let spec = add::parse_spec(spec)?;
     let directory = frontend::project()?;
     let manifest = Manifest::read(&directory.join(rose_project::MANIFEST))?;
     if manifest.dependencies.contains_key(&spec.name) {
-        return Err(format!("`{}` ya es una dependencia", spec.name));
+        return Err(format!("`{}` is already a dependency", spec.name));
     }
     let before = add::add(&directory, &spec, &allow)?;
     let restore = || std::fs::write(directory.join(rose_project::MANIFEST), &before);
@@ -30,16 +30,16 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
             return Err(error);
         }
     };
-    println!("añadido {} {}", spec.name, spec.version);
+    println!("added {} {}", spec.name, spec.version);
     let needs = permissions(&graph, &spec.name)?;
     let missing: Vec<&String> = needs.iter().filter(|n| !allow.contains(n)).collect();
     if needs.is_empty() {
-        println!("no pide permisos");
+        println!("it asks for no permissions");
     } else {
-        println!("pide: {}", needs.iter().cloned().collect::<Vec<_>>().join(", "));
+        println!("asks for: {}", needs.iter().cloned().collect::<Vec<_>>().join(", "));
     }
     if !missing.is_empty() {
-        println!("sin conceder: si confías en él, añádelos a su `allow` en roseline.toml");
+        println!("not granted: if you trust it, add them to its `allow` in roseline.toml");
     }
     Ok(ExitCode::SUCCESS)
 }

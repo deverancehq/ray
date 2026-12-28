@@ -13,7 +13,7 @@ impl Lowering<'_, '_> {
         let result = self.body.value(format!("extractvalue {{ i64, i1 }} {pair}, 0"));
         let overflow = self.body.value(format!("extractvalue {{ i64, i1 }} {pair}, 1"));
         let ok = self.body.value(format!("xor i1 {overflow}, true"));
-        self.panic_unless(&ok, "desbordamiento", span);
+        self.panic_unless(&ok, "overflow", span);
         result
     }
 
@@ -22,7 +22,7 @@ impl Lowering<'_, '_> {
         let narrow = self.body.value(format!("trunc i128 {wide} to i64"));
         let back = self.body.value(format!("sext i64 {narrow} to i128"));
         let fits = self.body.value(format!("icmp eq i128 {back}, {wide}"));
-        self.panic_unless(&fits, "desbordamiento", span);
+        self.panic_unless(&fits, "overflow", span);
         narrow
     }
 
@@ -106,7 +106,7 @@ impl Lowering<'_, '_> {
             }
             _ => {
                 let nonzero = self.body.value(format!("icmp ne i64 {r}, 0"));
-                self.panic_unless(&nonzero, "división por cero", span);
+                self.panic_unless(&nonzero, "division by zero", span);
                 let a = self.body.value(format!("sext i64 {l} to i128"));
                 let b = self.body.value(format!("sext i64 {r} to i128"));
                 let dividend = if decimal { self.body.value(format!("mul i128 {a}, {SCALE}")) } else { a };
@@ -136,7 +136,7 @@ impl Lowering<'_, '_> {
         let low = self.body.value(format!("fcmp oge double {a}, -9.2233720368547758e18"));
         let high = self.body.value(format!("fcmp olt double {a}, 9.2233720368547758e18"));
         let fits = self.body.value(format!("and i1 {low}, {high}"));
-        self.panic_unless(&fits, "el número no cabe en Integer", span);
+        self.panic_unless(&fits, "the number does not fit in Integer", span);
         self.body.value(format!("fptosi double {a} to i64"))
     }
 

@@ -8,7 +8,7 @@ type Team { name: Text, members: List<Text>, scores: Map<Text, Integer> }
 
 function check(value: Text): Text fails Oops {
   if value == "bad" {
-    fail Boom(label: "malo {value}")
+    fail Boom(label: "bad {value}")
   }
   return "{value}!"
 }

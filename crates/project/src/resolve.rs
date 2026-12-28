@@ -43,11 +43,11 @@ pub fn resolve(directory: &Path) -> Result<Graph> {
     // At the workspace root every member takes part.
     if directory == root {
         for member in manifest.workspace.iter().flat_map(|w| &w.members) {
-            members.push(root.join(member).canonicalize().map_err(|e| format!("miembro `{member}`: {e}"))?);
+            members.push(root.join(member).canonicalize().map_err(|e| format!("member `{member}`: {e}"))?);
         }
     }
     if members.is_empty() {
-        return Err(format!("{}: falta `[package]`", directory.join(MANIFEST).display()));
+        return Err(format!("{}: missing `[package]`", directory.join(MANIFEST).display()));
     }
     let old = Lock::read(&root)?;
     let mut resolver =
@@ -76,14 +76,14 @@ pub fn resolve(directory: &Path) -> Result<Graph> {
 impl Resolver {
     fn visit(&mut self, directory: &Path, entry: Option<PathBuf>, stack: &mut Vec<PathBuf>) -> Result<usize> {
         if stack.iter().any(|d| d == directory) {
-            return Err(format!("dependencia circular en {}", directory.display()));
+            return Err(format!("circular dependency at {}", directory.display()));
         }
         if let Some(found) = self.packages.iter().position(|p| p.directory == directory) {
             return Ok(found);
         }
         let manifest = Manifest::read(&directory.join(MANIFEST))?;
         let Some(section) = &manifest.package else {
-            return Err(format!("{}: falta `[package]`", directory.join(MANIFEST).display()));
+            return Err(format!("{}: missing `[package]`", directory.join(MANIFEST).display()));
         };
         stack.push(directory.to_path_buf());
         let mut dependencies = Vec::new();
@@ -114,9 +114,9 @@ impl Resolver {
     ) -> Result<usize> {
         match (&dependency.path, &dependency.git) {
             (Some(path), None) => {
-                let target = from.join(path).canonicalize().map_err(|e| format!("dependencia `{name}`: {path}: {e}"))?;
+                let target = from.join(path).canonicalize().map_err(|e| format!("dependency `{name}`: {path}: {e}"))?;
                 if entry.is_some_and(|entry| !target.starts_with(entry)) {
-                    return Err(format!("dependencia `{name}`: sale de su paquete"));
+                    return Err(format!("dependency `{name}`: leaves its package"));
                 }
                 self.visit(&target, entry.cloned(), stack)
             }
@@ -124,12 +124,12 @@ impl Resolver {
                 let version = dependency
                     .version
                     .as_deref()
-                    .ok_or_else(|| format!("dependencia `{name}`: falta `version`"))?;
+                    .ok_or_else(|| format!("dependency `{name}`: missing `version`"))?;
                 let request = Request { git, member: dependency.package.as_deref(), version };
                 let source = request.source();
                 let previous = self.versions.insert(source.clone(), version.to_string());
                 if previous.as_deref().is_some_and(|p| p != version) {
-                    return Err(format!("se piden dos versiones de {source}: {} y {version}", previous.unwrap_or_default()));
+                    return Err(format!("two versions of {source} are requested: {} and {version}", previous.unwrap_or_default()));
                 }
                 let key = (source, version.to_string());
                 let fetched = fetch(&request, self.old.0.get(&key).map(String::as_str))?;
@@ -138,7 +138,7 @@ impl Resolver {
                 let directory = fetched.directory.canonicalize().map_err(|e| e.to_string())?;
                 self.visit(&directory, Some(entry), stack)
             }
-            _ => Err(format!("dependencia `{name}`: usa `path` o `git`, uno de los dos")),
+            _ => Err(format!("dependency `{name}`: use exactly one of `path` or `git`")),
         }
     }
 }

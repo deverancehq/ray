@@ -13,7 +13,7 @@ pub struct Spec {
 
 /// `host/owner/repository[#member]@version`
 pub fn parse_spec(spec: &str) -> Result<Spec> {
-    let usage = "usa `roseline add host/usuario/repo@1.2.0` (o `repo#paquete@1.2.0` para un monorepo)";
+    let usage = "use `roseline add host/user/repo@1.2.0` (or `repo#package@1.2.0` for a monorepo)";
     let (source, version) = spec.rsplit_once('@').ok_or(usage)?;
     let (git, member) = match source.split_once('#') {
         Some((git, member)) => (git, Some(member.to_string())),
@@ -33,7 +33,7 @@ pub fn add(directory: &Path, spec: &Spec, allow: &[String]) -> Result<String> {
     let before = read(&path)?;
     let mut document: DocumentMut = before.parse().map_err(|e| format!("{}: {e}", path.display()))?;
     let table = document.entry("dependencies").or_insert(Item::Table(Table::new()));
-    let table = table.as_table_mut().ok_or("`dependencies` no es una tabla")?;
+    let table = table.as_table_mut().ok_or("`dependencies` is not a table")?;
     let mut entry = InlineTable::new();
     entry.insert("git", spec.git.as_str().into());
     if let Some(member) = &spec.member {

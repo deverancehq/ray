@@ -51,7 +51,7 @@ pub fn load(graph: &Graph) -> Result<Loaded> {
         }
     }
     if loaded.input.modules.is_empty() {
-        return Err("no hay archivos `.rose` en `src/`".into());
+        return Err("there are no `.rose` files in `src/`".into());
     }
     Ok(loaded)
 }
@@ -98,12 +98,12 @@ fn examples(loaded: &mut Loaded, file: &Path, module: &mut Module) {
             });
             let uses = uses.collect::<Vec<_>>().join(", ");
             let uses = if uses.is_empty() { uses } else { format!(" uses {uses}") };
-            let source = format!("test \"ejemplo\"{uses} {{\n{code}\n}}\n");
+            let source = format!("test \"example\"{uses} {{\n{code}\n}}\n");
             synthetic.push((function.name.clone(), source));
         }
     }
     for (name, source) in synthetic {
-        let id = loaded.map.add(format!("{} (ejemplo de {name})", file.display()).into(), source);
+        let id = loaded.map.add(format!("{} (example of {name})", file.display()).into(), source);
         let parsed = rose_syntax::parse(id, &loaded.map.file(id).text);
         loaded.diagnostics.extend(parsed.diagnostics);
         for mut item in parsed.module.items {

@@ -7,7 +7,7 @@ pub fn root() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("ROSELINE_CACHE") {
         return Ok(dir.into());
     }
-    let home = std::env::var_os("HOME").ok_or("HOME no está definido; define ROSELINE_CACHE")?;
+    let home = std::env::var_os("HOME").ok_or("HOME is not set; set ROSELINE_CACHE")?;
     Ok(PathBuf::from(home).join(".cache/roseline"))
 }
 
@@ -25,7 +25,7 @@ pub fn files(directory: &Path) -> Result<Vec<PathBuf>> {
                 continue;
             }
             if kind.is_symlink() {
-                return Err(format!("{}: los paquetes no pueden contener enlaces simbólicos", path.display()));
+                return Err(format!("{}: packages cannot contain symbolic links", path.display()));
             }
             if kind.is_dir() {
                 pending.push(path);

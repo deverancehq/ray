@@ -15,6 +15,6 @@ fn file_argument(args: &[String]) -> Result<Option<PathBuf>, String> {
     match args {
         [] => Ok(None),
         [file] if file.ends_with(".rose") => Ok(Some(file.into())),
-        _ => Err(format!("argumentos no reconocidos: {}", args.join(" "))),
+        _ => Err(format!("unknown arguments: {}", args.join(" "))),
     }
 }

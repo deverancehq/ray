@@ -26,7 +26,7 @@ pub fn open(file: Option<&Path>) -> Result<Target, String> {
 
 pub fn project() -> Result<PathBuf, String> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-    rose_project::find_root(&cwd).ok_or_else(|| "no hay `roseline.toml` aquí; crea uno con `roseline new`".into())
+    rose_project::find_root(&cwd).ok_or_else(|| "there is no `roseline.toml` here; create one with `roseline new`".into())
 }
 
 pub fn check(loaded: &Loaded) -> (Option<Program>, Diagnostics) {

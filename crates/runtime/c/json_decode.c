@@ -39,7 +39,7 @@ static int hex(char c) {
 static bool code_unit(Json *j, unsigned *out) {
     *out = 0;
     for (int i = 0; i < 4; i++) {
-        if (j->at >= j->end || hex(*j->at) < 0) return fail(j, "escape \\u no válido", "");
+        if (j->at >= j->end || hex(*j->at) < 0) return fail(j, "invalid \\u escape", "");
         *out = *out * 16 + (unsigned)hex(*j->at++);
     }
     return true;
@@ -56,7 +56,7 @@ static void utf8(Buffer *b, unsigned c) {
 }
 
 static bool string_body(Json *j, Buffer *b) {
-    if (!eat(j, "\"")) return fail(j, "se esperaba un texto", "");
+    if (!eat(j, "\"")) return fail(j, "expected a text", "");
     while (j->at < j->end) {
         char c = *j->at++;
         if (c == '"') return true;
@@ -74,16 +74,16 @@ static bool string_body(Json *j, Buffer *b) {
             unsigned unit, low;
             if (!code_unit(j, &unit)) return false;
             if (unit >= 0xD800 && unit < 0xDC00) {
-                if (j->end - j->at < 6 || j->at[0] != '\\' || j->at[1] != 'u') return fail(j, "par sustituto incompleto", "");
+                if (j->end - j->at < 6 || j->at[0] != '\\' || j->at[1] != 'u') return fail(j, "incomplete surrogate pair", "");
                 j->at += 2;
                 if (!code_unit(j, &low)) return false;
-                if (low < 0xDC00 || low > 0xDFFF) return fail(j, "par sustituto no válido", "");
+                if (low < 0xDC00 || low > 0xDFFF) return fail(j, "invalid surrogate pair", "");
                 unit = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
             }
             utf8(b, unit);
-        } else return fail(j, "escape no válido", "");
+        } else return fail(j, "invalid escape", "");
     }
-    return fail(j, "texto sin cerrar", "");
+    return fail(j, "unterminated text", "");
 }
 
 static bool number(Json *j, const char **from, const char **to) {
@@ -91,12 +91,12 @@ static bool number(Json *j, const char **from, const char **to) {
     *from = j->at;
     while (j->at < j->end && strchr("+-.eE0123456789", *j->at) && *j->at) j->at++;
     *to = j->at;
-    return *to > *from || fail(j, "se esperaba un número", "");
+    return *to > *from || fail(j, "expected a number", "");
 }
 
 /* Consumes any value; used for fields the type does not have. */
 static bool skip(Json *j) {
-    if (++j->depth > MAX_DEPTH) return fail(j, "JSON demasiado anidado", "");
+    if (++j->depth > MAX_DEPTH) return fail(j, "JSON nested too deeply", "");
     space(j);
     bool ok = true;
     if (j->at < j->end && *j->at == '"') {
@@ -106,16 +106,16 @@ static bool skip(Json *j) {
     } else if (eat(j, "[")) {
         if (!eat(j, "]")) {
             do ok = skip(j); while (ok && eat(j, ","));
-            ok = ok && (eat(j, "]") || fail(j, "falta `]`", ""));
+            ok = ok && (eat(j, "]") || fail(j, "missing `]`", ""));
         }
     } else if (eat(j, "{")) {
         if (!eat(j, "}")) {
             do {
                 Buffer b = {0};
-                ok = string_body(j, &b) && (eat(j, ":") || fail(j, "falta `:`", "")) && skip(j);
+                ok = string_body(j, &b) && (eat(j, ":") || fail(j, "missing `:`", "")) && skip(j);
                 rose_free(b.data);
             } while (ok && eat(j, ","));
-            ok = ok && (eat(j, "}") || fail(j, "falta `}`", ""));
+            ok = ok && (eat(j, "}") || fail(j, "missing `}`", ""));
         }
     } else if (!eat(j, "true") && !eat(j, "false") && !eat(j, "null")) {
         const char *a, *b;
@@ -129,23 +129,23 @@ static bool value(Json *j, const RoseType *t, Val *out);
 
 /* Reads the object starting at `j->at` into the fields of `variant`. */
 static bool fields(Json *j, const RoseVariant *variant, Val *out, bool *seen) {
-    if (!eat(j, "{")) return fail(j, "se esperaba un objeto para ", variant->name);
+    if (!eat(j, "{")) return fail(j, "expected an object for ", variant->name);
     if (!eat(j, "}")) {
         do {
             Buffer key = {0};
-            if (!string_body(j, &key) || !(eat(j, ":") || fail(j, "falta `:`", ""))) { rose_free(key.data); return false; }
+            if (!string_body(j, &key) || !(eat(j, ":") || fail(j, "missing `:`", ""))) { rose_free(key.data); return false; }
             int64_t i = 0;
             while (i < variant->count && !(key.data && !strcmp(key.data, variant->fields[i].name))) i++;
             rose_free(key.data);
             if (i == variant->count) { if (!skip(j)) return false; continue; }
-            if (seen[i]) return fail(j, "campo repetido: ", variant->fields[i].name);
+            if (seen[i]) return fail(j, "duplicate field: ", variant->fields[i].name);
             if (!value(j, variant->fields[i].type, &out[i])) return false;
             seen[i] = true;
         } while (eat(j, ","));
-        if (!eat(j, "}")) return fail(j, "falta `}`", "");
+        if (!eat(j, "}")) return fail(j, "missing `}`", "");
     }
     for (int64_t i = 0; i < variant->count; i++)
-        if (!seen[i] && variant->fields[i].type->kind != K_OPTIONAL) return fail(j, "falta el campo ", variant->fields[i].name);
+        if (!seen[i] && variant->fields[i].type->kind != K_OPTIONAL) return fail(j, "missing field ", variant->fields[i].name);
     return true;
 }
 
@@ -159,7 +159,7 @@ static bool structure(Json *j, const RoseVariant *variant, Val *slots) {
 /* The `kind` field picks the variant; it may appear anywhere in the object. */
 static bool variant_of(Json *j, const RoseType *t, int64_t *tag) {
     Json probe = *j;
-    if (!eat(&probe, "{")) return fail(j, "se esperaba un objeto para ", t->name);
+    if (!eat(&probe, "{")) return fail(j, "expected an object for ", t->name);
     while (!eat(&probe, "}")) {
         Buffer key = {0};
         bool ok = string_body(&probe, &key) && eat(&probe, ":");
@@ -172,30 +172,30 @@ static bool variant_of(Json *j, const RoseType *t, int64_t *tag) {
             for (int64_t i = 0; ok && name.data && i < t->count; i++)
                 if (!strcmp(name.data, t->variants[i].name)) { *tag = i; rose_free(name.data); return true; }
             rose_free(name.data);
-            return fail(j, "`kind` desconocido para ", t->name);
+            return fail(j, "unknown `kind` for ", t->name);
         }
         if (!skip(&probe)) break;
         eat(&probe, ",");
     }
-    return fail(j, "falta `kind` en ", t->name);
+    return fail(j, "missing `kind` in ", t->name);
 }
 
 static bool value(Json *j, const RoseType *t, Val *out) {
-    if (++j->depth > MAX_DEPTH) return fail(j, "JSON demasiado anidado", "");
+    if (++j->depth > MAX_DEPTH) return fail(j, "JSON nested too deeply", "");
     bool ok = false;
     switch (t->kind) {
-    case K_UNIT: ok = eat(j, "null") || fail(j, "se esperaba null", ""); break;
+    case K_UNIT: ok = eat(j, "null") || fail(j, "expected null", ""); break;
     case K_BOOLEAN:
         if (eat(j, "true")) { *out = 1; ok = true; }
         else if (eat(j, "false")) { *out = 0; ok = true; }
-        else fail(j, "se esperaba true o false", "");
+        else fail(j, "expected true or false", "");
         break;
     case K_INTEGER: case K_DECIMAL: case K_FLOAT: {
         const char *from, *to;
         if (!number(j, &from, &to)) break;
         char text[64];
         size_t n = (size_t)(to - from);
-        if (n >= sizeof text) { fail(j, "número demasiado largo", ""); break; }
+        if (n >= sizeof text) { fail(j, "number too long", ""); break; }
         memcpy(text, from, n);
         text[n] = 0;
         char *end = text;
@@ -210,7 +210,7 @@ static bool value(Json *j, const RoseType *t, Val *out) {
             ok = end == text + n && __builtin_isfinite(d);
             memcpy(out, &d, 8);
         }
-        if (!ok) fail(j, "número no válido para ", t->name);
+        if (!ok) fail(j, "invalid number for ", t->name);
         break;
     }
     case K_TEXT: {
@@ -221,7 +221,7 @@ static bool value(Json *j, const RoseType *t, Val *out) {
         break;
     }
     case K_LIST: {
-        if (!eat(j, "[")) { fail(j, "se esperaba una lista", ""); break; }
+        if (!eat(j, "[")) { fail(j, "expected a list", ""); break; }
         Val list = rose_list_new(0);
         ok = true;
         if (!eat(j, "]")) {
@@ -230,33 +230,33 @@ static bool value(Json *j, const RoseType *t, Val *out) {
                 ok = value(j, t->a, &item);
                 if (ok) rose_list_push(list, item);
             } while (ok && eat(j, ","));
-            ok = ok && (eat(j, "]") || fail(j, "falta `]`", ""));
+            ok = ok && (eat(j, "]") || fail(j, "missing `]`", ""));
         }
         if (ok) *out = list;
         else rose_release(list, t);
         break;
     }
     case K_MAP: {
-        if (!eat(j, "{")) { fail(j, "se esperaba un objeto", ""); break; }
+        if (!eat(j, "{")) { fail(j, "expected an object", ""); break; }
         Val map = rose_map_new(t->a->kind == K_TEXT);
         ok = true;
         if (!eat(j, "}")) {
             do {
                 Buffer key = {0};
                 Val k = 0, v = 0;
-                ok = string_body(j, &key) && (eat(j, ":") || fail(j, "falta `:`", ""));
+                ok = string_body(j, &key) && (eat(j, ":") || fail(j, "missing `:`", ""));
                 if (ok && t->a->kind != K_TEXT) {
                     char *end;
                     errno = 0;
                     k = key.data ? strtoll(key.data, &end, 10) : 0;
-                    ok = (key.data && !errno && !*end) || fail(j, "clave numérica no válida", "");
+                    ok = (key.data && !errno && !*end) || fail(j, "invalid numeric key", "");
                 }
                 ok = ok && value(j, t->b, &v);
                 if (ok && t->a->kind == K_TEXT) k = rose_text(key.data ? key.data : "", (int64_t)key.len);
                 rose_free(key.data);
                 if (ok) rose_map_set(map, k, v, t);
             } while (ok && eat(j, ","));
-            ok = ok && (eat(j, "}") || fail(j, "falta `}`", ""));
+            ok = ok && (eat(j, "}") || fail(j, "missing `}`", ""));
         }
         if (ok) *out = map;
         else rose_release(map, t);
@@ -303,7 +303,7 @@ Val rose_response_json(Val response, const RoseType *t, Val *error) {
     if (ok) {
         space(&j);
         if (j.at != j.end) {
-            ok = fail(&j, "sobra texto tras el JSON", "");
+            ok = fail(&j, "unexpected text after the JSON", "");
             rose_release(out, t);
         }
     }

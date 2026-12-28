@@ -29,7 +29,7 @@ impl FnContext<'_, '_> {
                     _ => value,
                 };
                 if !matches!(repr(self.env, &value.ty), Type::Integer | Type::Decimal | Type::Float | Type::Unknown) {
-                    self.error("type", span, "solo se niegan números");
+                    self.error("type", span, "only numbers can be negated");
                 }
                 let ty = value.ty.clone();
                 node(ExprKind::Negate(Box::new(value)), ty, span)
@@ -77,9 +77,9 @@ impl FnContext<'_, '_> {
         };
         if !valid {
             let name = self.env.type_name(&l.ty);
-            let mut d = Diagnostic::error("type", span, format!("`{}` no sirve para `{name}`", op.symbol()));
+            let mut d = Diagnostic::error("type", span, format!("`{}` does not work on `{name}`", op.symbol()));
             if base == Type::Text && op == A::Add {
-                d = d.help("concatena con interpolación: \"{a}{b}\"");
+                d = d.help("join texts with interpolation: \"{a}{b}\"");
             }
             self.env.report(d);
         }

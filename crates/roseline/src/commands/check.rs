@@ -21,10 +21,10 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         if json {
             println!("{}", render_json(&target.loaded.map, &diagnostics));
         } else if diagnostics.is_empty() {
-            println!("sin errores");
+            println!("no errors");
         } else {
             eprint!("{}", render_human(&target.loaded.map, &diagnostics));
-            eprintln!("{} errores", diagnostics.len());
+            eprintln!("{} errors", diagnostics.len());
         }
         return Ok(if diagnostics.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE });
     }

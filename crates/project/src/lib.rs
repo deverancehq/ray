@@ -18,11 +18,11 @@ pub const MANIFEST: &str = "roseline.toml";
 pub type Result<T> = std::result::Result<T, String>;
 
 pub(crate) fn read(path: &Path) -> Result<String> {
-    std::fs::read_to_string(path).map_err(|e| format!("no se pudo leer {}: {e}", path.display()))
+    std::fs::read_to_string(path).map_err(|e| format!("could not read {}: {e}", path.display()))
 }
 
 pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
-    std::fs::write(path, text).map_err(|e| format!("no se pudo escribir {}: {e}", path.display()))
+    std::fs::write(path, text).map_err(|e| format!("could not write {}: {e}", path.display()))
 }
 
 /// The closest directory at or above `from` with a manifest.

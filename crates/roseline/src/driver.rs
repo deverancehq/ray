@@ -16,11 +16,11 @@ pub fn compile(target: &Target, entry: Entry, profile: Profile, output: &Path) -
     let (program, diagnostics) = frontend::check(&target.loaded);
     let Some(program) = program else {
         eprint!("{}", render_human(&target.loaded.map, &diagnostics));
-        eprintln!("{} errores", diagnostics.len());
+        eprintln!("{} errors", diagnostics.len());
         return Ok(false);
     };
     if entry == Entry::Main && program.main.is_none() {
-        return Err("no hay `function main()` en src/main.rose".into());
+        return Err("there is no `function main()` in src/main.rose".into());
     }
     let map = &target.loaded.map;
     let location = |span: rose_source::Span| {
@@ -56,10 +56,10 @@ pub fn compile(target: &Target, entry: Entry, profile: Profile, output: &Path) -
         .arg("-o")
         .arg(output)
         .output()
-        .map_err(|e| format!("no se pudo ejecutar clang (¿está instalado?): {e}"))?;
+        .map_err(|e| format!("could not run clang (is it installed?): {e}"))?;
     if !result.status.success() {
         return Err(format!(
-            "clang rechazó el código generado; es un fallo de Roseline ({}):\n{}",
+            "clang rejected the generated code; this is a Roseline bug ({}):\n{}",
             source.display(),
             String::from_utf8_lossy(&result.stderr)
         ));
@@ -71,7 +71,7 @@ fn cache_directory() -> Result<PathBuf, String> {
     if let Some(dir) = std::env::var_os("ROSELINE_CACHE") {
         return Ok(dir.into());
     }
-    let home = std::env::var_os("HOME").ok_or("HOME no está definido; define ROSELINE_CACHE")?;
+    let home = std::env::var_os("HOME").ok_or("HOME is not set; set ROSELINE_CACHE")?;
     Ok(PathBuf::from(home).join(".cache/roseline"))
 }
 

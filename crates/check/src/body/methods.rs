@@ -49,12 +49,12 @@ impl FnContext<'_, '_> {
         }
         if receiver.ty == Type::Named(HTTP_RESPONSE) && name == "json" {
             let [target] = type_args else {
-                self.error("type", span, "indica el tipo: `.json<Tipo>()`");
+                self.error("type", span, "state the type: `.json<Type>()`");
                 return unknown(span);
             };
             let ty = types::resolve(self.env, self.module, target);
             if !args.is_empty() {
-                self.error("type", span, "`json<T>()` no lleva argumentos");
+                self.error("type", span, "`json<T>()` takes no arguments");
             }
             let mut call = node(
                 ExprKind::Builtin { builtin: Builtin::ResponseJson, args: vec![receiver], hosts: Vec::new() },
@@ -67,13 +67,13 @@ impl FnContext<'_, '_> {
         let base = repr(self.env, &receiver.ty);
         let Some((builtin, params, ret)) = signature(&base, name) else {
             let ty = self.env.type_name(&receiver.ty);
-            let mut d = Diagnostic::error("type", name_span, format!("`{ty}` no tiene el método `{name}`"));
+            let mut d = Diagnostic::error("type", name_span, format!("`{ty}` has no method `{name}`"));
             d = d.help(match name {
-                "push" | "pop" | "remove" => "cambia una variable, así que va solo en su línea",
-                "length" => "es una propiedad: sin paréntesis",
-                "map" | "filter" | "reduce" | "forEach" => "no hay funciones anónimas: usa `for`",
-                "toString" => "usa `Text(valor)`",
-                _ => "consulta `roseline doc` para ver los métodos",
+                "push" | "pop" | "remove" => "it changes a variable, so it goes on its own line",
+                "length" => "it is a property: no parentheses",
+                "map" | "filter" | "reduce" | "forEach" => "there are no anonymous functions: use `for`",
+                "toString" => "use `Text(value)`",
+                _ => "run `roseline doc` to see the methods",
             });
             self.env.report(d);
             return unknown(span);

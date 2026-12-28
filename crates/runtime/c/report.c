@@ -5,7 +5,7 @@
 
 _Noreturn void rose_panic(const char *message, const char *at) {
     fflush(stdout);
-    fprintf(stderr, "panic: %s%s%s\n", message, *at ? " en " : "", at);
+    fprintf(stderr, "panic: %s%s%s\n", message, *at ? " at " : "", at);
     _Exit(101);
 }
 
@@ -40,7 +40,7 @@ void rose_test_begin(const char *name) {
 
 static void fail_header(const char *at) {
     fflush(stdout);
-    if (!current_failed) printf("FALLA  %s\n", current);
+    if (!current_failed) printf("FAIL   %s\n", current);
     current_failed = true;
     printf("       %s: ", at);
 }
@@ -52,7 +52,7 @@ void rose_test_fail(const char *message, const char *at) {
 
 void rose_test_error(Val error, const RoseType *t, const char *at) {
     fail_header(at);
-    fputs("error sin manejar: ", stdout);
+    fputs("unhandled error: ", stdout);
     print_value(stdout, error, t);
     fputc('\n', stdout);
     rose_release(error, t);
@@ -64,6 +64,6 @@ void rose_test_end(void) {
 }
 
 int rose_test_summary(void) {
-    printf("\n%d correctos, %d fallidos\n", passed, failed);
+    printf("\n%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

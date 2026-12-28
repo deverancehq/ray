@@ -1,8 +1,8 @@
-ok     un usuario inexistente
-ok     correo
-FALLA  falla a propósito
-       errors.rose:64: `expect` no se cumple
-FALLA  error sin manejar
-       errors.rose:68: error sin manejar: Broken(reason: "roto 2", code: 7)
+ok     an unknown user
+ok     email
+FAIL   fails on purpose
+       errors.rose:64: `expect` failed
+FAIL   unhandled error
+       errors.rose:68: unhandled error: Broken(reason: "broken 2", code: 7)
 
-2 correctos, 2 fallidos
+2 passed, 2 failed
