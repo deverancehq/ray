@@ -76,7 +76,14 @@ pub fn check_all(env: &mut Env) {
             }
         }
     }
-    instances(env);
+    // Dispatchers ask for methods of generic types, which may bring more
+    // implementers.
+    loop {
+        instances(env);
+        if !crate::interfaces::complete(env) && env.queue.is_empty() {
+            break;
+        }
+    }
 }
 
 /// Checks each requested instance; instances may request more.

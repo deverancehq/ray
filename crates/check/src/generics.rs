@@ -17,6 +17,7 @@ pub fn opaques(env: &mut Env, params: &[(String, Span)]) -> Vec<usize> {
         .iter()
         .map(|(name, _)| {
             env.program.types.push(TypeDef { name: name.clone(), kind: TypeKind::Union(Vec::new()) });
+            env.opaques.push(env.program.types.len() - 1);
             env.program.types.len() - 1
         })
         .collect()
@@ -79,6 +80,9 @@ fn fill(env: &mut Env, id: usize) {
         TypeKind::Handle => TypeKind::Handle,
     };
     env.program.types[id].kind = kind;
+    if env.interfaces_ready {
+        crate::interfaces::adopt(env, id);
+    }
 }
 
 pub fn substitute(env: &mut Env, ty: &Type, bound: &Bindings) -> Type {
@@ -162,6 +166,19 @@ pub fn unify(env: &Env, pattern: &Type, actual: &Type, variables: &[usize], boun
                 if pt == at {
                     for (p, a) in pa.iter().zip(aa) {
                         unify(env, p, a, variables, bound);
+                    }
+                } else {
+                    // A type that is `Collection<Integer>` where `Collection<T>` is asked.
+                    for found in env.implements.get(a).into_iter().flatten() {
+                        if env.instance_of.get(found).is_some_and(|(t, _)| t == pt) {
+                            unify(env, pattern, &Type::Named(*found), variables, bound);
+                        }
+                    }
+                }
+            } else if env.instance_of.contains_key(p) {
+                for found in env.implements.get(a).into_iter().flatten() {
+                    if env.instance_of.get(found).map(|i| i.0) == env.instance_of.get(p).map(|i| i.0) {
+                        unify(env, pattern, &Type::Named(*found), variables, bound);
                     }
                 }
             }

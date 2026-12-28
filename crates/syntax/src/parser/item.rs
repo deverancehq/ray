@@ -152,6 +152,7 @@ impl Parser<'_> {
 
     fn interface(&mut self) -> Result<TypeDecl> {
         let (name, name_span) = self.ident("the interface name")?;
+        let type_params = self.type_params()?;
         let open = self.expect("{")?;
         let mut methods = Vec::new();
         while !self.eat("}") {
@@ -163,7 +164,7 @@ impl Parser<'_> {
             methods.push(self.method()?);
         }
         let def = TypeDef::Interface(methods);
-        Ok(TypeDecl { name, name_span, type_params: Vec::new(), def, implements: Vec::new() })
+        Ok(TypeDecl { name, name_span, type_params, def, implements: Vec::new() })
     }
 
     /// `name(self, a: A): R fails E uses p`

@@ -96,6 +96,13 @@ pub struct Env<'a> {
     /// Instances created before their generic type was defined.
     pub pending_types: Vec<usize>,
     pub types_defined: bool,
+    /// Interface templates are read: their instances can be made.
+    pub interfaces_ready: bool,
+    /// Every type parameter there is, standing for any type.
+    pub opaques: Vec<usize>,
+    pub dispatchers_ready: bool,
+    /// Generic type to what it says it is, over its opaque parameters.
+    pub generic_implements: HashMap<usize, Vec<Type>>,
     /// Fields, variants and implementers are all known.
     pub types_complete: bool,
     pub expanded_too_far: bool,
@@ -153,6 +160,10 @@ impl<'a> Env<'a> {
             instance_of: HashMap::new(),
             pending_types: Vec::new(),
             types_defined: false,
+            interfaces_ready: false,
+            opaques: Vec::new(),
+            dispatchers_ready: false,
+            generic_implements: HashMap::new(),
             types_complete: false,
             expanded_too_far: false,
             key_checks: Vec::new(),

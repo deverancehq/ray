@@ -124,7 +124,23 @@ shapes: List<Shape> = [Square(side: 2)]
 
 A type says what it is with `is`, after its declaration; several go separated by commas. Each method is a function in the file of the type, whose first parameter is that type and whose others, result and error match the method's. It may fail less and use fewer permissions, never more: a caller through the interface only sees what the interface says.
 
-In text and JSON a value of an interface is the value inside it, and it cannot be read back from JSON. A value of an interface is one of the types that declare it, and `value.method()` calls the right one, directly and without tables. `<T: Shape>` bounds a type parameter the same way. Generic types cannot declare an interface.
+In text and JSON a value of an interface is the value inside it, and it cannot be read back from JSON. A value of an interface is one of the types that declare it, and `value.method()` calls the right one, directly and without tables. `<T: Shape>` bounds a type parameter the same way.
+
+A generic type may be one, and an interface may have type parameters of its own:
+
+```rose
+interface Collection<T> {
+  item(self, index: Integer): T?
+}
+
+type Buffer<T> { items: List<T> } is Collection<T>
+
+function item<T>(buffer: Buffer<T>, index: Integer): T? {
+  return buffer.items.get(index)
+}
+
+words: Collection<Text> = Buffer(items: ["a"])
+```
 
 ## Records and variants
 

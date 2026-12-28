@@ -231,7 +231,7 @@ fn can_overload(env: &Env, module: usize, first: usize, new: usize) -> bool {
     let own = |f: usize| {
         let ty = env.receiver(f)?;
         let here = env.type_module.get(&ty) == Some(&module);
-        (here && !env.generics.contains_key(&f) && !env.generic_types.contains_key(&ty)).then_some(ty)
+        here.then_some(ty)
     };
     let Some(ty) = own(new) else { return false };
     env.overloads(first).into_iter().all(|f| own(f).is_some_and(|other| other != ty))

@@ -62,7 +62,7 @@ impl Printer<'_> {
             return;
         }
         if let TypeDef::Interface(methods) = &decl.def {
-            return self.interface(&decl.name, methods, item.span.end);
+            return self.interface(decl, methods, item.span.end);
         }
         self.push(&format!("type {}", decl.name));
         self.type_params(&decl.type_params);
@@ -101,8 +101,10 @@ impl Printer<'_> {
         }
     }
 
-    fn interface(&mut self, name: &str, methods: &[MethodSig], end: u32) {
-        self.push(&format!("interface {name} {{"));
+    fn interface(&mut self, decl: &TypeDecl, methods: &[MethodSig], end: u32) {
+        self.push(&format!("interface {}", decl.name));
+        self.type_params(&decl.type_params);
+        self.push(" {");
         self.indent += 1;
         for method in methods {
             self.start_line(method.span.start);

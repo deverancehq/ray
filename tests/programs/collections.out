@@ -1,0 +1,9 @@
+b
+d
+empty
+3
+1
+2
+1
+7
+[Buffer(items: [1, 2, 3]), Buffer(items: ["x"]), Pair(first: "y", second: "z")]
