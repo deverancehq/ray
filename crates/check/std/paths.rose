@@ -1,0 +1,41 @@
+/// `second` inside `first`; an absolute `second` stands alone.
+public function join(first: Text, second: Text): Text {
+  if second.startsWith("/") || first == "" {
+    return second
+  }
+  if first.endsWith("/") {
+    return "{first}{second}"
+  }
+  return "{first}/{second}"
+}
+
+/// The last part, after the final `/`.
+public function name(path: Text): Text {
+  parts = path.split("/")
+  return parts[parts.length - 1]
+}
+
+/// Everything before the last part.
+public function parent(path: Text): Text {
+  cut = path.length - name(path).length - 1
+  if cut < 0 {
+    return ""
+  }
+  if cut == 0 {
+    return "/"
+  }
+  return path.slice(from: 0, to: cut)
+}
+
+/// What follows the last dot of the name; `none` without one.
+public function extension(path: Text): Text? {
+  parts = name(path).split(".")
+  if parts.length < 2 || parts.length == 2 && parts[0] == "" {
+    return none
+  }
+  return parts[parts.length - 1]
+}
+
+public function isAbsolute(path: Text): Boolean {
+  return path.startsWith("/")
+}

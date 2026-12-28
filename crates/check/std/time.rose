@@ -1,0 +1,223 @@
+/// A moment: milliseconds since 1970 in UTC. It has no time zone.
+public type Instant = Integer
+
+/// A length of time, in milliseconds.
+public type Duration = Integer
+
+public type Weekday = Monday | Tuesday | Wednesday | Thursday | Friday | Saturday | Sunday
+
+/// A date and time as read on a wall.
+public type Calendar {
+  year: Integer,
+  month: Integer,
+  day: Integer,
+  hour: Integer,
+  minute: Integer,
+  second: Integer,
+  millisecond: Integer,
+  weekday: Weekday,
+}
+
+public type Error { message: Text }
+
+public native function now(): Instant uses clock
+
+public native function sleep(duration: Duration) uses clock
+
+public function milliseconds(count: Integer): Duration {
+  return Duration(count)
+}
+
+public function seconds(count: Integer): Duration {
+  return Duration(count * 1000)
+}
+
+public function minutes(count: Integer): Duration {
+  return Duration(count * 60000)
+}
+
+public function hours(count: Integer): Duration {
+  return Duration(count * 3600000)
+}
+
+public function days(count: Integer): Duration {
+  return Duration(count * 86400000)
+}
+
+public function add(instant: Instant, duration: Duration): Instant {
+  return Instant(Integer(instant) + Integer(duration))
+}
+
+public function subtract(instant: Instant, duration: Duration): Instant {
+  return Instant(Integer(instant) - Integer(duration))
+}
+
+/// The time from `start` to `end`.
+public function between(start: Instant, end: Instant): Duration {
+  return Duration(Integer(end) - Integer(start))
+}
+
+/// How far ahead of UTC the clocks of a zone such as `Europe/Madrid` are.
+public native function offset(instant: Instant, zone: Text): Duration fails Error
+
+/// The date and time in UTC.
+public function calendar(instant: Instant): Calendar {
+  total = Integer(instant)
+  day = divide(value: total, by: 86400000)
+  within = total - day * 86400000
+  shifted = day + 719468
+  era = divide(value: shifted, by: 146097)
+  ofEra = shifted - era * 146097
+  yearOfEra = (ofEra - ofEra / 1460 + ofEra / 36524 - ofEra / 146096) / 365
+  ofYear = ofEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
+  fromMarch = (5 * ofYear + 2) / 153
+  month = match fromMarch < 10 {
+    true => fromMarch + 3
+    _ => fromMarch - 9
+  }
+  year = match month <= 2 {
+    true => yearOfEra + era * 400 + 1
+    _ => yearOfEra + era * 400
+  }
+  return Calendar(
+    year: year,
+    month: month,
+    day: ofYear - (153 * fromMarch + 2) / 5 + 1,
+    hour: within / 3600000,
+    minute: within / 60000 % 60,
+    second: within / 1000 % 60,
+    millisecond: within % 1000,
+    weekday: weekday(day),
+  )
+}
+
+/// The date and time on the clocks of `zone`.
+public function calendarIn(instant: Instant, zone: Text): Calendar fails Error {
+  ahead = try offset(instant: instant, zone: zone)
+  return calendar(add(instant: instant, duration: ahead))
+}
+
+/// The moment a date and time in UTC name. The weekday is not read.
+public function fromCalendar(date: Calendar): Instant {
+  year = match date.month <= 2 {
+    true => date.year - 1
+    _ => date.year
+  }
+  era = divide(value: year, by: 400)
+  ofEra = year - era * 400
+  fromMarch = (date.month + 9) % 12
+  ofYear = (153 * fromMarch + 2) / 5 + date.day - 1
+  day = era * 146097 + ofEra * 365 + ofEra / 4 - ofEra / 100 + ofYear - 719468
+  within = date.hour * 3600000 + date.minute * 60000 + date.second * 1000 + date.millisecond
+  return Instant(day * 86400000 + within)
+}
+
+/// ISO 8601 in UTC, such as `2026-12-28T09:30:00Z`.
+public function format(instant: Instant): Text {
+  date = calendar(instant)
+  day = "{digits(value: date.year, width: 4)}-{digits(value: date.month, width: 2)}-{digits(value: date.day, width: 2)}"
+  clock = "{digits(value: date.hour, width: 2)}:{digits(value: date.minute, width: 2)}:{digits(value: date.second, width: 2)}"
+  return "{day}T{clock}Z"
+}
+
+/// Reads `2026-12-28`, `2026-12-28T09:30:00Z` or one with `+02:00`.
+public function parse(written: Text): Instant? {
+  if written.length < 10 {
+    return none
+  }
+  if written.slice(from: 4, to: 5) != "-" || written.slice(from: 7, to: 8) != "-" {
+    return none
+  }
+  year = number(written: written, from: 0, to: 4)
+  month = number(written: written, from: 5, to: 7)
+  day = number(written: written, from: 8, to: 10)
+  if year < 0 || month < 1 || month > 12 || day < 1 || day > 31 {
+    return none
+  }
+  mutable hour = 0
+  mutable minute = 0
+  mutable second = 0
+  mutable ahead = 0
+  if written.length > 10 {
+    if written.length < 20 || written.slice(from: 10, to: 11) != "T" {
+      return none
+    }
+    hour = number(written: written, from: 11, to: 13)
+    minute = number(written: written, from: 14, to: 16)
+    second = number(written: written, from: 17, to: 19)
+    zone = written.slice(from: 19, to: written.length)
+    if zone != "Z" {
+      sign = zone.slice(from: 0, to: 1)
+      hours = number(written: zone, from: 1, to: 3)
+      minutes = number(written: zone, from: 4, to: 6)
+      if zone.length != 6 || sign != "+" && sign != "-" || hours < 0 || minutes < 0 {
+        return none
+      }
+      ahead = hours * 3600000 + minutes * 60000
+      if sign == "-" {
+        ahead = -ahead
+      }
+    }
+  }
+  if hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60 {
+    return none
+  }
+  date = Calendar(
+    year: year,
+    month: month,
+    day: day,
+    hour: hour,
+    minute: minute,
+    second: second,
+    millisecond: 0,
+    weekday: Monday,
+  )
+  instant = fromCalendar(date)
+  // A day the month does not have would roll into the next one.
+  if calendar(instant).day != day {
+    return none
+  }
+  return subtract(instant: instant, duration: Duration(ahead))
+}
+
+/// The digits between two positions, or -1.
+function number(written: Text, from: Integer, to: Integer): Integer {
+  part = written.slice(from: from, to: to)
+  if part.length != to - from || part.startsWith("-") {
+    return -1
+  }
+  return match part.toInteger() {
+    value: Integer => value
+    none => -1
+  }
+}
+
+function digits(value: Integer, width: Integer): Text {
+  mutable written = "{value}"
+  while written.length < width {
+    written = "0{written}"
+  }
+  return written
+}
+
+/// Division that rounds down also below zero.
+function divide(value: Integer, by: Integer): Integer {
+  quotient = value / by
+  if value % by < 0 {
+    return quotient - 1
+  }
+  return quotient
+}
+
+function weekday(day: Integer): Weekday {
+  // 1970-01-01 was a Thursday.
+  return match ((day + 3) % 7 + 7) % 7 {
+    0 => Monday
+    1 => Tuesday
+    2 => Wednesday
+    3 => Thursday
+    4 => Friday
+    5 => Saturday
+    _ => Sunday
+  }
+}

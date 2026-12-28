@@ -1,4 +1,4 @@
-import std.process
+import process
 
 /// Read at run time, so that no optimiser can assume anything about it.
 function input(): Integer uses process {

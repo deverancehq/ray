@@ -7,6 +7,7 @@ static int64_t live;
 /* Set before `main` when the leak detector is on. */
 static bool counting;
 const RoseType rose_type_text = { K_TEXT, "Text", 0, 0, 0, 0 };
+const RoseType rose_type_integer = { K_INTEGER, "Integer", 0, 0, 0, 0 };
 
 void *rose_alloc(size_t size) {
     void *p = calloc(1, size ? size : 1);

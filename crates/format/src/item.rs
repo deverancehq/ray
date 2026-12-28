@@ -132,7 +132,14 @@ impl Printer<'_> {
             self.push("native ");
         }
         self.push(&format!("function {}", f.name));
-        self.type_params(&f.type_params);
+        if !f.type_params.is_empty() {
+            self.list(("<", ">"), &f.type_params, false, |p| p.1, |printer, p| {
+                printer.push(&p.0);
+                if let Some(bound) = f.bounds.iter().find(|b| b.0 == p.0) {
+                    printer.push(&format!(": {}", bound.1));
+                }
+            });
+        }
         let multiline = f.params.first().is_some_and(|p| self.broken(f.name_span.end, p.span.start));
         self.list(("(", ")"), &f.params, multiline, |p| p.span.to(p.ty.span), |printer, p| {
             printer.push(&format!("{}: ", p.name));

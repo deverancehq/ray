@@ -50,7 +50,13 @@ impl Lowering<'_, '_> {
                 }
                 self.user_call(*function, args, None)
             }
-            ExprKind::Builtin { builtin, args, hosts } => self.builtin(e, *builtin, args, hosts, None),
+            ExprKind::Builtin { builtin, args } => self.builtin(e, *builtin, args, None),
+            ExprKind::Native { symbol, args, describe, hosts } => {
+                if e.fails.is_some() {
+                    unreachable!("fallible calls are lowered through `fallible`");
+                }
+                self.native(symbol, args, describe, hosts.as_deref(), None)
+            }
             ExprKind::Record { fields, .. } => {
                 let values = self.arguments(fields);
                 let record = self.call("rose_record", &[("i64", &values.len().to_string())]);
@@ -175,7 +181,10 @@ impl Lowering<'_, '_> {
         self.store("0", &slot);
         let result = match &e.kind {
             ExprKind::Call { function, args } => self.user_call(*function, args, Some(&slot)),
-            ExprKind::Builtin { builtin, args, hosts } => self.builtin(e, *builtin, args, hosts, Some(&slot)),
+            ExprKind::Builtin { builtin, args } => self.builtin(e, *builtin, args, Some(&slot)),
+            ExprKind::Native { symbol, args, describe, hosts } => {
+                self.native(symbol, args, describe, hosts.as_deref(), Some(&slot))
+            }
             ExprKind::Apply { callee, args } => self.apply(callee, args, Some(&slot)),
             _ => unreachable!("only calls can fail"),
         };

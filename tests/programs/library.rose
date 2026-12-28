@@ -1,5 +1,5 @@
-import std.math
-import std.process
+import math
+import process
 
 type Item { name: Text, price: Decimal }
 

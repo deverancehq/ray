@@ -122,7 +122,18 @@ impl Parser<'_> {
 
     fn function(&mut self, native: bool) -> Result<Function> {
         let (name, name_span) = self.ident("the function name")?;
-        let type_params = self.type_params()?;
+        let mut bounds = Vec::new();
+        let type_params = if self.eat("<") {
+            self.list(">", |p| {
+                let (name, span) = p.ident("a type parameter")?;
+                if p.eat(":") {
+                    bounds.push((name.clone(), p.ident("`Number` or `Ordered`")?.0));
+                }
+                Ok((name, span))
+            })?
+        } else {
+            Vec::new()
+        };
         self.expect("(")?;
         let params = self.list(")", |p| {
             let field = p.field()?;
@@ -140,7 +151,7 @@ impl Parser<'_> {
             return Err(self.error("`fails` goes before `uses`").help("write `function name(): Result fails Error uses console`"));
         }
         let body = if native { Block { stmts: Vec::new(), span: self.previous_span() } } else { self.block()? };
-        Ok(Function { name, name_span, type_params, params, ret, fails, uses, fails_at, signature_end, native, body })
+        Ok(Function { name, name_span, type_params, params, ret, fails, uses, fails_at, signature_end, bounds, native, body })
     }
 
     fn test(&mut self) -> Result<Function> {
@@ -156,7 +167,7 @@ impl Parser<'_> {
         let mut signature_end = name_span.end;
         let uses = self.uses(&mut signature_end)?;
         let body = self.block()?;
-        Ok(Function { name, name_span, type_params: Vec::new(), params: Vec::new(), ret: None, fails: None, uses, fails_at: signature_end, signature_end, native: false, body })
+        Ok(Function { name, name_span, type_params: Vec::new(), params: Vec::new(), ret: None, fails: None, uses, fails_at: signature_end, signature_end, bounds: Vec::new(), native: false, body })
     }
 
     fn uses(&mut self, signature_end: &mut u32) -> Result<Vec<Permission>> {

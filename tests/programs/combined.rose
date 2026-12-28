@@ -1,4 +1,4 @@
-import std.clock
+import time
 
 type Failure = Empty | Negative(value: Integer)
 
@@ -49,7 +49,7 @@ function main() uses clock, console {
   numbers = [1, 2, 3]
   parallel {
     a = numbers.map(n => {
-      clock.sleep(1)
+      time.sleep(1)
       return n * 2
     })
     b = numbers.map(n => match n {

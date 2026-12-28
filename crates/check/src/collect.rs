@@ -1,11 +1,9 @@
 //! First pass: imports, type declarations and function signatures.
-use crate::env::{Env, ModuleRef, Perm, Signature, Symbol};
+use crate::env::{Bound, Env, ModuleRef, Native, Perm, Signature, Symbol};
 use crate::{generics, perms, types, Input};
 use rose_hir::{Field, Function, Type, TypeDef, TypeKind, Variant};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast::{self, ItemKind};
-
-pub const STD_MODULES: &[&str] = &["http", "json", "files", "environment", "process", "clock", "random", "math"];
 
 pub fn collect(env: &mut Env) {
     let input = env.input;
@@ -18,10 +16,14 @@ pub fn collect(env: &mut Env) {
             if let ItemKind::Type(decl) = &item.kind {
                 let id = env.program.types.len();
                 env.type_module.insert(id, index);
-                env.program.types.push(TypeDef { name: decl.name.clone(), kind: TypeKind::Record(Vec::new()) });
-                if env.scopes[index].types.insert(decl.name.clone(), Symbol { item: id, public: item.public }).is_some()
-                    || env.prelude.types.contains_key(&decl.name)
-                {
+                // Library types show where they come from: `http.Error`.
+                let shown = if Some(module.package) == input.library_package {
+                    format!("{}.{}", module.path.join("."), decl.name)
+                } else {
+                    decl.name.clone()
+                };
+                env.program.types.push(TypeDef { name: shown, kind: TypeKind::Record(Vec::new()) });
+                if env.scopes[index].types.insert(decl.name.clone(), Symbol { item: id, public: item.public }).is_some() {
                     env.report(duplicate(decl.name_span, &decl.name));
                 }
                 if !decl.type_params.is_empty() {
@@ -76,13 +78,26 @@ fn declare_imports(env: &mut Env, index: usize) {
     for import in &module.ast.imports {
         let Some(target) = resolve_import(env.input, module.package, &import.path) else {
             let path = import.path.join(".");
-            let standard = STD_MODULES.iter().map(|m| format!("std.{m}"));
+            let standard = crate::LIBRARIES.iter().skip(1).map(|l| l.0.to_string());
+            // The old spelling of the bundled libraries.
+            if let ["std", name] = import.path.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+                let meant = if *name == "clock" { "time" } else { name };
+                if crate::LIBRARIES.iter().any(|l| l.0 == meant) {
+                    let at = Span { start: import.span.start + "import ".len() as u32, ..import.span };
+                    env.report(
+                        Diagnostic::error("import", import.span, format!("there is no `std`: write `import {meant}`"))
+                            .help("the libraries of Rose are imported by their name")
+                            .fix(at, meant),
+                    );
+                    continue;
+                }
+            }
             let own = env.input.modules.iter().filter(|m| m.package == module.package);
             let known: Vec<String> = standard.chain(own.map(|m| format!("app.{}", m.path.join(".")))).collect();
             let at = Span { start: import.span.start + "import ".len() as u32, ..import.span };
             env.report(
                 Diagnostic::error("import", import.span, format!("there is no module `{path}`"))
-                    .help("use `std.<module>`, `app.<file under source/>` or a dependency name from roseline.toml")
+                    .help("use a library of Rose, `app.<file under source/>` or a dependency of roseline.toml")
                     .did_you_mean(at, &path, known.iter().map(String::as_str)),
             );
             continue;
@@ -96,10 +111,6 @@ fn declare_imports(env: &mut Env, index: usize) {
 
 pub fn resolve_import(input: &Input, package: usize, path: &[String]) -> Option<ModuleRef> {
     let (first, rest) = path.split_first()?;
-    if first == "std" {
-        let [name] = rest else { return None };
-        return STD_MODULES.iter().find(|m| *m == name).map(|m| ModuleRef::Std(m));
-    }
     // A bundled library is imported by its bare name.
     if rest.is_empty() {
         let library = input.modules.iter().position(|m| {
@@ -193,6 +204,22 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         require_library(env, module, f.name_span);
     }
     let generic = generics::opaques(env, &f.type_params);
+    for (name, bound) in &f.bounds {
+        let bound = match bound.as_str() {
+            "Number" => Bound::Number,
+            "Ordered" => Bound::Ordered,
+            other => {
+                env.report(
+                    Diagnostic::error("type", f.name_span, format!("there is no bound `{other}`"))
+                        .help("the bounds are `Number` and `Ordered`"),
+                );
+                continue;
+            }
+        };
+        if let Some(index) = f.type_params.iter().position(|p| p.0 == *name) {
+            env.bounds.insert(generic[index], bound);
+        }
+    }
     generics::bind(env, &f.type_params, &generic.iter().map(|p| Type::Named(*p)).collect::<Vec<_>>());
     let params = f.params.iter().map(|p| (p.name.clone(), types::resolve(env, module, &p.ty))).collect();
     let ret = f.ret.as_ref().map_or(Type::Unit, |t| types::resolve(env, module, t));
@@ -215,7 +242,13 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
     if !generic.is_empty() {
         env.generics.insert(id, crate::env::Generic { params: generic, module, ast: f });
     }
-    env.signatures.push(Signature { params, ret, fails, uses, package });
+    let native = f.native.then(|| {
+        let path = env.input.modules[module].path.join("_");
+        let reaches = uses.iter().any(|p| p.name == "network");
+        let host = f.params.iter().position(|p| reaches && matches!(p.name.as_str(), "url" | "host"));
+        Native { symbol: format!("rose_{path}_{}", f.name), host }
+    });
+    env.signatures.push(Signature { params, ret, fails, uses, package, native });
     env.program.functions.push(Function {
         name: f.name.clone(),
         params: Vec::new(),
@@ -223,7 +256,6 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         ret: Type::Unit,
         fails: None,
         body: Default::default(),
-        native: None,
         span: f.name_span,
     });
     let symbol = Symbol { item: id, public };

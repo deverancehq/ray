@@ -23,7 +23,13 @@ pub struct Scope {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ModuleRef {
     User(usize),
-    Std(&'static str),
+}
+
+/// What a bounded type parameter is known to support.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Bound {
+    Number,
+    Ordered,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,12 +38,21 @@ pub struct Perm {
     pub host: Option<String>,
 }
 
+/// A function the runtime implements.
+#[derive(Clone)]
+pub struct Native {
+    pub symbol: String,
+    /// Which parameter names the host it reaches.
+    pub host: Option<usize>,
+}
+
 #[derive(Clone)]
 pub struct Signature {
     pub params: Vec<(String, Type)>,
     pub ret: Type,
     pub fails: Option<Type>,
     pub uses: Vec<Perm>,
+    pub native: Option<Native>,
     pub package: usize,
 }
 
@@ -74,6 +89,8 @@ pub struct Env<'a> {
     pub queue: Vec<(usize, usize, Vec<Type>)>,
     /// A generic instance is being checked: its template already passed.
     pub in_instance: bool,
+    /// Opaque type parameters with a bound.
+    pub bounds: HashMap<usize, Bound>,
     pub constants: Vec<Constant<'a>>,
     /// Constants being expanded, to find the ones defined with themselves.
     pub expanding: Vec<usize>,
@@ -105,6 +122,7 @@ impl<'a> Env<'a> {
             function_instances: HashMap::new(),
             queue: Vec::new(),
             in_instance: false,
+            bounds: HashMap::new(),
             constants: Vec::new(),
             expanding: Vec::new(),
             type_module: HashMap::new(),
@@ -133,12 +151,30 @@ impl<'a> Env<'a> {
             [name] => table(&self.scopes[module]).get(name).or_else(|| table(&self.prelude).get(name)).map(|s| s.item),
             [prefix, name] => {
                 let (target, _) = *self.imports[module].get(prefix)?;
-                let ModuleRef::User(target) = target else { return None };
+                let ModuleRef::User(target) = target;
                 let symbol = *table(&self.scopes[target]).get(name)?;
                 self.used_imports.insert((module, prefix.clone()));
                 symbol.public.then_some(symbol.item)
             }
             _ => None,
+        }
+    }
+
+    /// Whether values can be added and subtracted.
+    pub fn is_number(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Integer | Type::Decimal | Type::Float => true,
+            Type::Named(id) => self.bounds.get(id) == Some(&Bound::Number),
+            _ => false,
+        }
+    }
+
+    /// Whether values can be compared with `<`.
+    pub fn is_ordered(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Text => true,
+            Type::Named(id) if self.bounds.contains_key(id) => true,
+            other => self.is_number(other),
         }
     }
 

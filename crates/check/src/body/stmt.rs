@@ -250,7 +250,8 @@ pub fn diverges(block: &Block) -> bool {
         Stmt::MatchResult { success, arms, .. } => diverges(success) && arms.iter().all(|a| diverges(&a.body)),
         Stmt::MatchLiteral { arms, default, .. } => diverges(default) && arms.iter().all(|a| diverges(&a.1)),
         Stmt::While { cond, body } => matches!(cond.kind, ExprKind::Boolean(true)) && !breaks(body),
-        Stmt::Expr(e) => matches!(e.kind, ExprKind::Builtin { builtin: Builtin::ProcessExit, .. }),
+        // `process.exit` never comes back.
+        Stmt::Expr(e) => matches!(&e.kind, ExprKind::Call { .. } if e.ty == Type::Never),
         _ => false,
     })
 }

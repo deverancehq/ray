@@ -1,12 +1,12 @@
-import std.clock
-import std.json
-import std.files
-import std.process
+import time
+import json
+import files
+import process
 
 type Missing = Gone(path: Text)
 
 function slow(name: Text, milliseconds: Integer): Text uses clock {
-  clock.sleep(milliseconds)
+  time.sleep(time.milliseconds(milliseconds))
   return "done {name}"
 }
 
@@ -23,20 +23,20 @@ function both(prefix: Text): Text fails Missing uses clock, files {
 }
 
 function main() uses clock, files, console, process {
-  start = clock.now()
+  start = time.now()
   name = "x"
   parallel {
     one = slow(name, 200)
     two = slow("y", 200)
   }
-  print("{one}, {two}, {clock.now() - start < 390}")
+  print("{one}, {two}, {time.now() - start < 390}")
   match both("z") {
     text: Text => print(text)
     Gone(path) => print("missing {path}")
   }
   print(json.encode([Gone(path: "a\"b")]))
   match process.run("echo", ["hello"]) {
-    result: ProcessResult => print(result.output.trim())
-    error: ProcessError => print(error.message)
+    result: process.Result => print(result.output.trim())
+    error: process.Error => print(error.message)
   }
 }

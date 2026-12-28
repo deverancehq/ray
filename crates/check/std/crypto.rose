@@ -1,0 +1,14 @@
+/// The SHA-256 digest, 32 bytes.
+public native function sha256(data: Bytes): Bytes
+
+public native function sha512(data: Bytes): Bytes
+
+/// The HMAC with SHA-256, to sign and verify messages.
+public native function hmacSha256(key: Bytes, data: Bytes): Bytes
+
+/// Compares in a time that does not depend on where the data differ: use it
+/// for signatures and secrets.
+public native function equal(first: Bytes, second: Bytes): Boolean
+
+/// Bytes fit for keys and tokens.
+public native function randomBytes(count: Integer): Bytes uses random

@@ -1,7 +1,7 @@
-import std.environment
-import std.files
-import std.process
-import std.random
+import environment
+import files
+import process
+import random
 
 type Id = Integer
 

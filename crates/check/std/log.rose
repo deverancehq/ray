@@ -1,0 +1,13 @@
+import process
+
+public function info(message: Text) uses console {
+  process.printError("info: {message}")
+}
+
+public function warning(message: Text) uses console {
+  process.printError("warning: {message}")
+}
+
+public function error(message: Text) uses console {
+  process.printError("error: {message}")
+}

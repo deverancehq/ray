@@ -1,7 +1,6 @@
 //! Methods of built-in types. `push`, `pop` and `remove` live in `assign`.
 use super::context::FnContext;
 use super::expr::{node, unknown};
-use crate::prelude::{HTTP_REQUEST, HTTP_RESPONSE, JSON_ERROR};
 use crate::types::{self, repr};
 use rose_hir::{Builtin, Expr, ExprKind, Type};
 use rose_source::{Diagnostic, Span};
@@ -52,10 +51,16 @@ impl FnContext<'_, '_> {
     }
 
     fn require_ordered(&mut self, ty: &Type, span: Span) {
-        if !matches!(repr(self.env, ty), Type::Integer | Type::Decimal | Type::Float | Type::Text | Type::Unknown) {
+        let base = repr(self.env, ty);
+        if !self.env.is_ordered(&base) && base != Type::Unknown {
             let name = self.env.type_name(ty);
             self.error("type", span, format!("`{name}` has no order; sort by a number or a text"));
         }
+    }
+
+    fn library_type(&self, library: &str, name: &str) -> Option<Type> {
+        let module = self.library(library)?;
+        self.env.scopes[module].types.get(name).map(|s| Type::Named(s.item))
     }
 
     fn parse_json(&mut self, text: Expr, type_args: &[ast::TypeExpr], args: &[ast::Arg], span: Span) -> Expr {
@@ -67,9 +72,9 @@ impl FnContext<'_, '_> {
         if !args.is_empty() {
             self.error("type", span, "`json<T>()` takes no arguments");
         }
-        let kind = ExprKind::Builtin { builtin: Builtin::ParseJson, args: vec![text], hosts: Vec::new() };
+        let kind = ExprKind::Builtin { builtin: Builtin::ParseJson, args: vec![text] };
         let mut call = node(kind, ty, span);
-        call.fails = Some(Type::Named(JSON_ERROR));
+        call.fails = self.library_type("json", "Error");
         call
     }
 
@@ -87,11 +92,15 @@ impl FnContext<'_, '_> {
         }
         if name == "json" {
             // A text, or the body of a request or response.
+            let response = self.library_type("http", "Response");
+            let request = self.library_type("http", "Request");
             let body = match repr(self.env, &receiver.ty) {
                 Type::Text => Some(receiver.clone()),
-                Type::Named(HTTP_RESPONSE | HTTP_REQUEST) => self.record_field(&receiver.ty, "body").map(|(index, ty)| {
-                    node(ExprKind::Field { base: Box::new(receiver.clone()), index }, ty, receiver.span)
-                }),
+                ref ty if Some(ty) == response.as_ref() || Some(ty) == request.as_ref() => {
+                    self.record_field(&receiver.ty, "body").map(|(index, ty)| {
+                        node(ExprKind::Field { base: Box::new(receiver.clone()), index }, ty, receiver.span)
+                    })
+                }
                 _ => None,
             };
             if let Some(body) = body {
@@ -106,7 +115,7 @@ impl FnContext<'_, '_> {
         if let Type::List(item) = &base {
             if name == "sort" {
                 self.require_ordered(item, name_span);
-                let kind = ExprKind::Builtin { builtin: Builtin::ListSort, args: vec![receiver.clone()], hosts: Vec::new() };
+                let kind = ExprKind::Builtin { builtin: Builtin::ListSort, args: vec![receiver.clone()] };
                 self.arguments(name, &[], args, span, false);
                 return node(kind, receiver.ty, span);
             }
@@ -116,14 +125,14 @@ impl FnContext<'_, '_> {
                 let keys = args.iter().map(|a| self.expr(&a.value, None)).collect::<Vec<_>>();
                 let ty = receiver.ty.clone();
                 let args = std::iter::once(receiver).chain(keys).collect();
-                return node(ExprKind::Builtin { builtin: Builtin::ListSortByKeys, args, hosts: Vec::new() }, ty, span);
+                return node(ExprKind::Builtin { builtin: Builtin::ListSortByKeys, args }, ty, span);
             }
             if name == "inParallel" && library == Some(self.module) {
                 let function = args.iter().map(|a| self.expr(&a.value, None)).next();
                 let Some(function) = function else { return unknown(span) };
                 let Type::Function(_, result, fails) = function.ty.clone() else { return unknown(span) };
                 let args = vec![receiver, function];
-                let kind = ExprKind::Builtin { builtin: Builtin::ListParallelMap, args, hosts: Vec::new() };
+                let kind = ExprKind::Builtin { builtin: Builtin::ListParallelMap, args };
                 let mut call = node(kind, Type::List(result), span);
                 call.fails = fails.map(|f| *f);
                 return call;
@@ -159,6 +168,6 @@ impl FnContext<'_, '_> {
         let params: Vec<(String, Type)> = params.into_iter().map(|(n, t)| (n.to_string(), t)).collect();
         let mut all = vec![receiver];
         all.extend(self.arguments(name, &params, args, span, false));
-        node(ExprKind::Builtin { builtin, args: all, hosts: Vec::new() }, ret, span)
+        node(ExprKind::Builtin { builtin, args: all }, ret, span)
     }
 }

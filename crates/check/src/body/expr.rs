@@ -185,7 +185,7 @@ impl FnContext<'_, '_> {
             self.error("type", value.span, "this returns no value");
         }
         let span = value.span;
-        node(ExprKind::Builtin { builtin: Builtin::ToText, args: vec![value], hosts: Vec::new() }, Type::Text, span)
+        node(ExprKind::Builtin { builtin: Builtin::ToText, args: vec![value] }, Type::Text, span)
     }
 
     fn name(&mut self, name: &str, span: Span) -> Expr {
@@ -258,7 +258,7 @@ impl FnContext<'_, '_> {
                 _ => None,
             };
             if let Some(builtin) = builtin {
-                return node(ExprKind::Builtin { builtin, args: vec![base], hosts: Vec::new() }, Type::Integer, span);
+                return node(ExprKind::Builtin { builtin, args: vec![base] }, Type::Integer, span);
             }
         }
         match self.record_field(&base.ty, name) {

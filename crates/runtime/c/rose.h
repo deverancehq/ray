@@ -94,4 +94,5 @@ void rose_guard_stack(void);
 bool rose_cancelled(void);
 
 extern const RoseType rose_type_text;
+extern const RoseType rose_type_integer;
 #endif

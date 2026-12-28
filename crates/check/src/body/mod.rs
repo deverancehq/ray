@@ -1,6 +1,5 @@
 //! Second pass: function and test bodies.
 mod assign;
-mod builtins;
 mod call;
 mod constant;
 mod context;
@@ -14,7 +13,7 @@ mod stmt;
 
 use crate::env::{Env, Signature};
 use context::FnContext;
-use rose_hir::{Test, Type};
+use rose_hir::{Expr, ExprKind, Test, Type};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast::{self, ItemKind};
 
@@ -43,7 +42,10 @@ pub fn check_all(env: &mut Env) {
                 }
                 let unchanged = input.unchanged.contains(&index);
                 if f.native {
-                    native(env, &module.path, id, f, signature);
+                    // Generic ones are built per instance.
+                    if generic.is_none() {
+                        native(env, id, f, signature);
+                    }
                 } else if !unchanged {
                     function(env, index, id, f, signature);
                 }
@@ -79,25 +81,47 @@ fn instances(env: &mut Env) {
         let signature = crate::generics::signature(env, generic, &types);
         crate::generics::bind(env, &info.ast.type_params, &types);
         env.in_instance = true;
-        function(env, info.module, id, info.ast, signature);
+        if info.ast.native {
+            native(env, id, info.ast, signature);
+        } else {
+            function(env, info.module, id, info.ast, signature);
+        }
         env.in_instance = false;
         env.type_params.clear();
     }
 }
 
-/// A function the runtime implements: only its signature is Rose.
-fn native(env: &mut Env, path: &[String], id: usize, f: &ast::Function, signature: Signature) {
+/// A function the runtime implements: its body passes the parameters on.
+fn native(env: &mut Env, id: usize, f: &ast::Function, signature: Signature) {
+    let Some(native) = signature.native.clone() else { return };
     let locals: Vec<rose_hir::Local> = signature
         .params
         .iter()
         .map(|(name, ty)| rose_hir::Local { name: name.clone(), ty: ty.clone(), mutable: false })
         .collect();
+    let span = f.name_span;
+    let node = |kind, ty| Expr { kind, ty, fails: None, span };
+    let args: Vec<Expr> = locals
+        .iter()
+        .enumerate()
+        .map(|(id, local)| node(ExprKind::Local { id, moved: false }, local.ty.clone()))
+        .collect();
+    // Generic natives receive what they need to know about each type.
+    let describe: Vec<Type> = if f.type_params.is_empty() { Vec::new() } else { args.iter().map(|a| a.ty.clone()).collect() };
+    let hosts = native.host.map(|_| Vec::new());
+    let mut call = node(ExprKind::Native { symbol: native.symbol, args, describe, hosts }, signature.ret.clone());
+    call.fails = signature.fails.clone();
+    let result = match &signature.fails {
+        // Failing goes on to the caller of the wrapper.
+        Some(_) => node(ExprKind::Try { call: Box::new(call), on_error: None }, signature.ret.clone()),
+        None => call,
+    };
     let function = &mut env.program.functions[id];
     function.params = (0..locals.len()).collect();
     function.locals = locals;
     function.ret = signature.ret;
     function.fails = signature.fails;
-    function.native = Some(format!("rose_{}_{}", path.join("_"), f.name));
+    function.body = rose_hir::Block { stmts: vec![rose_hir::Stmt::Return(Some(result))], locals: Vec::new() };
 }
 
 fn entry_point(env: &mut Env, id: usize, f: &ast::Function) {
@@ -164,7 +188,6 @@ fn test(env: &mut Env, module: usize, f: &ast::Function) {
         ret: Type::Unit,
         fails: Some(Type::Unknown),
         body,
-        native: None,
         span: f.name_span,
     };
     rose_hir::mark_moves(&mut function);

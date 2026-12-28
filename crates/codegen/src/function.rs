@@ -64,10 +64,7 @@ impl Emitter<'_> {
         if mode == Mode::Normal && function.fails.is_some() {
             header.push("ptr %error".into());
         }
-        match &function.native {
-            Some(symbol) => lowering.native(symbol),
-            None => lowering.block(&function.body),
-        }
+        lowering.block(&function.body);
         lowering.release_all();
         let text = lowering.body.finish(&format!("internal i64 @rose.{index}({})", header.join(", ")));
         self.module.add_function(&text);
@@ -126,20 +123,6 @@ impl<'e, 'a> Lowering<'e, 'a> {
             locals.push(pointer);
         }
         Lowering { emitter, source, body, mode, locals, scopes: Vec::new(), owned, temps: Vec::new(), loops: Vec::new() }
-    }
-
-    /// Hands the parameters to the runtime, which borrows them; releasing
-    /// them is left to the exit like any local.
-    pub fn native(&mut self, symbol: &str) {
-        let values: Vec<String> = self.source.params.iter().map(|&p| self.locals[p].clone()).collect();
-        let loaded: Vec<String> = values.iter().map(|slot| self.load(slot)).collect();
-        let mut args: Vec<(&str, &str)> = loaded.iter().map(|v| ("i64", v.as_str())).collect();
-        if self.source.fails.is_some() {
-            args.push(("ptr", "%error"));
-        }
-        let result = self.call(symbol, &args);
-        self.release_all();
-        self.body.terminate(&format!("ret i64 {result}"));
     }
 
     /// Calls a runtime function returning `i64`; arguments carry their LLVM type.

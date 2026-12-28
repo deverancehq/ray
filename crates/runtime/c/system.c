@@ -146,7 +146,7 @@ Val rose_process_arguments(void) {
     return out;
 }
 
-void rose_process_exit(int64_t status) {
+Val rose_process_exit(int64_t status) {
     fflush(stdout);
     _Exit((int)status);
 }
@@ -208,20 +208,21 @@ Val rose_process_run(Val program, Val arguments, Val *error) {
     return result;
 }
 
-int64_t rose_clock_now(void) {
+int64_t rose_time_now(void) {
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
 /* Sleeps in slices so that a cancelled task wakes up. */
-void rose_clock_sleep(int64_t milliseconds) {
+Val rose_time_sleep(int64_t milliseconds) {
     while (milliseconds > 0 && !rose_cancelled()) {
         int64_t slice = milliseconds < 20 ? milliseconds : 20;
         struct timespec t = { 0, (long)slice * 1000000 };
         nanosleep(&t, 0);
         milliseconds -= slice;
     }
+    return 0;
 }
 
 /* Uniform in [minimum, maximum]. */
@@ -237,7 +238,7 @@ int64_t rose_random_integer(int64_t minimum, int64_t maximum) {
 }
 
 /* One line of standard input without its ending; `none` at the end. */
-Val rose_read_line(void) {
+Val rose_process_readLine(void) {
     fflush(stdout);
     char *line = 0;
     size_t capacity = 0;
@@ -251,4 +252,62 @@ Val rose_read_line(void) {
     Val out = rose_box(rose_text(line, n));
     free(line);
     return out;
+}
+
+Val rose_process_printError(Val message) {
+    fflush(stdout);
+    fwrite(BYTES(message), 1, (size_t)PTR(Text, message)->len, stderr);
+    fputc('\n', stderr);
+    return 0;
+}
+
+Val rose_files_readBytes(Val path, Val *error) { return rose_files_read(path, error); }
+
+static Val put(Val path, Val content, const char *mode, Val *error) {
+    if (rose_cancelled()) return file_error(path, CANCELLED, error);
+    FILE *f = fopen(path_of(path), mode);
+    if (!f) return file_error(path, strerror(errno), error);
+    size_t len = (size_t)PTR(Text, content)->len;
+    size_t written = fwrite(BYTES(content), 1, len, f);
+    if (fclose(f) || written != len) return file_error(path, strerror(errno), error);
+    return 0;
+}
+
+Val rose_files_writeBytes(Val path, Val content, Val *error) { return put(path, content, "wb", error); }
+
+Val rose_files_append(Val path, Val content, Val *error) { return put(path, content, "ab", error); }
+
+int64_t rose_files_isDirectory(Val path) {
+    struct stat s;
+    return stat(path_of(path), &s) == 0 && S_ISDIR(s.st_mode);
+}
+
+Val rose_files_createDirectory(Val path, Val *error) {
+    const char *whole = path_of(path);
+    size_t n = strlen(whole);
+    if (!n) return file_error(path, "invalid path", error);
+    char *partial = rose_alloc(n + 1);
+    memcpy(partial, whole, n + 1);
+    for (size_t i = 1; i <= n; i++) {
+        if (partial[i] != '/' && partial[i]) continue;
+        char kept = partial[i];
+        partial[i] = 0;
+        if (mkdir(partial, 0777) && errno != EEXIST) {
+            rose_free(partial);
+            return file_error(path, strerror(errno), error);
+        }
+        partial[i] = kept;
+    }
+    rose_free(partial);
+    return rose_files_isDirectory(path) ? 0 : file_error(path, "not a directory", error);
+}
+
+/* 53 random bits: every value a double between 0 and 1 can hold evenly. */
+Val rose_random_float(void) {
+    uint64_t r;
+    if (getrandom(&r, sizeof r, 0) != sizeof r) rose_panic("no randomness available", "");
+    double d = (double)(r >> 11) * (1.0 / 9007199254740992.0);
+    Val bits;
+    memcpy(&bits, &d, 8);
+    return bits;
 }

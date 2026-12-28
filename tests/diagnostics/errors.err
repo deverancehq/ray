@@ -1,22 +1,22 @@
-error[import]: there is no module `std.fils`
+error[import]: there is no module `fils`
  --> errors.rose:2:1
   |
-2 | import std.fils
-  | ^^^^^^^^^^^^^^^
-  = help: did you mean `std.files`?
+2 | import fils
+  | ^^^^^^^^^^^
+  = help: did you mean `files`?
   |
-2 | import std.files
-  |        ~~~~~~~~~
+2 | import files
+  |        ~~~~~
 
-error[error]: this function does not declare that it fails with `FileError`
+error[error]: this function does not declare that it fails with `files.Error`
  --> errors.rose:7:10
   |
 7 |   text = try files.read(path)
   |          ^^^^^^^^^^^^^^^^^^^^ `try` would send the error to the caller
-  = help: add `fails FileError` to the signature, or handle it with `match` without `try`
+  = help: add `fails files.Error` to the signature, or handle it with `match` without `try`
   |
-6 | function read(path: Text): Text fails FileError uses files {
-  |                                ++++++++++++++++
+6 | function read(path: Text): Text fails files.Error uses files {
+  |                                ++++++++++++++++++
 
 error[permission]: missing permission `files`
   --> errors.rose:12:10

@@ -1,9 +1,9 @@
-import std.clock
+import time
 
 type Oops = Bad(value: Integer)
 
 function slow(n: Integer): Text uses clock {
-  clock.sleep(100)
+  time.sleep(100)
   return "item {n}"
 }
 
@@ -11,15 +11,15 @@ function check(n: Integer): Text fails Oops uses clock {
   if n == 7 {
     fail Bad(value: n)
   }
-  clock.sleep(20)
+  time.sleep(20)
   return "ok {n}"
 }
 
 function main() uses clock, console {
-  start = clock.now()
+  start = time.now()
   labels = range(0, 100).parallelMap(slow)
   print("{labels.length} {labels[0]} {labels[99]}")
-  print(clock.now() - start < 2000)
+  print(time.now() - start < 2000)
 
   for _ in range(0, 3) {
     match range(0, 200).parallelMap((n: Integer) => try check(n)) {

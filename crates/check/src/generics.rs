@@ -199,7 +199,6 @@ pub fn instantiate(env: &mut Env, function: usize, types: &[Type]) -> usize {
         ret: Type::Unit,
         fails: None,
         body: Default::default(),
-        native: None,
         span: template.span,
     });
     env.function_instances.insert(key, id);

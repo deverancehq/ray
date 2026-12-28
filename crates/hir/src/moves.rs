@@ -161,6 +161,7 @@ fn expr(e: &mut Expr, live: &mut Live) {
         | ExprKind::List(items)
         | ExprKind::Call { args: items, .. }
         | ExprKind::Builtin { args: items, .. }
+        | ExprKind::Native { args: items, .. }
         | ExprKind::Record { fields: items, .. }
         | ExprKind::Variant { fields: items, .. } => {
             for i in items.iter_mut().rev() {
@@ -213,6 +214,7 @@ fn can_jump(e: &Expr) -> bool {
         | ExprKind::List(items)
         | ExprKind::Call { args: items, .. }
         | ExprKind::Builtin { args: items, .. }
+        | ExprKind::Native { args: items, .. }
         | ExprKind::Record { fields: items, .. }
         | ExprKind::Variant { fields: items, .. } => items.iter().any(can_jump),
         ExprKind::Binary { left, right, .. } => can_jump(left) || can_jump(right),

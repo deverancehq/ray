@@ -1,4 +1,4 @@
-import std.clock
+import time
 
 type Oops = Boom(label: Text)
 
@@ -6,7 +6,7 @@ function work(label: Text, wait: Integer, ok: Boolean): Text fails Oops
   uses clock
 {
   keep = "work {label}"
-  clock.sleep(wait)
+  time.sleep(time.milliseconds(wait))
   if !ok {
     fail Boom(label: label)
   }

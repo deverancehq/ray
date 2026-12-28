@@ -2,7 +2,8 @@
 use super::context::FnContext;
 use crate::generics::{self, Bindings};
 use super::expr::{node, unknown};
-use crate::env::{ModuleRef, Perm};
+use crate::env::{Bound, ModuleRef, Native, Perm, Signature};
+use crate::perms;
 use crate::types::repr;
 use rose_hir::{Builtin, Expr, ExprKind, Type, TypeKind};
 use rose_source::{Diagnostic, Span};
@@ -38,7 +39,6 @@ impl FnContext<'_, '_> {
                 unknown(span)
             }
             ast::ExprKind::Field { base, name, name_span } => match self.module_prefix(base) {
-                Some((_, ModuleRef::Std(module))) => self.std_call(module, name, args, *name_span, span),
                 Some((prefix, ModuleRef::User(_))) => {
                     let path = [prefix, name.clone()];
                     self.user_call(&path, args, *name_span, span)
@@ -80,13 +80,13 @@ impl FnContext<'_, '_> {
                 if values.len() != 1 {
                     self.error("type", span, "`print` takes one value");
                 }
-                node(ExprKind::Builtin { builtin: Builtin::Print, args: values, hosts: Vec::new() }, Type::Unit, span)
+                node(ExprKind::Builtin { builtin: Builtin::Print, args: values }, Type::Unit, span)
             }
             "range" => {
                 let params = [("start".to_string(), Type::Integer), ("end".to_string(), Type::Integer)];
                 let args = self.arguments("range", &params, args, span, false);
                 let ty = Type::List(Box::new(Type::Integer));
-                node(ExprKind::Builtin { builtin: Builtin::Range, args, hosts: Vec::new() }, ty, span)
+                node(ExprKind::Builtin { builtin: Builtin::Range, args }, ty, span)
             }
             "Text" | "Integer" | "Decimal" | "Float" => self.conversion(name, args, span),
             "Map" => {
@@ -134,7 +134,7 @@ impl FnContext<'_, '_> {
             _ => Type::Float,
         };
         match builtin {
-            Some(builtin) => node(ExprKind::Builtin { builtin, args: vec![value], hosts: Vec::new() }, ty, span),
+            Some(builtin) => node(ExprKind::Builtin { builtin, args: vec![value] }, ty, span),
             // Same representation: only the nominal type changes.
             None => Expr { ty, ..value },
         }
@@ -153,6 +153,9 @@ impl FnContext<'_, '_> {
             return self.generic_call(function, name, receiver, args, span);
         }
         let signature = self.env.signatures[function].clone();
+        if let Some(native) = signature.native.clone().filter(|n| n.host.is_some()) {
+            return self.host_call(native, &signature, receiver, name, args, span);
+        }
         for need in &signature.uses {
             self.require(need.clone(), span);
         }
@@ -162,6 +165,55 @@ impl FnContext<'_, '_> {
         let mut call = node(ExprKind::Call { function, args: values }, signature.ret, span);
         call.fails = signature.fails;
         call
+    }
+
+    /// A native that reaches a host: it may be limited to the declared ones,
+    /// so it is lowered here rather than through its wrapper.
+    fn host_call(
+        &mut self,
+        native: Native,
+        signature: &Signature,
+        receiver: Option<Expr>,
+        name: &str,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        let position = native.host.unwrap_or(0);
+        let wanted = signature.params[position].0.clone();
+        let written = args.iter().find(|a| a.name.as_deref() == Some(&wanted)).or_else(|| args.get(position));
+        let hosts = self.require_network(written, wanted == "url", span);
+        let skipped = usize::from(receiver.is_some());
+        let mut values = self.arguments(name, &signature.params[skipped..], args, span, false);
+        values.splice(0..0, receiver);
+        let kind = ExprKind::Native { symbol: native.symbol, args: values, describe: Vec::new(), hosts: Some(hosts) };
+        let mut call = node(kind, signature.ret.clone(), span);
+        call.fails = signature.fails.clone();
+        call
+    }
+
+    /// Checks a literal host now; returns the ones to enforce when it runs,
+    /// empty when any is allowed.
+    fn require_network(&mut self, written: Option<&ast::Arg>, is_url: bool, span: Span) -> Vec<String> {
+        let allowed: Vec<String> = if self.uses.iter().any(|p| p.name == "network" && p.host.is_none()) {
+            Vec::new()
+        } else {
+            self.uses.iter().filter(|p| p.name == "network").filter_map(|p| p.host.clone()).collect()
+        };
+        let host = written.and_then(|a| match &a.value.kind {
+            ast::ExprKind::Text(segments) => match segments.first() {
+                Some(ast::TextSegment::Literal(s)) if is_url => perms::literal_host(s, segments.len() == 1),
+                Some(ast::TextSegment::Literal(s)) if segments.len() == 1 => Some(s.to_lowercase()),
+                _ => None,
+            },
+            _ => None,
+        });
+        match host {
+            Some(host) => self.require(Perm { name: "network".into(), host: Some(host) }, span),
+            // Unknown host: any declared host will do, enforced when it runs.
+            None if allowed.is_empty() => self.require(Perm { name: "network".into(), host: None }, span),
+            None => {}
+        }
+        allowed
     }
 
     /// The module of a bundled library.
@@ -312,6 +364,19 @@ impl FnContext<'_, '_> {
         if types.contains(&Type::Unknown) {
             return unknown(span);
         }
+        for (variable, ty) in generic.params.iter().zip(&types) {
+            let base = repr(self.env, ty);
+            let (ok, wanted) = match self.env.bounds.get(variable) {
+                Some(Bound::Number) => (self.env.is_number(&base), "a number"),
+                Some(Bound::Ordered) => (self.env.is_ordered(&base), "a number or a text"),
+                None => (true, ""),
+            };
+            if !ok {
+                let found = self.env.type_name(ty);
+                self.error("type", span, format!("`{name}` needs {wanted}, not `{found}`"));
+                return unknown(span);
+            }
+        }
         let function_instance = generics::instantiate(self.env, function, &types);
         let instance = generics::signature(self.env, function, &types);
         let mut call = node(ExprKind::Call { function: function_instance, args }, instance.ret, span);
@@ -382,7 +447,7 @@ impl FnContext<'_, '_> {
             };
             let (name, ty) = &params[index];
             // `start, end` and `from, to` read in only one order.
-            let conventional = matches!(params.first().map(|p| p.0.as_str()), Some("start" | "from" | "minimum"));
+            let conventional = matches!(params.first().map(|p| p.0.as_str()), Some("start" | "from" | "minimum" | "first"));
             let shared = !conventional && params.iter().filter(|p| p.1 == *ty).count() > 1;
             if arg.name.is_none() && shared {
                 self.env.report(

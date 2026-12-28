@@ -17,6 +17,6 @@ function main() uses console, network {
 
   match net.connect(host: "127.0.0.1", port: 1, timeout: 500) {
     connection: net.Connection => print(connection)
-    error: net.NetError => print(error.message)
+    error: net.Error => print(error.message)
   }
 }

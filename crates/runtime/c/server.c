@@ -24,18 +24,15 @@ typedef Val (*Handler)(Val closure, Val request);
 typedef struct {
     int socket;
     Val handler;
-    const RoseType *reply;
     sem_t *slots;
 } Connection;
 
-Val rose_http_reply(int64_t status, Val body) {
-    Val out = rose_record(3);
-    PTR(Record, out)->fields[0] = status;
-    PTR(Record, out)->fields[1] = rose_map_new(1);
-    rose_retain(body);
-    PTR(Record, out)->fields[2] = body;
-    return out;
-}
+/* The layout of `http.Reply`, to release what a handler returns. */
+static const RoseField reply_fields[] = {
+    { "status", &rose_type_integer }, { "headers", &rose_type_headers }, { "body", &rose_type_text },
+};
+static const RoseVariant reply_variant[] = { { "Reply", 3, reply_fields } };
+static const RoseType reply_type = { K_RECORD, "Reply", 0, 0, 1, reply_variant };
 
 static bool send_all(int socket, const char *data, size_t n) {
     while (n) {
@@ -170,7 +167,7 @@ static void *serve(void *argument) {
         Handler code = (Handler)(intptr_t)PTR(Record, c->handler)->fields[0];
         Val reply = code(c->handler, request); /* takes the request */
         send_reply(c->socket, reply);
-        rose_release(reply, c->reply);
+        rose_release(reply, &reply_type);
     }
     /* Read what the client still has to say, so it gets the answer. */
     shutdown(c->socket, SHUT_WR);
@@ -191,7 +188,7 @@ static Val failure(const char *message, Val *error) {
 }
 
 /* Only returns when it cannot listen or the task is cancelled. */
-Val rose_http_serve(Val address, int64_t port, Val handler, const RoseType *reply, Val *error) {
+Val rose_http_serve(Val address, int64_t port, Val handler, Val *error) {
     if (port < 1 || port > 65535) return failure("the port must be between 1 and 65535", error);
     char service[16];
     snprintf(service, sizeof service, "%d", (int)port);
@@ -224,7 +221,7 @@ Val rose_http_serve(Val address, int64_t port, Val handler, const RoseType *repl
         sem_wait(&slots);
         Connection *c = malloc(sizeof *c);
         if (!c) { close(socket); sem_post(&slots); continue; }
-        *c = (Connection){ socket, handler, reply, &slots };
+        *c = (Connection){ socket, handler, &slots };
         pthread_t thread;
         if (pthread_create(&thread, 0, serve, c)) serve(c);
         else pthread_detach(thread);

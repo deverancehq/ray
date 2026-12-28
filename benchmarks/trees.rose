@@ -1,4 +1,4 @@
-import std.process
+import process
 
 type Tree = Leaf | Node(left: Tree, right: Tree)
 

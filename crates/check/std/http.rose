@@ -1,0 +1,38 @@
+import json
+
+public type Response { status: Integer, body: Text, headers: Map<Text, Text> }
+
+/// `status` is 0 when there was no answer.
+public type Error { status: Integer, message: Text }
+
+/// What a server receives. Header names are in lower case.
+public type Request { method: Text, path: Text, query: Text, headers: Map<Text, Text>, body: Text }
+
+public type Reply { status: Integer, headers: Map<Text, Text>, body: Text }
+
+public native function get(url: Text): Response fails Error uses network
+
+public native function post(url: Text, body: Text): Response fails Error
+  uses network
+
+/// Any method, with headers. `timeout` is in milliseconds.
+public native function request(
+  method: Text,
+  url: Text,
+  body: Text,
+  headers: Map<Text, Text>,
+  timeout: Integer,
+): Response fails Error uses network
+
+public function reply(status: Integer, body: Text): Reply {
+  return Reply(status: status, headers: {}, body: body)
+}
+
+/// A reply with `value` as its JSON body.
+public function jsonReply<T>(status: Integer, value: T): Reply {
+  return Reply(status: status, headers: { "content-type": "application/json" }, body: json.encode(value))
+}
+
+/// Answers requests until the task it runs in is cancelled.
+public native function serve(address: Text, port: Integer, handler: (Request) => Reply): Unit fails Error
+  uses listen

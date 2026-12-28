@@ -100,6 +100,8 @@ pub struct Function {
     pub fails_at: u32,
     /// End of the signature, where a missing `uses` can be inserted.
     pub signature_end: u32,
+    /// `(T, Number)` for every bounded type parameter.
+    pub bounds: Vec<(String, String)>,
     /// Declared without a body: the runtime implements it.
     pub native: bool,
     pub body: Block,

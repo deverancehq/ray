@@ -1,0 +1,1 @@
+public native function get(name: Text): Text? uses environment

@@ -67,8 +67,7 @@ impl FnContext<'_, '_> {
             ret: ret.clone(),
             fails: fails.clone(),
             body: block,
-            native: None,
-            span,
+                span,
         };
         rose_hir::mark_moves(&mut function);
         let index = self.env.program.functions.len();

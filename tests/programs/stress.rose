@@ -1,4 +1,4 @@
-import std.json
+import json
 
 type Node = Leaf(value: Integer) | Branch(left: Node, right: Node)
 

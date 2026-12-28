@@ -1,4 +1,4 @@
-import std.process
+import process
 
 function fib(n: Integer): Integer {
   if n < 2 {

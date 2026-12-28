@@ -44,7 +44,7 @@ fn a_package_from_a_monorepo_is_locked_and_limited() {
     sandbox.write("mono/billing/roseline.toml", "[package]\nname = \"billing\"\n\n[dependencies]\nutil = { path = \"../util\" }\n");
     sandbox.write(
         "mono/billing/source/index.rose",
-        "import util\nimport std.clock\n\n/// ```\n/// line = invoice(3)\n/// ```\npublic function invoice(total: Integer): Text {\n  return util.shout(\"total {total}\")\n}\n\npublic function stamp(): Integer uses clock {\n  return clock.now()\n}\n",
+        "import util\nimport time\n\n/// ```\n/// line = invoice(3)\n/// ```\npublic function invoice(total: Integer): Text {\n  return util.shout(\"total {total}\")\n}\n\npublic function stamp(): Integer uses clock {\n  return Integer(time.now())\n}\n",
     );
     ok(&sandbox, "mono", &["check"]);
     git(&sandbox, "mono", &["init", "-q"]);
@@ -90,7 +90,8 @@ fn http_decodes_typed_json_and_respects_the_host() {
     let sandbox = Sandbox::new("http");
     let port = serve(r#"{"name":"Ana \u00f1","age":30,"extra":[1],"shape":{"r":2,"kind":"Circle"}}"#);
     let source = format!(
-        r#"import std.http
+        r#"import http
+import json
 
 type Shape = Circle(r: Integer) | Square(side: Integer)
 type Person {{ name: Text, age: Integer, shape: Shape, nick: Text? }}
@@ -98,17 +99,17 @@ type Short {{ name: Integer }}
 
 function show(url: Text) uses network("127.0.0.1"), console {{
   match http.get(url) {{
-    response: HttpResponse => {{
+    response: http.Response => {{
       match response.json<Person>() {{
         person: Person => print(person)
-        error: JsonError => print(error.message)
+        error: json.Error => print(error.message)
       }}
       match response.json<Short>() {{
         short: Short => print(short)
-        error: JsonError => print(error.message)
+        error: json.Error => print(error.message)
       }}
     }}
-    error: HttpError => print(error.message)
+    error: http.Error => print(error.message)
   }}
 }}
 
@@ -149,16 +150,16 @@ fn an_http_server_answers_and_rejects_bad_framing() {
     let sandbox = Sandbox::new("server");
     let port = std::net::TcpListener::bind("127.0.0.1:0").expect("port").local_addr().expect("address").port();
     let source = format!(
-        r#"import std.http
+        r#"import http
 
-function handle(request: HttpRequest): HttpReply {{
+function handle(request: http.Request): http.Reply {{
   return http.reply(status: 201, body: "{{request.method}} {{request.path}} {{request.query}} {{request.body}}")
 }}
 
 function main() uses console, listen {{
   match http.serve(address: "127.0.0.1", port: {port}, handler: handle) {{
     _ => print("stopped")
-    error: HttpError => print(error.message)
+    error: http.Error => print(error.message)
   }}
 }}
 "#
@@ -225,7 +226,7 @@ fn a_tcp_connection_closes_when_it_is_dropped() {
         r#"import bytes
 import net
 
-function exchange(): Text fails net.NetError uses network {{
+function exchange(): Text fails net.Error uses network {{
   connection = try net.connect(host: "127.0.0.1", port: {port}, timeout: 2000)
   try connection.send(bytes.of("ping"))
   reply = try connection.receive(64)
@@ -238,14 +239,14 @@ function exchange(): Text fails net.NetError uses network {{
 function main() uses console, network, clock {{
   match exchange() {{
     reply: Text => print(reply)
-    error: net.NetError => print(error.message)
+    error: net.Error => print(error.message)
   }}
   // The server must see the hang up before the program ends.
-  clock.sleep(300)
+  time.sleep(300)
 }}
 "#
     );
-    sandbox.write("t.rose", &source.replace("import net\n", "import net\nimport std.clock\n"));
+    sandbox.write("t.rose", &source.replace("import net\n", "import net\nimport time\n"));
     assert_eq!(ok(&sandbox, ".", &["run", "t.rose"]), "ping\n");
     assert_eq!(server.join().expect("server"), 0, "the client did not close");
 }

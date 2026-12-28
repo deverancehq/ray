@@ -1,15 +1,76 @@
-/* The `net` library: TCP clients. */
+/* The `net` library: TCP clients, with TLS through OpenSSL when asked. */
+#include <arpa/inet.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include "rose.h"
 
 #define RECEIVE_LIMIT (16 << 20)
+
+typedef struct {
+    Handle handle;
+    void *tls; /* SSL, or null for plain TCP */
+} Connection;
+
+static struct {
+    const void *(*method)(void);
+    void *(*context)(const void *);
+    int (*default_paths)(void *);
+    void (*verify)(void *, int, void *);
+    long (*context_set)(void *, int, long, void *);
+    void *(*session)(void *);
+    int (*descriptor)(void *, int);
+    int (*expect_host)(void *, const char *);
+    void *(*parameters)(void *);
+    int (*expect_ip)(void *, const char *);
+    long (*set)(void *, int, long, void *);
+    int (*connect)(void *);
+    int (*read)(void *, void *, int);
+    int (*write)(void *, const void *, int);
+    int (*shutdown)(void *);
+    void (*free)(void *);
+} ssl;
+
+static void *context;
+static pthread_once_t once = PTHREAD_ONCE_INIT;
+
+static void load(void) {
+    void *lib = dlopen("libssl.so.3", RTLD_NOW);
+    if (!lib) return;
+    *(void **)&ssl.method = dlsym(lib, "TLS_client_method");
+    *(void **)&ssl.context = dlsym(lib, "SSL_CTX_new");
+    *(void **)&ssl.default_paths = dlsym(lib, "SSL_CTX_set_default_verify_paths");
+    *(void **)&ssl.verify = dlsym(lib, "SSL_CTX_set_verify");
+    *(void **)&ssl.context_set = dlsym(lib, "SSL_CTX_ctrl");
+    *(void **)&ssl.session = dlsym(lib, "SSL_new");
+    *(void **)&ssl.descriptor = dlsym(lib, "SSL_set_fd");
+    *(void **)&ssl.expect_host = dlsym(lib, "SSL_set1_host");
+    *(void **)&ssl.parameters = dlsym(lib, "SSL_get0_param");
+    *(void **)&ssl.expect_ip = dlsym(RTLD_DEFAULT, "X509_VERIFY_PARAM_set1_ip_asc");
+    if (!ssl.expect_ip) *(void **)&ssl.expect_ip = dlsym(lib, "X509_VERIFY_PARAM_set1_ip_asc");
+    *(void **)&ssl.set = dlsym(lib, "SSL_ctrl");
+    *(void **)&ssl.connect = dlsym(lib, "SSL_connect");
+    *(void **)&ssl.read = dlsym(lib, "SSL_read");
+    *(void **)&ssl.write = dlsym(lib, "SSL_write");
+    *(void **)&ssl.shutdown = dlsym(lib, "SSL_shutdown");
+    *(void **)&ssl.free = dlsym(lib, "SSL_free");
+    if (!ssl.method || !ssl.context || !ssl.session || !ssl.expect_host || !ssl.expect_ip || !ssl.connect) return;
+    context = ssl.context(ssl.method());
+    if (!context) return;
+    ssl.default_paths(context);
+    ssl.verify(context, 1 /* SSL_VERIFY_PEER */, 0);
+    ssl.context_set(context, 123 /* minimum protocol */, 0x0303 /* TLS 1.2 */, 0);
+    signal(SIGPIPE, SIG_IGN); /* OpenSSL writes with plain `write` */
+}
 
 static Val failure(const char *message, Val *error) {
     Val out = rose_record(1);
@@ -19,6 +80,12 @@ static Val failure(const char *message, Val *error) {
 }
 
 static void close_connection(Handle *h) {
+    Connection *c = (Connection *)h;
+    if (c->tls) {
+        ssl.shutdown(c->tls);
+        ssl.free(c->tls);
+        c->tls = 0;
+    }
     if (h->descriptor >= 0) close((int)h->descriptor);
     h->descriptor = -1;
 }
@@ -48,35 +115,73 @@ static int connect_within(const struct addrinfo *a, int timeout) {
     return s;
 }
 
-Val rose_net_connect(Val host, int64_t port, int64_t timeout, Val *error) {
+/* The socket, or -1 with `*error` set. `hosts` limits where it may go. */
+static int open_socket(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
     const Text *name = PTR(Text, host);
-    if (rose_cancelled()) return failure("cancelled: another task failed", error);
-    if (strlen(name->data) != (size_t)name->len) return failure("invalid host", error);
-    if (port < 1 || port > 65535) return failure("the port must be between 1 and 65535", error);
-    if (timeout < 1 || timeout > 3600000) return failure("the timeout must be between 1 and 3600000", error);
+    if (rose_cancelled()) return failure("cancelled: another task failed", error), -1;
+    if (strlen(name->data) != (size_t)name->len) return failure("invalid host", error), -1;
+    bool allowed = !count;
+    for (int64_t i = 0; i < count && !allowed; i++) allowed = !strcasecmp(name->data, hosts[i]);
+    if (!allowed) return failure("host not allowed by `uses network(...)`", error), -1;
+    if (port < 1 || port > 65535) return failure("the port must be between 1 and 65535", error), -1;
+    if (timeout < 1 || timeout > 3600000) return failure("the timeout must be between 1 and 3600000", error), -1;
     char service[16];
     snprintf(service, sizeof service, "%d", (int)port);
     struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM }, *found;
     int code = getaddrinfo(name->data, service, &hints, &found);
-    if (code) return failure(gai_strerror(code), error);
+    if (code) return failure(gai_strerror(code), error), -1;
     int s = -1;
     for (struct addrinfo *a = found; a && s < 0; a = a->ai_next) s = connect_within(a, (int)timeout);
     int why = errno;
     freeaddrinfo(found);
-    if (s < 0) return failure(strerror(why), error);
-    Handle *h = rose_alloc(sizeof *h);
-    *h = (Handle){ 1, close_connection, s };
-    return VAL(h);
+    if (s < 0) failure(strerror(why), error);
+    return s;
+}
+
+static Val wrap(int socket, void *tls) {
+    Connection *c = rose_alloc(sizeof *c);
+    *c = (Connection){ { 1, close_connection, socket }, tls };
+    return VAL(c);
+}
+
+Val rose_net_connect(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
+    int s = open_socket(host, port, timeout, hosts, count, error);
+    return s < 0 ? 0 : wrap(s, 0);
+}
+
+Val rose_net_secure(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
+    pthread_once(&once, load);
+    if (!context) return failure("could not load libssl.so.3", error);
+    int s = open_socket(host, port, timeout, hosts, count, error);
+    if (s < 0) return 0;
+    const char *name = PTR(Text, host)->data;
+    void *session = ssl.session(context);
+    unsigned char address[16];
+    bool numeric = inet_pton(AF_INET, name, address) == 1 || inet_pton(AF_INET6, name, address) == 1;
+    /* The certificate must be for the name asked for. */
+    bool ok = session && ssl.descriptor(session, s) == 1 &&
+              (numeric ? ssl.expect_ip(ssl.parameters(session), name) == 1
+                       : ssl.expect_host(session, name) == 1 &&
+                             ssl.set(session, 55 /* server name */, 0, (void *)name) == 1) &&
+              ssl.connect(session) == 1;
+    if (!ok) {
+        if (session) ssl.free(session);
+        close(s);
+        return failure("the TLS handshake failed: check the certificate and the host name", error);
+    }
+    return wrap(s, session);
 }
 
 Val rose_net_send(Val connection, Val data, Val *error) {
-    int s = (int)PTR(Handle, connection)->descriptor;
+    Connection *c = PTR(Connection, connection);
+    int s = (int)c->handle.descriptor;
     if (s < 0) return failure("the connection is closed", error);
     const char *at = PTR(Text, data)->data;
     size_t left = (size_t)PTR(Text, data)->len;
     while (left) {
-        ssize_t sent = send(s, at, left, MSG_NOSIGNAL);
-        if (sent <= 0) return failure(strerror(errno), error);
+        ssize_t sent = c->tls ? ssl.write(c->tls, at, left > (1 << 20) ? 1 << 20 : (int)left)
+                              : send(s, at, left, MSG_NOSIGNAL);
+        if (sent <= 0) return failure("could not send", error);
         at += sent;
         left -= (size_t)sent;
     }
@@ -84,13 +189,15 @@ Val rose_net_send(Val connection, Val data, Val *error) {
 }
 
 Val rose_net_receive(Val connection, int64_t limit, Val *error) {
-    int s = (int)PTR(Handle, connection)->descriptor;
+    Connection *c = PTR(Connection, connection);
+    int s = (int)c->handle.descriptor;
     if (s < 0) return failure("the connection is closed", error);
     if (limit < 1 || limit > RECEIVE_LIMIT) return failure("the limit must be between 1 and 16 MiB", error);
     char *data = rose_alloc((size_t)limit);
-    ssize_t n = recv(s, data, (size_t)limit, 0);
-    if (n < 0) {
-        const char *why = errno == EAGAIN ? "timed out" : strerror(errno);
+    errno = 0;
+    ssize_t n = c->tls ? ssl.read(c->tls, data, (int)limit) : recv(s, data, (size_t)limit, 0);
+    if (n < 0 || (n == 0 && errno == EAGAIN)) {
+        const char *why = errno == EAGAIN ? "timed out" : "could not receive";
         rose_free(data);
         return failure(why, error);
     }

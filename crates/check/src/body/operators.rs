@@ -28,7 +28,8 @@ impl FnContext<'_, '_> {
                     }
                     _ => value,
                 };
-                if !matches!(repr(self.env, &value.ty), Type::Integer | Type::Decimal | Type::Float | Type::Unknown) {
+                let base = repr(self.env, &value.ty);
+                if !self.env.is_number(&base) && base != Type::Unknown {
                     self.error("type", span, "only numbers can be negated");
                 }
                 let ty = value.ty.clone();
@@ -68,14 +69,14 @@ impl FnContext<'_, '_> {
             return unknown(span);
         }
         let base = repr(self.env, &l.ty);
-        let numeric = matches!(base, Type::Integer | Type::Decimal | Type::Float);
+        let numeric = self.env.is_number(&base);
         if matches!(base, Type::Function(..)) {
             self.error("type", span, "functions cannot be compared");
         }
         let valid = match op {
             A::Add | A::Subtract | A::Multiply | A::Divide => numeric,
             A::Remainder => base == Type::Integer,
-            A::Less | A::LessEqual | A::Greater | A::GreaterEqual => numeric || base == Type::Text,
+            A::Less | A::LessEqual | A::Greater | A::GreaterEqual => self.env.is_ordered(&base),
             _ => true,
         };
         if !valid {

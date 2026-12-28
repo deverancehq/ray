@@ -27,7 +27,7 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
     let builtin = match name.as_str() {
         "List" => Some(1),
         "Map" => Some(2),
-        "Integer" | "Decimal" | "Float" | "Boolean" | "Text" | "Bytes" | "Unit" => Some(0),
+        "Integer" | "Decimal" | "Float" | "Boolean" | "Text" | "Bytes" | "Unit" | "Never" => Some(0),
         _ => None,
     };
     if let Some(arity) = builtin.filter(|a| *a != args.len()) {
@@ -41,6 +41,7 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         "Boolean" => Type::Boolean,
         "Text" => Type::Text,
         "Bytes" => Type::Bytes,
+        "Never" => Type::Never,
         "Unit" => Type::Unit,
         "List" => Type::List(Box::new(args[0].clone())),
         "Map" => {
@@ -77,9 +78,14 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
                 let builtins = ["Text", "Integer", "Decimal", "Float", "Boolean", "List", "Map"];
                 let known: Vec<&str> =
                     scope.types.keys().chain(env.prelude.types.keys()).map(String::as_str).chain(builtins).collect();
-                let d = Diagnostic::error("type", expr.span, format!("the type `{name}` does not exist"))
-                    .help(help)
-                    .did_you_mean(written, &name, known);
+                let library = expr.path.first().filter(|first| {
+                    expr.path.len() == 2 && crate::LIBRARIES.iter().any(|l| l.0 == first.as_str())
+                });
+                let mut d = Diagnostic::error("type", expr.span, format!("the type `{name}` does not exist"));
+                d = match library {
+                    Some(library) => d.help(format!("add `import {library}`")),
+                    None => d.help(help).did_you_mean(written, &name, known),
+                };
                 env.report(d);
                 Type::Unknown
             }
