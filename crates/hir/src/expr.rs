@@ -1,0 +1,116 @@
+use crate::{LocalId, Type, TypeId};
+use rose_source::Span;
+
+/// Operations implemented by the runtime. They borrow their arguments,
+/// except where a value is stored in a collection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Builtin {
+    Print,
+    TextLength,
+    TextContains,
+    TextStartsWith,
+    TextEndsWith,
+    TextSplit,
+    TextTrim,
+    TextUpper,
+    TextLower,
+    TextReplace,
+    TextSlice,
+    TextToInteger,
+    TextToDecimal,
+    TextToFloat,
+    ToText,
+    ListLength,
+    ListGet,
+    ListContains,
+    ListJoin,
+    MapLength,
+    MapGet,
+    MapHas,
+    MapKeys,
+    IntegerToFloat,
+    IntegerToDecimal,
+    FloatToInteger,
+    DecimalToInteger,
+    DecimalToFloat,
+    Range,
+    HttpGet,
+    HttpPost,
+    ResponseJson,
+    JsonEncode,
+    FilesRead,
+    FilesWrite,
+    FilesExists,
+    FilesRemove,
+    FilesList,
+    EnvironmentGet,
+    ProcessRun,
+    ProcessArguments,
+    ProcessExit,
+    ClockNow,
+    ClockSleep,
+    RandomInteger,
+}
+
+#[derive(Clone, Debug)]
+pub struct OnError {
+    pub binding: Option<LocalId>,
+    pub error: Box<Expr>,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Integer(i64),
+    /// Scaled by 1_000_000.
+    Decimal(i64),
+    Float(f64),
+    Boolean(bool),
+    Text(String),
+    /// Every part is already a `Text`.
+    Concat(Vec<Expr>),
+    None,
+    Some(Box<Expr>),
+    /// `moved` marks the last use: ownership transfers without a copy.
+    Local { id: LocalId, moved: bool },
+    Field { base: Box<Expr>, index: usize },
+    Index { base: Box<Expr>, index: Box<Expr> },
+    Call { function: usize, args: Vec<Expr> },
+    /// `hosts` restricts network access; empty means any host.
+    Builtin { builtin: Builtin, args: Vec<Expr>, hosts: Vec<String> },
+    Record { ty: TypeId, fields: Vec<Expr> },
+    Variant { ty: TypeId, variant: usize, fields: Vec<Expr> },
+    List(Vec<Expr>),
+    Map,
+    Not(Box<Expr>),
+    Negate(Box<Expr>),
+    /// Operands share one type, given by `left.ty`.
+    Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> },
+    /// `call` is a fallible call; on error run `on_error`, or propagate.
+    Try { call: Box<Expr>, on_error: Option<OnError> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinaryOp {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    And,
+    Or,
+}
+
+#[derive(Clone, Debug)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub ty: Type,
+    /// Error type when evaluating it can fail.
+    pub fails: Option<Type>,
+    pub span: Span,
+}
