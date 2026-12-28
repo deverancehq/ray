@@ -39,7 +39,7 @@ public function any<T, E>(items: List<T>, matches: (T) => Boolean fails E): Bool
 
 public function all<T, E>(items: List<T>, matches: (T) => Boolean fails E): Boolean fails E {
   for item in items {
-    if !(try matches(item)) {
+    if not (try matches(item)) {
       return false
     }
   }
@@ -77,7 +77,7 @@ public function reverse<T>(items: List<T>): List<T> {
 public function slice<T>(items: List<T>, from: Integer, to: Integer): List<T> {
   mutable result: List<T> = []
   for i in range(0, items.length) {
-    if i >= from && i < to {
+    if i >= from and i < to {
       result.push(items[i])
     }
   }

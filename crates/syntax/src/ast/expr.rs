@@ -65,8 +65,8 @@ impl BinaryOp {
             LessEqual => "<=",
             Greater => ">",
             GreaterEqual => ">=",
-            And => "&&",
-            Or => "||",
+            And => "and",
+            Or => "or",
         }
     }
 
@@ -128,6 +128,8 @@ pub enum ExprKind {
         value: Box<Expr>,
         or_fail: Option<OrFail>,
     },
+    /// The `return`, `fail`, `break` or `continue` after `value or`.
+    Exit(Box<super::Stmt>),
     Group(Box<Expr>),
     Match {
         subject: Box<Expr>,

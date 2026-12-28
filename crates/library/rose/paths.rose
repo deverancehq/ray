@@ -1,6 +1,6 @@
 /// `second` inside `first`; an absolute `second` stands alone.
 public function join(first: Text, second: Text): Text {
-  if second.startsWith("/") || first == "" {
+  if second.startsWith("/") or first == "" {
     return second
   }
   if first.endsWith("/") {
@@ -30,7 +30,7 @@ public function parent(path: Text): Text {
 /// What follows the last dot of the name; `none` without one.
 public function extension(path: Text): Text? {
   parts = name(path).split(".")
-  if parts.length < 2 || parts.length == 2 && parts[0] == "" {
+  if parts.length < 2 or parts.length == 2 and parts[0] == "" {
     return none
   }
   return parts[parts.length - 1]

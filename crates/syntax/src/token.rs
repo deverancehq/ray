@@ -26,12 +26,12 @@ pub struct Token {
 }
 
 pub const KEYWORDS: &[&str] = &[
-    "type", "function", "fails", "uses", "return", "fail", "try", "or", "match", "if", "else", "for", "in", "while",
+    "type", "function", "fails", "uses", "return", "fail", "try", "or", "and", "not", "match", "if", "else", "for", "in", "while",
     "break", "continue", "mutable", "import", "public", "test", "expect", "parallel", "true", "false", "none",
 ];
 
 // Longest first: the lexer takes the first prefix that matches.
 pub(crate) const PUNCT: &[&str] = &[
-    "=>", "==", "!=", "<=", ">=", "&&", "||", "(", ")", "{", "}", "[", "]", ",", ".", ":", "?", "=", "<", ">", "+",
-    "-", "*", "/", "%", "!", "|",
+    "=>", "==", "!=", "<=", ">=", "(", ")", "{", "}", "[", "]", ",", ".", ":", "?", "=", "<", ">", "+",
+    "-", "*", "/", "%", "|",
 ];

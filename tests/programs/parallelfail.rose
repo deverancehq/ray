@@ -7,7 +7,7 @@ function work(label: Text, wait: Integer, ok: Boolean): Text fails Oops
 {
   keep = "work {label}"
   time.sleep(time.milliseconds(wait))
-  if !ok {
+  if not ok {
     fail Boom(label: label)
   }
   return keep

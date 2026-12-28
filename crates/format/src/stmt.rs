@@ -22,7 +22,7 @@ impl Printer<'_> {
         self.push("}");
     }
 
-    fn stmt(&mut self, stmt: &Stmt) {
+    pub(crate) fn stmt(&mut self, stmt: &Stmt) {
         match &stmt.kind {
             StmtKind::Declare { mutable, name, ty, value, .. } => {
                 if *mutable {

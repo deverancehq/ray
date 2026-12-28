@@ -134,7 +134,7 @@
       "patterns": [
         { "name": "storage.type.function.arrow.rose", "match": "=>" },
         { "name": "keyword.operator.comparison.rose", "match": "==|!=|<=|>=|<|>" },
-        { "name": "keyword.operator.logical.rose", "match": "&&|\\|\\||!" },
+        { "name": "keyword.operator.logical.rose", "match": "\\b(and|or|not)\\b" },
         { "name": "keyword.operator.arithmetic.rose", "match": "[+\\-*/%]" },
         { "name": "keyword.operator.assignment.rose", "match": "=" }
       ]

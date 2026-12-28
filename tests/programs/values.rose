@@ -88,5 +88,5 @@ function main() uses console {
     6 => print("six")
     _ => print("other")
   }
-  print([1, 2] == [1, 2] && "a" < "b")
+  print([1, 2] == [1, 2] and "a" < "b")
 }

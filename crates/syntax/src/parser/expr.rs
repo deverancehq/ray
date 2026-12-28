@@ -32,7 +32,7 @@ impl Parser<'_> {
 
     fn binary_op(&self) -> Option<BinaryOp> {
         use BinaryOp::*;
-        let TokenKind::Punct(p) = self.peek() else { return None };
+        let (TokenKind::Punct(p) | TokenKind::Keyword(p)) = self.peek() else { return None };
         // A leading `-` on a new line starts a new statement.
         if *p == "-" && self.newline_before() {
             return None;
@@ -53,7 +53,13 @@ impl Parser<'_> {
         while let Some(op) = self.binary_op().filter(|op| op.precedence() >= min) {
             self.deeper()?;
             self.advance();
-            let right = self.binary(op.precedence() + 1)?;
+            let right = if op == BinaryOp::Or && ["return", "fail", "break", "continue"].iter().any(|w| self.is(w)) {
+                let exit = self.stmt()?;
+                let span = exit.span;
+                Expr { kind: ExprKind::Exit(Box::new(exit)), span }
+            } else {
+                self.binary(op.precedence() + 1)?
+            };
             let span = left.span.to(right.span);
             left = Expr { kind: ExprKind::Binary { op, left: Box::new(left), right: Box::new(right) }, span };
         }
@@ -70,9 +76,14 @@ impl Parser<'_> {
     }
 
     fn operand(&mut self) -> Result<Expr> {
-        let op = if self.is("!") {
-            UnaryOp::Not
-        } else if self.is("-") {
+        if self.is("not") {
+            // `not a == b` denies the comparison.
+            let start = self.advance().span;
+            let value = self.binary(BinaryOp::Equal.precedence())?;
+            let span = start.to(value.span);
+            return Ok(Expr { kind: ExprKind::Unary { op: UnaryOp::Not, value: Box::new(value) }, span });
+        }
+        let op = if self.is("-") {
             UnaryOp::Negate
         } else {
             return self.postfix();

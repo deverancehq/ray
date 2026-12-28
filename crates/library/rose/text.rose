@@ -9,7 +9,7 @@ public function padEnd(value: Text, width: Integer, fill: Text): Text {
 
 function padding(value: Text, width: Integer, fill: Text): Text {
   missing = width - value.length
-  if missing <= 0 || fill == "" {
+  if missing <= 0 or fill == "" {
     return ""
   }
   return fill.repeat(missing / fill.length + 1).slice(from: 0, to: missing)
@@ -21,7 +21,7 @@ public function lines(value: Text): List<Text> {
   for line in value.split("\n") {
     result.push(line.replace(from: "\r", to: ""))
   }
-  if value.endsWith("\n") || value == "" {
+  if value.endsWith("\n") or value == "" {
     _ = result.pop()
   }
   return result

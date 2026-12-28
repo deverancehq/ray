@@ -114,6 +114,7 @@ impl FnContext<'_, '_> {
         let span = e.span;
         self.hint = expected.cloned();
         match &e.kind {
+            A::Exit(_) => unknown(span),
             A::Integer(digits) => self.integer(digits, expected, span),
             A::Number(digits) => self.number(digits, expected, span),
             A::Boolean(v) => self.literal(ExprKind::Boolean(*v), Type::Boolean, expected, span),

@@ -125,13 +125,13 @@ public function parse(written: Text): Instant? {
   if written.length < 10 {
     return none
   }
-  if written.slice(from: 4, to: 5) != "-" || written.slice(from: 7, to: 8) != "-" {
+  if written.slice(from: 4, to: 5) != "-" or written.slice(from: 7, to: 8) != "-" {
     return none
   }
   year = number(written: written, from: 0, to: 4)
   month = number(written: written, from: 5, to: 7)
   day = number(written: written, from: 8, to: 10)
-  if year < 0 || month < 1 || month > 12 || day < 1 || day > 31 {
+  if year < 0 or month < 1 or month > 12 or day < 1 or day > 31 {
     return none
   }
   mutable hour = 0
@@ -139,7 +139,7 @@ public function parse(written: Text): Instant? {
   mutable second = 0
   mutable ahead = 0
   if written.length > 10 {
-    if written.length < 20 || written.slice(from: 10, to: 11) != "T" {
+    if written.length < 20 or written.slice(from: 10, to: 11) != "T" {
       return none
     }
     hour = number(written: written, from: 11, to: 13)
@@ -150,7 +150,7 @@ public function parse(written: Text): Instant? {
       sign = zone.slice(from: 0, to: 1)
       hours = number(written: zone, from: 1, to: 3)
       minutes = number(written: zone, from: 4, to: 6)
-      if zone.length != 6 || sign != "+" && sign != "-" || hours < 0 || minutes < 0 {
+      if zone.length != 6 or sign != "+" and sign != "-" or hours < 0 or minutes < 0 {
         return none
       }
       ahead = hours * 3600000 + minutes * 60000
@@ -159,7 +159,7 @@ public function parse(written: Text): Instant? {
       }
     }
   }
-  if hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60 {
+  if hour < 0 or hour > 23 or minute < 0 or minute > 59 or second < 0 or second > 60 {
     return none
   }
   date = Calendar(
@@ -183,7 +183,7 @@ public function parse(written: Text): Instant? {
 /// The digits between two positions, or -1.
 function number(written: Text, from: Integer, to: Integer): Integer {
   part = written.slice(from: from, to: to)
-  if part.length != to - from || part.startsWith("-") {
+  if part.length != to - from or part.startsWith("-") {
     return -1
   }
   return match part.toInteger() {

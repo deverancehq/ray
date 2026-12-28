@@ -194,6 +194,16 @@ match files.read("notes.txt") {
 }
 ```
 
+`or` also gives an optional what stands in for `none`, or says how to leave:
+
+```rose
+name = user.nickname or "Unknown"
+user = find(id) or fail NotFound(id: id)
+port = arguments.get(0) or return
+```
+
+The right side runs only when there is no value. After `try call()`, `or` is about the error, so write `(try call()) or ...` to mean the value.
+
 `try` applies to the call alone, so `try count() > 0` compares its result. It always means "propagate": `match try find(id) { ... }` propagates the error and matches the value that is left.
 
 `match` is exhaustive.
@@ -392,7 +402,7 @@ Also `break`, `continue`, `return`, `match` and `parallel`. `_ = expression` dis
 
 `/` between integers discards the remainder. Numbers of different types do not mix: convert with `Decimal(x)`, `Float(x)` or `Integer(x)`.
 
-Operators: `+ - * / %` (and unary `-`), `== != < <= > >=`, `&& || !`. Text is joined with interpolation (`"{a}{b}"`), not with `+`. Parameters are not mutable: `mutable copy = parameter`.
+Operators: `+ - * / %` (and unary `-`), `== != < <= > >=`, `and or not`. Text is joined with interpolation (`"{a}{b}"`), not with `+`. Parameters are not mutable: `mutable copy = parameter`.
 
 Conversions: `Text(x)`, `Integer(x)`, `Decimal(x)`, `Float(x)`. A nominal type is wrapped and unwrapped the same way: `UserId("1")`, `Text(id)`. A literal adapts to the expected type by itself.
 

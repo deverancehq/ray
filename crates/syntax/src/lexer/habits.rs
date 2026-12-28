@@ -11,6 +11,15 @@ pub(super) fn operator(file: u32, src: &str, pos: usize) -> Option<Diagnostic> {
             return Some(error(3, &message).help(format!("`{right}` already compares values")).fix(at(3), right));
         }
     }
+    for (written, word) in [("&&", "and"), ("||", "or")] {
+        if rest.starts_with(written) {
+            let message = format!("Rose writes `{word}`, not `{written}`");
+            return Some(error(2, &message).help(format!("write `{word}`")).fix(at(2), word));
+        }
+    }
+    if rest.starts_with('!') && !rest.starts_with("!=") {
+        return Some(error(1, "Rose writes `not`, not `!`").help("write `not`").fix(at(1), "not "));
+    }
     // The variable on the left, when it is a plain one.
     let line = src[..pos].rsplit('\n').next().unwrap_or("").trim();
     let target = (!line.is_empty() && line.chars().all(|c| c.is_alphanumeric() || "_.[]".contains(c))).then_some(line);

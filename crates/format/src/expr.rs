@@ -69,7 +69,7 @@ impl Printer<'_> {
                 );
             }
             ExprKind::Unary { op, value } => {
-                self.push(if *op == UnaryOp::Not { "!" } else { "-" });
+                self.push(if *op == UnaryOp::Not { "not " } else { "-" });
                 self.expr(value);
             }
             ExprKind::Binary { op, left, right } => {
@@ -115,6 +115,7 @@ impl Printer<'_> {
                     self.expr(value);
                 }
             }
+            ExprKind::Exit(stmt) => self.stmt(stmt),
             ExprKind::Group(inner) => {
                 self.push("(");
                 self.expr(inner);

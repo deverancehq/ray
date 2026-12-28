@@ -1,7 +1,8 @@
 //! `match` used as a value: the last expression of each arm is its result.
 use super::context::{FnContext, Yield};
 use super::expr::{node, unknown};
-use rose_hir::{Block, Expr, ExprKind, Place, Stmt, Type};
+use crate::types::repr;
+use rose_hir::{BinaryOp, Block, Expr, ExprKind, Place, Stmt, Type};
 use rose_source::Span;
 use rose_syntax::ast::{self, StmtKind};
 
@@ -17,6 +18,52 @@ impl FnContext<'_, '_> {
             return unknown(span);
         };
         self.set_type(result, ty.clone());
+        node(ExprKind::Match { stmt: Box::new(stmt), result }, ty, span)
+    }
+
+    /// `a or b`: either `Boolean`, or a `T?` with what stands in for `none`.
+    pub fn or(&mut self, left: &ast::Expr, right: &ast::Expr, span: Span) -> Expr {
+        let value = self.expr(left, None);
+        let inner = match repr(self.env, &value.ty) {
+            Type::Optional(inner) => *inner,
+            _ => {
+                let l = self.coerce(value, &Type::Boolean);
+                let r = self.expr(right, Some(&Type::Boolean));
+                let kind = ExprKind::Binary { op: BinaryOp::Or, left: Box::new(l), right: Box::new(r) };
+                return node(kind, Type::Boolean, span);
+            }
+        };
+        let result = self.hidden("or", inner.clone(), true);
+        self.open();
+        let held = self.hidden("or value", inner.clone(), false);
+        self.close();
+        let store = |value: Expr| {
+            let place = Place { local: result, path: Vec::new(), types: Vec::new(), ty: value.ty.clone() };
+            Stmt::Assign { place, value }
+        };
+        let mut ty = inner.clone();
+        self.open();
+        let otherwise = match &right.kind {
+            ast::ExprKind::Exit(exit) => self.stmt(exit),
+            _ => {
+                let other = self.expr_raw(right, Some(&inner));
+                // `a or b or c`: the middle one may still be `none`.
+                if other.ty == value.ty {
+                    ty = value.ty.clone();
+                    Some(store(other))
+                } else {
+                    Some(store(self.coerce(other, &inner)))
+                }
+            }
+        };
+        let none = Block { stmts: otherwise.into_iter().collect(), locals: self.close() };
+        let mut found = node(ExprKind::Local { id: held, moved: false }, inner, span);
+        if ty != found.ty {
+            found = self.coerce(found, &ty);
+        }
+        let some = Block { stmts: vec![store(found)], locals: vec![held] };
+        self.set_type(result, ty.clone());
+        let stmt = Stmt::MatchOptional { subject: value, binding: Some(held), some, none };
         node(ExprKind::Match { stmt: Box::new(stmt), result }, ty, span)
     }
 

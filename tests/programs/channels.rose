@@ -11,7 +11,7 @@ function produce(jobs: Channel<Job>, count: Integer) {
 
 function consume(jobs: Channel<Job>, results: Channel<Text>) {
   mutable done = false
-  while !done {
+  while not done {
     match jobs.receive() {
       job: Job => match job {
         Work(id, name) => results.send("{name} is {id * id}")

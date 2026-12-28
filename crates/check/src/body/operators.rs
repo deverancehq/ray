@@ -49,11 +49,14 @@ impl FnContext<'_, '_> {
         span: Span,
     ) -> Expr {
         use ast::BinaryOp as A;
-        if matches!(op, A::And | A::Or) {
+        if op == A::Or {
+            return self.or(left, right, span);
+        }
+        if op == A::And {
             let l = self.expr(left, Some(&Type::Boolean));
             let r = self.expr(right, Some(&Type::Boolean));
-            let op = if op == A::And { BinaryOp::And } else { BinaryOp::Or };
-            return node(ExprKind::Binary { op, left: Box::new(l), right: Box::new(r) }, Type::Boolean, span);
+            let kind = ExprKind::Binary { op: BinaryOp::And, left: Box::new(l), right: Box::new(r) };
+            return node(kind, Type::Boolean, span);
         }
         let arithmetic = matches!(op, A::Add | A::Subtract | A::Multiply | A::Divide | A::Remainder);
         let hint = if arithmetic { expected.cloned() } else { None };
