@@ -1,29 +1,29 @@
 # Rose
 
-Lenguaje compilado a binario y pensado para agentes. Archivos `.rose`, compilador **Roseline** (en Rust, con LLVM).
+A language compiled to native binaries and designed for agents. Files end in `.rose`; the compiler is **Roseline** (written in Rust, using LLVM).
 
-Estado: implementado en Roseline 0.9.0. Lo que aún no existe está en [Fuera de esta versión](#fuera-de-esta-versión).
+Status: implemented in Roseline 0.9.0. What does not exist yet is listed in [Not in this version](#not-in-this-version).
 
-## Principios
+## Principles
 
-1. Lo familiar gana: un modelo debe acertar a la primera.
-2. Lo que puede fallar o tocar el sistema se ve en la firma.
-3. Una sola forma de hacer cada cosa.
-4. Cada error del compilador dice cómo arreglarlo.
+1. Familiar wins: a model should get it right the first time.
+2. Whatever can fail or touch the system is visible in the signature.
+3. One way to do each thing.
+4. Every compiler error says how to fix it.
 
-## Valores
+## Values
 
 ```rose
-name = "Rose"          // no cambia
-mutable total = 0      // cambia
+name = "Rose"          // does not change
+mutable total = 0      // changes
 total = total + 1
 ```
 
-- No existen `let`, `var` ni `const`.
-- Una variable sin usar es error. No se puede redeclarar un nombre de un ámbito exterior.
-- Semántica de valor: asignar o pasar un valor equivale a copiarlo.
+- There is no `let`, `var` or `const`.
+- An unused variable is an error. A name from an outer scope cannot be redeclared.
+- Value semantics: assigning or passing a value behaves like copying it.
 
-## Tipos
+## Types
 
 ```rose
 type UserId = Text
@@ -31,23 +31,25 @@ type User { id: UserId, email: Text }
 type LoadError = NotFound(id: UserId) | Network(status: Integer)
 ```
 
-- Básicos: `Text`, `Integer`, `Decimal`, `Float`, `Boolean`.
-- `Decimal` es exacto (dinero); `Float` es para cálculo rápido. Un literal como `19.99` es `Decimal` salvo que se pida `Float`.
-- Genéricos con `<>`: `List<Item>`, `Map<UserId, User>`.
-- Un valor que puede no estar es `User?` y la ausencia es `none`. Hay que comprobarlo con `match` antes de usarlo:
+- Basic types: `Text`, `Integer`, `Decimal`, `Float`, `Boolean`.
+- `Decimal` is exact (money); `Float` is for fast computation. A literal such as `19.99` is a `Decimal` unless a `Float` is expected.
+- Generics use `<>`: `List<Item>`, `Map<UserId, User>`.
+- Types are nominal.
+- There are no classes, `struct`, `null`, overloading or macros.
+- A union with a single variant without fields is written `type E = | Only`.
+- Overflow of `Integer` or `Decimal` and division by zero stop the program, naming the file and line.
+- Polymorphism is unions with `match`.
+
+A value that may be missing is `User?` and its absence is `none`. Check it with `match` before using it:
 
 ```rose
 match find(id) {
   user: User => print(user.email)
-  none       => print("no está")
+  none       => print("not there")
 }
 ```
-- Los tipos son nominales.
-- Sin clases, `struct`, `null`, sobrecarga ni macros.
-- Un desbordamiento de `Integer` o `Decimal` y una división por cero abortan indicando archivo y línea.
-- Sin `interface` en esta versión; el polimorfismo son uniones con `match`.
 
-## Funciones
+## Functions
 
 ```rose
 function load(id: UserId): User fails LoadError
@@ -57,49 +59,49 @@ function load(id: UserId): User fails LoadError
 }
 ```
 
-- Tipos obligatorios en la firma; dentro se infieren.
-- Argumentos con nombre obligatorios cuando dos comparten tipo, salvo los pares con un solo orden posible (`start, end`, `from, to`, `minimum, maximum`).
-- Bloques siempre con `{}`. Sin `;`.
+- Types are required in the signature and inferred inside.
+- Arguments must be named when two parameters share a type, except pairs with only one possible order (`start, end`, `from, to`, `minimum, maximum`).
+- Blocks always use `{}`. No `;`.
 
-## Errores
+## Errors
 
-Los errores son valores; no hay excepciones.
+Errors are values; there are no exceptions.
 
 ```rose
-fail NotFound(id: id)                                    // fallar
-user = try load(id)                                      // propagar
+fail NotFound(id: id)                                    // fail
+user = try load(id)                                      // propagate
 response = try http.get(url)
-  or error => fail Network(status: error.status)         // convertir
-data = try files.read(path) or fail Missing(path: path)  // convertir sin usar el error
+  or error => fail Network(status: error.status)         // convert
+data = try files.read(path) or fail Missing(path: path)  // convert, ignoring the error
 ```
 
 ```rose
 match try load("42") {
   user: User      => print(user.email)
-  NotFound(id)    => print("no existe: {id}")
+  NotFound(id)    => print("not found: {id}")
   Network(status) => print("HTTP {status}")
 }
 ```
 
-`match` es exhaustivo.
+`match` is exhaustive.
 
-## Permisos
+## Permissions
 
-`uses` declara lo que una función puede tocar. Sin `uses`, nada.
+`uses` declares what a function may touch. Without `uses`, nothing.
 
-Lista fija: `console`, `files`, `network`, `environment`, `process`, `clock`, `random`.
+The list is fixed: `console`, `files`, `network`, `environment`, `process`, `clock`, `random`.
 
-- Quien llama debe declarar los permisos de lo que llama.
-- `network("host")` se comprueba al compilar si la URL es conocida y en ejecución si es dinámica.
-- Sin FFI en esta versión: nada puede saltarse los permisos.
+- A caller must declare the permissions of what it calls.
+- `network("host")` is checked at compile time when the URL is known, and at run time when it is dynamic.
+- There is no FFI: nothing can bypass permissions.
 
-## Memoria
+## Memory
 
-Invisible: conteo de referencias insertado por el compilador, con mutación en el sitio cuando hay un solo dueño. Sin GC, `weak` ni ciclos. Las tareas no comparten memoria.
+Invisible: reference counting inserted by the compiler, with in-place mutation when there is a single owner. No GC, `weak` or cycles. Tasks share no memory.
 
-## Concurrencia
+## Concurrency
 
-Sin `async` ni `await`.
+No `async` or `await`.
 
 ```rose
 parallel {
@@ -108,17 +110,17 @@ parallel {
 }
 ```
 
-El bloque termina cuando acaban todas las tareas. Si una falla, se cancelan las demás.
+The block ends when every task has finished. If one fails, the others are cancelled.
 
-## Módulos y paquetes
+## Modules and packages
 
 ```rose
-import std.http        // librería estándar
-import app.users       // este proyecto, desde la raíz
-import stripe          // dependencia
+import std.http        // standard library
+import app.users       // this project, from the root
+import stripe          // dependency
 ```
 
-Un archivo es un módulo, se usa con su prefijo y `public` marca lo que expone. Sin `*`, rutas relativas, reexports ni imports por defecto.
+A file is a module, it is used through its prefix, and `public` marks what it exposes. There are no `*` imports, relative paths, re-exports or default imports.
 
 ```toml
 # roseline.toml
@@ -130,63 +132,63 @@ stripe = { git = "https://github.com/someone/stripe-rose", version = "2.1.0", al
 roseline add github.com/someone/stripe-rose@2.1.0
 ```
 
-`add` descarga el paquete, muestra los permisos que pide, lo apunta en `roseline.toml` y fija su hash en `roseline.lock`. `check` y `build` descargan lo que falte y verifican el hash. Los paquetes se guardan una vez en `~/.cache/roseline/<hash>/`, de solo lectura; no hay `rose_modules`.
+`add` downloads the package, shows the permissions it asks for, records it in `roseline.toml` and pins its hash in `roseline.lock`. `check` and `build` download what is missing and verify the hash. Packages are stored once in `~/.cache/roseline/`, read-only; there is no `rose_modules`.
 
-Sin registro al principio. El hash va en `roseline.lock`, hay una sola versión de cada paquete y no hay scripts de instalación. Una dependencia no puede exceder su `allow`.
+There is no registry yet. Each package has a single version and there are no install scripts. A dependency cannot exceed its `allow`.
 
-## Documentación y tests
+## Documentation and tests
 
-`///` con Markdown, sin etiquetas. Sus ejemplos se compilan.
+`///` with Markdown, without tags. Its examples are compiled.
 
 ```rose
-test "un usuario inexistente da NotFound" uses network("api.example.com") {
+test "an unknown user gives NotFound" uses network("api.example.com") {
   expect load("0") fails NotFound
 }
 ```
 
 ## Toolchain
 
-Un binario: `roseline new | add | check | test | run | build | format | doc`.
+One binary: `roseline new | add | check | test | run | build | format | doc | hooks`.
 
-`check` no usa LLVM y admite `--json`. No hay linter aparte.
+`check` does not use LLVM and accepts `--json` and `--fix`. There is no separate linter.
 
-## Sentencias y operadores
+## Statements and operators
 
-`if`/`else`, `for x in lista`, `for i in range(0, n)`, `while`, `break`, `continue`, `return`, `match`, `parallel`. `_ = expresión` descarta un resultado; dejarlo sin usar es error.
+`if`/`else`, `for x in list`, `for i in range(0, n)`, `while`, `break`, `continue`, `return`, `match`, `parallel`. `_ = expression` discards a result; leaving it unused is an error.
 
-Operadores: `+ - * / %`, `== != < <= > >=`, `&& || !`. El texto se une con interpolación (`"{a}{b}"`), no con `+`. Los parámetros no son mutables: `mutable copia = parametro`.
+Operators: `+ - * / %`, `== != < <= > >=`, `&& || !`. Text is joined with interpolation (`"{a}{b}"`), not with `+`. Parameters are not mutable: `mutable copy = parameter`.
 
-Conversiones: `Text(x)`, `Integer(x)`, `Decimal(x)`, `Float(x)`. Un tipo nominal se crea y se deshace igual: `UserId("1")`, `Text(id)`. Un literal se adapta solo al tipo esperado.
+Conversions: `Text(x)`, `Integer(x)`, `Decimal(x)`, `Float(x)`. A nominal type is wrapped and unwrapped the same way: `UserId("1")`, `Text(id)`. A literal adapts to the expected type by itself.
 
-## Librería estándar
+## Standard library
 
-Sin import: `print` (permiso `console`), `range`.
+Without import: `print` (permission `console`), `range`.
 
-| Tipo | Miembros |
+| Type | Members |
 |---|---|
 | `Text` | `length`, `contains`, `startsWith`, `endsWith`, `split`, `trim`, `toUpperCase`, `toLowerCase`, `replace`, `slice`, `toInteger`, `toDecimal`, `toFloat` |
 | `List<T>` | `length`, `[i]`, `get`, `contains`, `join`, `push`, `pop` |
 | `Map<K, V>` | `length`, `[k]`, `get`, `has`, `keys`, `remove` |
 
-| Módulo | Funciones | Permiso |
+| Module | Functions | Permission |
 |---|---|---|
 | `std.http` | `get`, `post` | `network` |
-| `std.json` | `encode` (y `response.json<T>()`) | |
+| `std.json` | `encode` (and `response.json<T>()`) | |
 | `std.files` | `read`, `write`, `exists`, `remove`, `list` | `files` |
 | `std.environment` | `get` | `environment` |
 | `std.process` | `run`, `arguments`, `exit` | `process` |
 | `std.clock` | `now`, `sleep` | `clock` |
 | `std.random` | `integer` | `random` |
 
-Errores de la librería: `HttpError { status, message }`, `JsonError { message }`, `FileError { path, message }`, `ProcessError { message }`.
+Library errors: `HttpError { status, message }`, `JsonError { message }`, `FileError { path, message }`, `ProcessError { message }`.
 
-## Fuera de esta versión
+## Not in this version
 
-Funciones genéricas propias, funciones anónimas, `interface`, FFI, `match` como expresión, registro de paquetes, LSP, `check` incremental.
+User-defined generic functions, anonymous functions, `interface`, FFI, `match` as an expression, a package registry, LSP, incremental `check`.
 
-## Límites conocidos
+## Known limits
 
-- `Decimal` guarda 6 decimales y llega a unos ±9,2 billones.
-- `parallel` cancela de forma cooperativa: la red, los archivos, los procesos y `clock.sleep` se interrumpen; un bucle de cálculo puro no.
-- `toUpperCase` y `toLowerCase` solo cambian letras ASCII.
-- La recursión muy profunda agota la pila y el programa se cierra sin mensaje.
+- `Decimal` keeps 6 decimal places and reaches about ±9.2 trillion.
+- `parallel` cancels cooperatively: network, files, processes and `clock.sleep` are interrupted; a pure computation loop is not.
+- `toUpperCase` and `toLowerCase` only change ASCII letters.
+- Very deep recursion exhausts the stack and the program ends without a message.

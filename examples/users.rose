@@ -6,7 +6,7 @@ type User { id: UserId, email: Text }
 
 type LoadError = NotFound(id: UserId) | Network(status: Integer)
 
-/// Carga un usuario por id. No usa caché.
+/// Loads a user by id. No caching.
 function load(id: UserId): User fails LoadError
   uses network("api.example.com")
 {
@@ -27,11 +27,11 @@ function load(id: UserId): User fails LoadError
 function main() uses network("api.example.com"), console {
   match try load("42") {
     user: User => print(user.email)
-    NotFound(id) => print("no existe: {id}")
+    NotFound(id) => print("not found: {id}")
     Network(status) => print("HTTP {status}")
   }
 }
 
-test "un usuario inexistente da NotFound" uses network("api.example.com") {
+test "an unknown user gives NotFound" uses network("api.example.com") {
   expect load("0") fails NotFound
 }

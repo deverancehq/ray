@@ -1,45 +1,45 @@
 # Rose
 
-Lenguaje compilado a binario nativo y pensado para agentes. Compilador y herramientas: **Roseline**.
+A language compiled to native binaries and designed for agents. Compiler and tools: **Roseline**.
 
 ```rose
 function main() uses console {
-  print("hola")
+  print("hello")
 }
 ```
 
-- Lo que puede fallar (`fails`) o tocar el sistema (`uses`) está en la firma.
-- Sin `null`, excepciones, clases ni anotaciones de memoria.
-- Cada error del compilador dice cómo arreglarlo, también en JSON.
+- What can fail (`fails`) or touch the system (`uses`) is in the signature.
+- No `null`, exceptions, classes or memory annotations.
+- Every compiler error says how to fix it, also as JSON.
 
-La referencia del lenguaje está en [SPEC.md](SPEC.md) y la arquitectura en [docs/architecture.md](docs/architecture.md).
+The language reference is in [SPEC.md](SPEC.md) and the architecture in [docs/architecture.md](docs/architecture.md).
 
-## Instalar
+## Install
 
-Necesita Linux, `clang` y Rust. `git` para dependencias y `libcurl` para `std.http`.
-
-```bash
-cargo install --path crates/roseline
-```
-
-## Usar
+Needs Linux, `clang` and Rust. `git` for dependencies and `libcurl` for `std.http`.
 
 ```bash
-roseline new hola
+cargo install --locked --path crates/roseline
+```
+
+## Use
+
+```bash
+roseline new hello
 ```
 
 ```bash
-cd hola && roseline run
+cd hello && roseline run
 ```
 
-`roseline help` lista los comandos.
+`roseline help` lists the commands.
 
-## Desarrollar
+## Develop
 
 ```bash
 cargo test
 ```
 
-Los programas de `tests/programs` se compilan y ejecutan con AddressSanitizer y detector de fugas; los de `tests/rejected` deben fallar con el código de su primera línea.
+The programs in `tests/programs` are compiled and run with AddressSanitizer and a leak detector; those in `tests/rejected` must fail with the code on their first line.
 
-Variables útiles: `ROSELINE_CACHE`, `ROSELINE_SANITIZE`, `ROSE_LEAKCHECK`.
+Useful variables: `ROSELINE_CACHE`, `ROSELINE_SANITIZE`, `ROSE_LEAKCHECK`.
