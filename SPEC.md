@@ -412,7 +412,16 @@ Return something new and leave the list alone:
 
 ### `Map<K, V>`
 
-`map[key] = value` adds or replaces. `map[key]` is `V` and stops the program if the key is missing; `get(key)` is `V?`. Also `has(key)`, `keys()`, `values()` (both in insertion order), `remove(key)`, `length`.
+A key is any value that can be compared: numbers other than `Float`, texts, booleans, lists, and records and unions of those. `map[key] = value` adds or replaces. `map[key]` is `V` and stops the program if the key is missing; `get(key)` is `V?`. Also `has(key)`, `keys()`, `values()` (both in insertion order), `remove(key)`, `length`.
+
+### `Set<T>`
+
+Distinct values, in the order they were added; `T` is what can be a `Map` key. `{}` is an empty one where a `Set` is expected. `add(item)` and `remove(item)` change a variable; also `has(item)`, `items()`, `length` and `for item in set`. In JSON it is an array.
+
+```rose
+mutable seen: Set<Text> = {}
+seen.add("a")
+```
 
 ### Libraries
 

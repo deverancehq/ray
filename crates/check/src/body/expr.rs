@@ -458,8 +458,9 @@ impl FnContext<'_, '_> {
             );
             return unknown(span);
         };
-        if !matches!(repr(self.env, &key), Type::Text | Type::Integer | Type::Unknown) {
-            self.error("type", span, "`Map` keys are `Text` or `Integer`");
+        // An annotated map was already asked about its keys.
+        if wanted.is_none() {
+            crate::types::require_key(self.env, &key, span);
         }
         let ty = match wanted {
             Some(t @ Type::Named(_)) if matches!(repr(self.env, t), Type::Map(..)) => t.clone(),

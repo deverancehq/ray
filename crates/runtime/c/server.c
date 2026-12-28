@@ -66,7 +66,7 @@ static int read_request(int socket, Val *out) {
     time_t deadline = time(0) + DEADLINE_SECONDS;
     char *head_end = 0;
     int status = 400;
-    Val headers = rose_map_new(1);
+    Val headers = rose_map_new(&rose_type_text);
     while (!(head_end = input.data ? memmem(input.data, input.len, "\r\n\r\n", 4) : 0)) {
         if (input.len > HEAD_LIMIT) { status = 431; goto rejected; }
         if (!more(socket, &input, deadline)) goto rejected;

@@ -1,4 +1,4 @@
-/* Insertion-ordered hash map with Integer or Text keys. */
+/* Insertion-ordered hash map; keys are compared by value. */
 #include <string.h>
 #include <sys/random.h>
 #include "rose.h"
@@ -12,30 +12,49 @@ __attribute__((constructor)) static void seed_hash(void) {
     if (getrandom(&seed, sizeof seed, 0) != sizeof seed) seed = 0x9E3779B97F4A7C15ull;
 }
 
-static uint64_t hash(const Map *m, Val key) {
-    uint64_t h = 1469598103934665603ull ^ seed;
-    if (m->textual) {
-        for (int64_t i = 0; i < PTR(Text, key)->len; i++) h = (h ^ (unsigned char)PTR(Text, key)->data[i]) * 1099511628211ull;
-    } else {
-        h = (h ^ (uint64_t)key) * 0xff51afd7ed558ccdull;
+static uint64_t mix(uint64_t h, uint64_t value) {
+    return (h ^ value) * 0x100000001b3ull;
+}
+
+/* Equal values hash the same: it follows rose_equals. */
+static uint64_t hash(uint64_t h, Val v, const RoseType *t) {
+    switch (t->kind) {
+    case K_BYTES:
+    case K_TEXT:
+        for (int64_t i = 0; i < PTR(Text, v)->len; i++) h = mix(h, (unsigned char)PTR(Text, v)->data[i]);
+        return mix(h, (uint64_t)PTR(Text, v)->len);
+    case K_LIST:
+        for (int64_t i = 0; i < PTR(List, v)->len; i++) h = hash(h, PTR(List, v)->items[i], t->a);
+        return mix(h, (uint64_t)PTR(List, v)->len);
+    case K_OPTIONAL: return v ? hash(mix(h, 1), PTR(Box, v)->value, t->a) : mix(h, 0);
+    case K_RECORD:
+        for (int64_t i = 0; i < t->variants[0].count; i++) h = hash(h, PTR(Record, v)->fields[i], t->variants[0].fields[i].type);
+        return h;
+    case K_UNION: {
+        Union *u = PTR(Union, v);
+        const RoseVariant *variant = &t->variants[u->tag];
+        h = mix(h, (uint64_t)u->tag);
+        for (int64_t i = 0; i < variant->count; i++) h = hash(h, u->fields[i], variant->fields[i].type);
+        return h;
     }
-    return h ^ (h >> 32);
+    default: return mix(h, (uint64_t)v * 0xff51afd7ed558ccdull);
+    }
 }
 
-static bool same(const Map *m, Val a, Val b) {
-    if (!m->textual) return a == b;
-    return PTR(Text, a)->len == PTR(Text, b)->len && !memcmp(PTR(Text, a)->data, PTR(Text, b)->data, (size_t)PTR(Text, a)->len);
+static uint64_t bucket(const Map *m, Val key) {
+    uint64_t h = hash(1469598103934665603ull ^ seed, key, m->key);
+    return (h ^ (h >> 32)) & (uint64_t)(m->buckets - 1);
 }
 
-Val rose_map_new(int64_t textual) {
+Val rose_map_new(const RoseType *key) {
     Map *m = rose_alloc(sizeof(Map));
     m->rc = 1;
-    m->textual = textual;
+    m->key = key;
     return VAL(m);
 }
 
 static void place(Map *m, int64_t entry) {
-    uint64_t at = hash(m, m->keys[entry]) & (uint64_t)(m->buckets - 1);
+    uint64_t at = bucket(m, m->keys[entry]);
     while (m->index[at]) at = (at + 1) & (uint64_t)(m->buckets - 1);
     m->index[at] = (int32_t)(entry + 1);
 }
@@ -50,10 +69,10 @@ static void reindex(Map *m) {
 int64_t rose_map_find(Val v, Val key) {
     Map *m = M(v);
     if (!m->buckets) return -1;
-    uint64_t at = hash(m, key) & (uint64_t)(m->buckets - 1);
+    uint64_t at = bucket(m, key);
     while (m->index[at]) {
         int64_t entry = m->index[at] - 1;
-        if (same(m, m->keys[entry], key)) return entry;
+        if (rose_equals(m->keys[entry], key, m->key)) return entry;
         at = (at + 1) & (uint64_t)(m->buckets - 1);
     }
     return -1;

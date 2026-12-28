@@ -34,6 +34,9 @@ fn signature(receiver: &Type, name: &str) -> Option<(Builtin, Vec<(&'static str,
         (Type::List(item), "get") => (B::ListGet, vec![("index", Integer)], optional((**item).clone())),
         (Type::List(item), "contains") => (B::ListContains, vec![("item", (**item).clone())], Boolean),
         (Type::List(item), "join") if **item == Text => (B::ListJoin, vec![("separator", Text)], Text),
+        (Type::Map(key, value), "items") if **value == Type::Never => (B::MapKeys, vec![], Type::List(key.clone())),
+        (Type::Map(key, value), "has") if **value == Type::Never => (B::MapHas, vec![("item", (**key).clone())], Boolean),
+        (Type::Map(_, value), "get" | "keys" | "values") if **value == Type::Never => return None,
         (Type::Map(key, value), "get") => (B::MapGet, vec![("key", (**key).clone())], optional((**value).clone())),
         (Type::Map(key, _), "has") => (B::MapHas, vec![("key", (**key).clone())], Boolean),
         (Type::Map(key, _), "keys") => (B::MapKeys, vec![], Type::List(key.clone())),
@@ -47,7 +50,7 @@ impl FnContext<'_, '_> {
         let builtin = [
             "contains", "startsWith", "endsWith", "split", "trim", "toUpperCase", "toLowerCase", "replace", "slice",
             "toInteger", "toDecimal", "toFloat", "repeat", "indexOf", "get", "join", "sort", "push", "pop", "has",
-            "keys", "values", "remove", "length", "toString",
+            "keys", "values", "remove", "length", "toString", "add", "items",
         ];
         let listed = builtin.into_iter().map(String::from);
         match (receiver, self.env.input.prelude) {
@@ -162,7 +165,7 @@ impl FnContext<'_, '_> {
             let mut d = Diagnostic::error("type", name_span, format!("`{ty}` has no method `{name}`"));
             let known = self.method_names(&base);
             d = d.help(match name {
-                "push" | "pop" | "remove" => "it changes a variable, so it goes on its own line",
+                "push" | "pop" | "remove" | "add" => "it changes a variable, so it goes on its own line",
                 "length" => "it is a property: no parentheses",
                 "forEach" => "use `for item in list`",
                 "toString" => "only numbers and `Boolean` have it: write `\"{value}\"`",

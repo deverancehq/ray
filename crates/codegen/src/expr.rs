@@ -161,13 +161,14 @@ impl Lowering<'_, '_> {
     }
 
     fn map_literal(&mut self, ty: &Type, entries: &[(Expr, Expr)]) -> String {
-        let textual = match self.emitter.repr(ty) {
-            Type::Map(key, _) => self.emitter.repr(&key) == Type::Text,
-            _ => false,
+        let key = match self.emitter.repr(ty) {
+            Type::Map(key, _) => *key,
+            _ => Type::Integer,
         };
         let flat: Vec<Expr> = entries.iter().flat_map(|(k, v)| [k.clone(), v.clone()]).collect();
         let values = self.arguments(&flat);
-        let map = self.call("rose_map_new", &[("i64", if textual { "1" } else { "0" })]);
+        let key = self.emitter.descriptor(&key);
+        let map = self.call("rose_map_new", &[("ptr", &key)]);
         let descriptor = self.emitter.descriptor(ty);
         for pair in values.chunks(2) {
             self.call_void("rose_map_set", &[("i64", &map), ("i64", &pair[0]), ("i64", &pair[1]), ("ptr", &descriptor)]);

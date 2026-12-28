@@ -39,12 +39,22 @@ static void encode(Buffer *b, Val v, const RoseType *t) {
         rose_buffer_str(b, "]");
         break;
     case K_MAP:
+        if (t->b->kind == K_UNIT) { /* a set is an array */
+            rose_buffer_str(b, "[");
+            for (int64_t i = 0; i < PTR(Map, v)->len; i++) {
+                if (i) rose_buffer_str(b, ",");
+                encode(b, PTR(Map, v)->keys[i], t->a);
+            }
+            rose_buffer_str(b, "]");
+            break;
+        }
         rose_buffer_str(b, "{");
         for (int64_t i = 0; i < PTR(Map, v)->len; i++) {
             if (i) rose_buffer_str(b, ",");
             Val key = PTR(Map, v)->keys[i];
             if (t->a->kind == K_TEXT) encode(b, key, t->a);
-            else { rose_buffer_str(b, "\""); rose_buffer_scalar(b, key, K_INTEGER); rose_buffer_str(b, "\""); }
+            else if (t->a->kind == K_INTEGER) { rose_buffer_str(b, "\""); rose_buffer_scalar(b, key, K_INTEGER); rose_buffer_str(b, "\""); }
+            else { Val shown = rose_show(key, t->a); encode(b, shown, &rose_type_text); rose_release(shown, &rose_type_text); }
             rose_buffer_str(b, ":");
             encode(b, PTR(Map, v)->values[i], t->b);
         }

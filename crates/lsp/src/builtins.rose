@@ -17,6 +17,8 @@ type Bytes
 type List<T>
 /// Values by key.
 type Map<K, V>
+/// Distinct values, in the order they were added.
+type Set<T>
 /// No value.
 type Unit
 /// A type with no values.
@@ -126,3 +128,14 @@ Float.toString(): Text
 Float.toInteger(): Integer
 /// `true` or `false`, as text.
 Boolean.toString(): Text
+
+/// How many items there are.
+Set.length: Integer
+/// Adds `item`, if it is not there.
+Set.add(item: T)
+/// Whether `item` is in it.
+Set.has(item: T): Boolean
+/// Takes `item` out.
+Set.remove(item: T)
+/// Every item, in order.
+Set.items(): List<T>

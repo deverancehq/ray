@@ -281,6 +281,7 @@ impl<'a> Env<'a> {
             Type::Text => "Text".into(),
             Type::Bytes => "Bytes".into(),
             Type::List(t) => format!("List<{}>", self.type_name(t)),
+            Type::Map(k, v) if **v == Type::Never => format!("Set<{}>", self.type_name(k)),
             Type::Map(k, v) => format!("Map<{}, {}>", self.type_name(k), self.type_name(v)),
             Type::Optional(t) => format!("{}?", self.type_name(t)),
             Type::Named(id) => self.program.types[*id].name.clone(),

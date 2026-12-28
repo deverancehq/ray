@@ -73,6 +73,7 @@ static void show(Buffer *b, Val v, const RoseType *t, bool nested) {
         for (int64_t i = 0; i < PTR(Map, v)->len; i++) {
             if (i) rose_buffer_str(b, ", ");
             show(b, PTR(Map, v)->keys[i], t->a, true);
+            if (t->b->kind == K_UNIT) continue; /* a set */
             rose_buffer_str(b, ": ");
             show(b, PTR(Map, v)->values[i], t->b, true);
         }

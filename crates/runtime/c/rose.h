@@ -31,7 +31,7 @@ typedef struct {
     int64_t rc; int64_t len; int64_t cap;
     Val *keys; Val *values;
     int64_t buckets; int32_t *index; /* open addressing, entry + 1 */
-    int64_t textual;
+    const RoseType *key;
 } Map;
 typedef struct { int64_t rc; Val fields[]; } Record;
 typedef struct { int64_t rc; int64_t tag; Val fields[]; } Union;
@@ -65,7 +65,7 @@ int64_t rose_text_compare(Val a, Val b);
 /* list.c, map.c */
 Val rose_list_new(int64_t capacity);
 void rose_list_push(Val list, Val item);
-Val rose_map_new(int64_t textual);
+Val rose_map_new(const RoseType *key);
 int64_t rose_map_find(Val map, Val key);
 void rose_map_set(Val map, Val key, Val value, const RoseType *t);
 

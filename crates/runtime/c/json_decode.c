@@ -237,8 +237,25 @@ static bool value(Json *j, const RoseType *t, Val *out) {
         break;
     }
     case K_MAP: {
+        if (t->b->kind == K_UNIT) { /* a set is an array */
+            if (!eat(j, "[")) { fail(j, "expected an array", ""); break; }
+            Val set = rose_map_new(t->a);
+            ok = true;
+            if (!eat(j, "]")) {
+                do {
+                    Val item = 0;
+                    ok = value(j, t->a, &item);
+                    if (ok) rose_map_set(set, item, 0, t);
+                } while (ok && eat(j, ","));
+                ok = ok && (eat(j, "]") || fail(j, "missing `]`", ""));
+            }
+            if (ok) *out = set;
+            else rose_release(set, t);
+            break;
+        }
+        if (t->a->kind != K_TEXT && t->a->kind != K_INTEGER) { fail(j, "only text and integer keys can be read", ""); break; }
         if (!eat(j, "{")) { fail(j, "expected an object", ""); break; }
-        Val map = rose_map_new(t->a->kind == K_TEXT);
+        Val map = rose_map_new(t->a);
         ok = true;
         if (!eat(j, "}")) {
             do {

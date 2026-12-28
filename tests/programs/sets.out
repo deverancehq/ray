@@ -1,0 +1,10 @@
+2 true false
+{Point(x: 3, y: 4)}
+{Red: 1, Custom(name: "teal"): 3}
+false 3
+a
+b
+c
+d
+3 4 false ["a", "b", "c", "d"]
+true [[0, 1]]

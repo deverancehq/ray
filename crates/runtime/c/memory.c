@@ -157,7 +157,7 @@ static Val clone(Val v, const RoseType *t) {
     }
     case K_MAP: {
         Map *m = PTR(Map, v);
-        Val out = rose_map_new(m->textual);
+        Val out = rose_map_new(m->key);
         for (int64_t i = 0; i < m->len; i++) {
             retain_if(m->keys[i], t->a);
             retain_if(m->values[i], t->b);

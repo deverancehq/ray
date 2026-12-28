@@ -72,7 +72,7 @@ static size_t receive_header(char *data, size_t size, size_t count, void *out) {
     /* A status line starts the headers of another response, after a redirect. */
     if (n >= 5 && !memcmp(data, "HTTP/", 5)) {
         rose_release(h->headers, &rose_type_headers);
-        h->headers = rose_map_new(1);
+        h->headers = rose_map_new(&rose_type_text);
     } else {
         rose_header_add(h->headers, data, n);
     }
@@ -135,7 +135,7 @@ static Val request(Val url, Options options, const char *const *hosts, int64_t c
     CURL *h = curl.init();
     if (!h) { curl.list_free(list); return failure("could not start the request", error); }
     Buffer response = {0};
-    Headers headers = { rose_map_new(1) };
+    Headers headers = { rose_map_new(&rose_type_text) };
     curl.set(h, 10002, address);                /* URL */
     curl.set(h, 20011, receive);                /* WRITEFUNCTION */
     curl.set(h, 10001, &response);              /* WRITEDATA */

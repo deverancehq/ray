@@ -145,7 +145,15 @@ impl FnContext<'_, '_> {
     }
 
     fn for_stmt(&mut self, name: &str, name_span: Span, iterable: &ast::Expr, body: &ast::Block) -> Stmt {
-        let value = self.expr(iterable, None);
+        let mut value = self.expr(iterable, None);
+        // A set is walked as the list of its items.
+        if let Type::Map(key, held) = repr(self.env, &value.ty) {
+            if *held == Type::Never {
+                let span = value.span;
+                let kind = ExprKind::Builtin { builtin: Builtin::MapKeys, args: vec![value] };
+                value = Expr { kind, ty: Type::List(key), fails: None, span };
+            }
+        }
         let item = match repr(self.env, &value.ty) {
             Type::List(item) => *item,
             Type::Unknown => Type::Unknown,

@@ -130,7 +130,7 @@ impl FnContext<'_, '_> {
     pub fn mutation(&mut self, e: &ast::Expr) -> Option<Stmt> {
         let ast::ExprKind::Call { callee, args, .. } = &e.kind else { return None };
         let ast::ExprKind::Field { base, name, .. } = &callee.kind else { return None };
-        if !matches!(name.as_str(), "push" | "pop" | "remove") || self.module_prefix(base).is_some() {
+        if !matches!(name.as_str(), "push" | "pop" | "remove" | "add") || self.module_prefix(base).is_some() {
             return None;
         }
         let place = self.place(base)?;
@@ -138,6 +138,13 @@ impl FnContext<'_, '_> {
             (Type::List(item), "push", [arg]) => Stmt::Push { value: self.expr(&arg.value, Some(&item)), place },
             (Type::List(item), "pop", []) => {
                 Stmt::Expr(node(ExprKind::Pop(Box::new(place)), Type::Optional(item), e.span))
+            }
+            (Type::Map(key, value), "add", [arg]) if *value == Type::Never => {
+                let item = self.expr(&arg.value, Some(&key));
+                let mut place = place;
+                place.types.push(std::mem::replace(&mut place.ty, Type::Never));
+                place.path.push(Proj::Index(item));
+                Stmt::Assign { place, value: node(ExprKind::Integer(0), Type::Never, e.span) }
             }
             (Type::Map(key, _), "remove", [arg]) => Stmt::Remove { key: self.expr(&arg.value, Some(&key)), place },
             _ => {

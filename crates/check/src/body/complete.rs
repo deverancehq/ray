@@ -22,6 +22,7 @@ const METHODS: &[(&str, &[&str])] = &[
     ("Text", &["length", "contains(part)", "indexOf(part)", "startsWith(prefix)", "endsWith(suffix)", "split(separator)", "trim()", "repeat(times)", "toUpperCase()", "toLowerCase()", "replace(from, to)", "slice(from, to)", "toInteger()", "toDecimal()", "toFloat()", "json<Type>()"]),
     ("List", &["length", "push(item)", "pop()", "get(index)", "contains(item)", "join(separator)", "sort()"]),
     ("Map", &["length", "get(key)", "has(key)", "keys()", "values()", "remove(key)"]),
+    ("Set", &["length", "add(item)", "has(item)", "remove(item)", "items()"]),
     ("Integer", &["toString()", "toDecimal()", "toFloat()"]),
     ("Decimal", &["toString()", "toInteger()", "toFloat()"]),
     ("Float", &["toString()", "toInteger()"]),
@@ -206,6 +207,7 @@ impl FnContext<'_, '_> {
             Type::Text => ("Text", self.library("text")),
             Type::Bytes => ("", self.library("bytes")),
             Type::List(_) => ("List", self.env.input.prelude),
+            Type::Map(_, value) if **value == Type::Never => ("Set", None),
             Type::Map(..) => ("Map", None),
             Type::Integer => ("Integer", self.library("math")),
             Type::Decimal => ("Decimal", self.library("math")),
@@ -287,7 +289,7 @@ impl FnContext<'_, '_> {
         for name in modules {
             self.env.offer(item(name, SymbolKind::Module, "module"));
         }
-        for name in ["Text", "Integer", "Decimal", "Float", "Boolean", "Bytes", "List", "Map"] {
+        for name in ["Text", "Integer", "Decimal", "Float", "Boolean", "Bytes", "List", "Map", "Set"] {
             self.env.offer(item(name, SymbolKind::Type, "built-in"));
         }
         let names: Vec<String> = self.env.scopes[module].types.keys().cloned().collect();

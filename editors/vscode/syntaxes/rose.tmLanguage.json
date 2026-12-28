@@ -98,7 +98,7 @@
     "numbers": { "name": "constant.numeric.rose", "match": "\\b[0-9][0-9_]*(\\.[0-9][0-9_]*)?\\b" },
     "types": {
       "patterns": [
-        { "name": "support.type.primitive.rose", "match": "\\b(Text|Integer|Decimal|Float|Boolean|Bytes|List|Map|Never|Unit|Number|Ordered)\\b" },
+        { "name": "support.type.primitive.rose", "match": "\\b(Text|Integer|Decimal|Float|Boolean|Bytes|List|Map|Set|Never|Unit|Number|Ordered)\\b" },
         { "name": "entity.name.type.rose", "match": "\\b\\p{Lu}[\\p{L}\\p{N}_]*\\b" }
       ]
     },

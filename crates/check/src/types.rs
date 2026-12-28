@@ -14,6 +14,39 @@ pub fn resolve(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
     Type::Optional(Box::new(base))
 }
 
+/// A key has to be comparable by value for as long as it is stored.
+pub fn require_key(env: &mut Env, ty: &Type, span: Span) {
+    if !keyable(env, ty, &mut Vec::new()) {
+        let name = env.type_name(ty);
+        env.report(
+            Diagnostic::error("type", span, format!("`{name}` cannot be a key"))
+                .help("keys are numbers other than `Float`, texts, booleans, and records and unions of those"),
+        );
+    }
+}
+
+fn keyable(env: &Env, ty: &Type, seen: &mut Vec<usize>) -> bool {
+    match ty {
+        Type::Float | Type::Function(..) | Type::Map(..) => false,
+        Type::List(item) | Type::Optional(item) => keyable(env, item, seen),
+        Type::Named(id) => {
+            if seen.contains(id) {
+                return true;
+            }
+            seen.push(*id);
+            match &env.program.types[*id].kind {
+                TypeKind::Handle => false,
+                TypeKind::Newtype(inner) => keyable(env, inner, seen),
+                TypeKind::Record(fields) => fields.iter().all(|f| keyable(env, &f.ty, seen)),
+                TypeKind::Union(variants) => {
+                    variants.iter().flat_map(|v| &v.fields).all(|f| keyable(env, &f.ty, seen))
+                }
+            }
+        }
+        _ => true,
+    }
+}
+
 /// The last name of a type expression, where its declaration is mentioned.
 fn written(expr: &TypeExpr) -> Span {
     let before: usize = expr.path[..expr.path.len() - 1].iter().map(|p| p.len() + 1).sum();
@@ -51,7 +84,7 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         return bound;
     }
     let builtin = match name.as_str() {
-        "List" => Some(1),
+        "List" | "Set" => Some(1),
         "Map" => Some(2),
         "Integer" | "Decimal" | "Float" | "Boolean" | "Text" | "Bytes" | "Unit" | "Never" => Some(0),
         _ => None,
@@ -78,10 +111,13 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         "Unit" => Type::Unit,
         "List" => Type::List(Box::new(args[0].clone())),
         "Map" => {
-            if !matches!(args[0], Type::Unknown) && !matches!(repr(env, &args[0]), Type::Text | Type::Integer) {
-                env.report(Diagnostic::error("type", expr.span, "`Map` keys are `Text` or `Integer`"));
-            }
+            require_key(env, &args[0], expr.span);
             Type::Map(Box::new(args[0].clone()), Box::new(args[1].clone()))
+        }
+        // A set is a map with nothing to hold.
+        "Set" => {
+            require_key(env, &args[0], expr.span);
+            Type::Map(Box::new(args[0].clone()), Box::new(Type::Never))
         }
         _ => match env.lookup(module, &expr.path, |s| &s.types) {
             Some(id) => {
@@ -113,7 +149,7 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
                 };
                 let written = Span { end: expr.span.start + name.len() as u32, ..expr.span };
                 let scope = &env.scopes[module];
-                let builtins = ["Text", "Integer", "Decimal", "Float", "Boolean", "List", "Map"];
+                let builtins = ["Text", "Integer", "Decimal", "Float", "Boolean", "List", "Map", "Set"];
                 let known: Vec<&str> =
                     scope.types.keys().chain(env.prelude.types.keys()).map(String::as_str).chain(builtins).collect();
                 let library = expr.path.first().filter(|first| {
