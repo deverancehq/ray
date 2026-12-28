@@ -33,6 +33,17 @@ public function jsonReply<T>(status: Integer, value: T): Reply {
   return Reply(status: status, headers: { "content-type": "application/json" }, body: json.encode(value))
 }
 
-/// Answers requests until the task it runs in is cancelled.
+/// Answers requests until the task it runs in is cancelled. A connection stays
+/// open for the next request, and a panic in `handler` answers 500.
 public native function serve(address: Text, port: Integer, handler: (Request) => Reply): Unit fails Error
   uses listen
+
+/// Like `serve`, over TLS with the certificate chain and private key in these
+/// PEM files.
+public native function serveSecure(
+  address: Text,
+  port: Integer,
+  certificate: Text,
+  key: Text,
+  handler: (Request) => Reply,
+): Unit fails Error uses listen, files

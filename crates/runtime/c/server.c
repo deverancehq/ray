@@ -1,10 +1,12 @@
-/* A small HTTP/1.1 server: one thread per connection, one request each.
- * Everything read from the socket is untrusted and bounded. */
+/* An HTTP/1.1 server, with or without TLS: one thread per connection, which
+ * it keeps for the requests that follow. Everything read from the socket is
+ * untrusted and bounded, and a panic in the handler costs one request. */
 #include <errno.h>
 #include <netdb.h>
 #include <poll.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,15 +18,24 @@
 
 #define HEAD_LIMIT (64u << 10)
 #define REQUEST_LIMIT (10u << 20)
-#define CONNECTIONS 64
+/* shortcut: a thread per connection; an event loop if thousands must stay open. */
+#define CONNECTIONS 512
 #define DEADLINE_SECONDS 30
+#define REQUESTS_PER_CONNECTION 100
 
 typedef Val (*Handler)(Val closure, Val request);
 
 typedef struct {
-    int socket;
+    sem_t slots;
     Val handler;
-    sem_t *slots;
+    void *tls; /* the context of the certificate, or null for plain HTTP */
+    bool stopping;
+} Server;
+
+typedef struct {
+    int socket;
+    void *tls;
+    Server *server;
 } Connection;
 
 /* The layout of `http.Reply`, to release what a handler returns. */
@@ -34,9 +45,14 @@ static const RoseField reply_fields[] = {
 static const RoseVariant reply_variant[] = { { "Reply", 3, reply_fields } };
 static const RoseType reply_type = { K_RECORD, "Reply", 0, 0, 1, reply_variant };
 
-static bool send_all(int socket, const char *data, size_t n) {
+static ssize_t receive(const Connection *c, char *to, size_t n) {
+    return c->tls ? rose_tls_read(c->tls, to, (int)n) : recv(c->socket, to, n, 0);
+}
+
+static bool send_all(const Connection *c, const char *data, size_t n) {
     while (n) {
-        ssize_t sent = send(socket, data, n, MSG_NOSIGNAL);
+        ssize_t sent = c->tls ? rose_tls_write(c->tls, data, (int)(n < 1 << 20 ? n : 1 << 20))
+                              : send(c->socket, data, n, MSG_NOSIGNAL);
         if (sent <= 0) return false;
         data += sent;
         n -= (size_t)sent;
@@ -44,32 +60,38 @@ static bool send_all(int socket, const char *data, size_t n) {
     return true;
 }
 
-static void respond_status(int socket, int status) {
+static void respond_status(const Connection *c, int status) {
     char out[128];
     int n = snprintf(out, sizeof out, "HTTP/1.1 %d Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", status);
-    send_all(socket, out, (size_t)n);
+    send_all(c, out, (size_t)n);
 }
 
 /* Appends more input; false on end, error or when the deadline passes. */
-static bool more(int socket, Buffer *input, time_t deadline) {
+static bool more(const Connection *c, Buffer *input, time_t deadline) {
     char chunk[16384];
     if (time(0) > deadline) return false;
-    ssize_t n = recv(socket, chunk, sizeof chunk, 0);
+    ssize_t n = receive(c, chunk, sizeof chunk);
     if (n <= 0) return false;
     rose_buffer_add(input, chunk, (size_t)n);
     return true;
 }
 
-/* Builds the HttpRequest record, or returns the status that rejects it. */
-static int read_request(int socket, Val *out) {
-    Buffer input = {0};
+/* Builds the HttpRequest record from the start of `input`, which keeps what
+ * follows it. Returns 0, the status that rejects the request, or -1 when the
+ * client has nothing more to ask. */
+static int read_request(const Connection *c, Buffer *pending, Val *out, bool *keep) {
+    Buffer input = *pending;
+    *pending = (Buffer){0};
     time_t deadline = time(0) + DEADLINE_SECONDS;
     char *head_end = 0;
     int status = 400;
     Val headers = rose_map_new(&rose_type_text);
     while (!(head_end = input.data ? memmem(input.data, input.len, "\r\n\r\n", 4) : 0)) {
         if (input.len > HEAD_LIMIT) { status = 431; goto rejected; }
-        if (!more(socket, &input, deadline)) goto rejected;
+        if (!more(c, &input, deadline)) {
+            if (!input.len) status = -1;
+            goto rejected;
+        }
     }
     size_t head = (size_t)(head_end - input.data) + 4;
     if (head > HEAD_LIMIT) { status = 431; goto rejected; }
@@ -81,6 +103,7 @@ static int read_request(int socket, Val *out) {
     char *second_space = memchr(target, ' ', (size_t)(line_end - target));
     if (!second_space || first_space == input.data || *target != '/' || strncmp(second_space + 1, "HTTP/1.", 7))
         goto rejected;
+    *keep = second_space[8] != '0'; /* HTTP/1.0 closes unless asked */
 
     size_t content = 0;
     bool has_length = false;
@@ -101,11 +124,12 @@ static int read_request(int socket, Val *out) {
             }
         }
         if (!strncasecmp(line, "transfer-encoding:", 18)) { status = 501; goto rejected; }
+        if (!strncasecmp(line, "connection:", 11) && memmem(line, n, "close", 5)) *keep = false;
         if (!rose_header_add(headers, line, n)) goto rejected;
         line = end + 2;
     }
     while (input.len < head + content)
-        if (!more(socket, &input, deadline)) goto rejected;
+        if (!more(c, &input, deadline)) goto rejected;
 
     /* `more` may have moved the buffer: work with offsets from here. */
     size_t method_length = (size_t)((const char *)memchr(input.data, ' ', input.len) - input.data);
@@ -119,6 +143,7 @@ static int read_request(int socket, Val *out) {
     f[2] = query ? rose_text(query + 1, path_end - query - 1) : rose_text("", 0);
     f[3] = headers;
     f[4] = rose_text(input.data + head, (int64_t)content);
+    if (input.len > head + content) rose_buffer_add(pending, input.data + head + content, input.len - head - content);
     rose_free(input.data);
     *out = request;
     return 0;
@@ -129,7 +154,7 @@ rejected:
     return status;
 }
 
-static void send_reply(int socket, Val reply) {
+static bool send_reply(const Connection *c, Val reply, bool keep, bool head_only) {
     Val *f = PTR(Record, reply)->fields;
     int64_t status = f[0] >= 100 && f[0] <= 599 ? f[0] : 500;
     const Map *headers = PTR(Map, f[1]);
@@ -149,32 +174,65 @@ static void send_reply(int socket, Val reply) {
         rose_buffer_add(&out, value->data, (size_t)value->len);
         rose_buffer_str(&out, "\r\n");
     }
-    snprintf(line, sizeof line, "Content-Length: %lld\r\nConnection: close\r\n\r\n", (long long)body->len);
+    snprintf(line, sizeof line, "Content-Length: %lld\r\nConnection: %s\r\n\r\n", (long long)body->len,
+             keep ? "keep-alive" : "close");
     rose_buffer_str(&out, line);
-    rose_buffer_add(&out, body->data, (size_t)body->len);
-    send_all(socket, out.data, out.len);
+    if (!head_only) rose_buffer_add(&out, body->data, (size_t)body->len);
+    bool sent = send_all(c, out.data, out.len);
     rose_free(out.data);
+    return sent;
+}
+
+/* The handler's reply, or 0 if it panicked. */
+static Val answer(Server *server, Val request) {
+    jmp_buf back;
+    jmp_buf *outer = rose_recovery;
+    if (setjmp(back)) {
+        /* shortcut: what the request had allocated is lost with it. */
+        rose_recovery = outer;
+        return 0;
+    }
+    rose_recovery = &back;
+    Handler code = (Handler)(intptr_t)PTR(Record, server->handler)->fields[0];
+    Val reply = code(server->handler, request); /* takes the request */
+    rose_recovery = outer;
+    return reply;
 }
 
 static void *serve(void *argument) {
     Connection *c = argument;
+    Server *server = c->server;
     rose_guard_stack();
-    Val request;
-    int status = read_request(c->socket, &request);
-    if (status) {
-        respond_status(c->socket, status);
-    } else {
-        Handler code = (Handler)(intptr_t)PTR(Record, c->handler)->fields[0];
-        Val reply = code(c->handler, request); /* takes the request */
-        send_reply(c->socket, reply);
+    if (server->tls) c->tls = rose_tls_accept(server->tls, c->socket);
+    Buffer input = {0};
+    for (int served = 0; (!server->tls || c->tls) && served < REQUESTS_PER_CONNECTION; served++) {
+        Val request;
+        bool keep = false;
+        int status = read_request(c, &input, &request, &keep);
+        if (status) {
+            if (status > 0) respond_status(c, status);
+            break;
+        }
+        const Text *method = PTR(Text, PTR(Record, request)->fields[0]);
+        bool head_only = !strcmp(method->data, "HEAD");
+        Val reply = answer(server, request);
+        if (!reply) {
+            respond_status(c, 500);
+            break;
+        }
+        keep = keep && served + 1 < REQUESTS_PER_CONNECTION && !__atomic_load_n(&server->stopping, __ATOMIC_RELAXED);
+        bool sent = send_reply(c, reply, keep, head_only);
         rose_release(reply, &reply_type);
+        if (!sent || !keep) break;
     }
+    rose_free(input.data);
+    if (c->tls) rose_tls_close(c->tls);
     /* Read what the client still has to say, so it gets the answer. */
     shutdown(c->socket, SHUT_WR);
     char rest[4096];
     for (int i = 0; i < 16 && recv(c->socket, rest, sizeof rest, 0) > 0; i++) {}
     close(c->socket);
-    sem_post(c->slots);
+    sem_post(&server->slots);
     free(c);
     return 0;
 }
@@ -188,7 +246,7 @@ static Val failure(const char *message, Val *error) {
 }
 
 /* Only returns when it cannot listen or the task is cancelled. */
-Val rose_http_serve(Val address, int64_t port, Val handler, Val *error) {
+static Val listen_on(Val address, int64_t port, void *tls, Val handler, Val *error) {
     if (port < 1 || port > 65535) return failure("the port must be between 1 and 65535", error);
     char service[16];
     snprintf(service, sizeof service, "%d", (int)port);
@@ -207,8 +265,9 @@ Val rose_http_serve(Val address, int64_t port, Val handler, Val *error) {
     freeaddrinfo(found);
 
     rose_start_threads();
-    sem_t slots;
-    sem_init(&slots, 0, CONNECTIONS);
+    Server server = { .handler = handler, .tls = tls };
+    sem_init(&server.slots, 0, CONNECTIONS);
+    signal(SIGPIPE, SIG_IGN);
     fflush(stdout);
     while (!rose_cancelled()) {
         struct pollfd ready = { listener, POLLIN, 0 };
@@ -218,16 +277,28 @@ Val rose_http_serve(Val address, int64_t port, Val handler, Val *error) {
         struct timeval idle = { 10, 0 };
         setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &idle, sizeof idle);
         setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &idle, sizeof idle);
-        sem_wait(&slots);
+        sem_wait(&server.slots);
         Connection *c = malloc(sizeof *c);
-        if (!c) { close(socket); sem_post(&slots); continue; }
-        *c = (Connection){ socket, handler, &slots };
+        if (!c) { close(socket); sem_post(&server.slots); continue; }
+        *c = (Connection){ socket, 0, &server };
         pthread_t thread;
         if (pthread_create(&thread, 0, serve, c)) serve(c);
         else pthread_detach(thread);
     }
     close(listener);
-    for (int i = 0; i < CONNECTIONS; i++) sem_wait(&slots); /* let requests finish */
-    sem_destroy(&slots);
+    __atomic_store_n(&server.stopping, true, __ATOMIC_RELAXED);
+    for (int i = 0; i < CONNECTIONS; i++) sem_wait(&server.slots); /* let requests finish */
+    sem_destroy(&server.slots);
     return failure("cancelled: another task failed", error);
+}
+
+Val rose_http_serve(Val address, int64_t port, Val handler, Val *error) {
+    return listen_on(address, port, 0, handler, error);
+}
+
+Val rose_http_serveSecure(Val address, int64_t port, Val certificate, Val key, Val handler, Val *error) {
+    const char *why = 0;
+    void *tls = rose_tls_server(PTR(Text, certificate)->data, PTR(Text, key)->data, &why);
+    if (!tls) return failure(why, error);
+    return listen_on(address, port, tls, handler, error);
 }

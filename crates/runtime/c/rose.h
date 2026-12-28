@@ -3,6 +3,7 @@
  * a negative count marks an immortal object (static literals). */
 #ifndef ROSE_H
 #define ROSE_H
+#include <setjmp.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -85,6 +86,8 @@ void rose_buffer_scalar(Buffer *b, Val v, int64_t kind);
 Val rose_buffer_text(Buffer *b);
 
 /* report.c */
+/* Where a panic of this thread goes back to, instead of ending the program. */
+extern _Thread_local jmp_buf *rose_recovery;
 _Noreturn void rose_panic(const char *message, const char *at);
 
 /* system.c */

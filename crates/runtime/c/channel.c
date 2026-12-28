@@ -57,7 +57,10 @@ void rose_channels_push(Val queue, Val value, const RoseType *queue_type, const 
             return;
         }
     }
-    if (q->closed) rose_panic("sent on a closed channel", "");
+    if (q->closed) {
+        pthread_mutex_unlock(&q->lock);
+        rose_panic("sent on a closed channel", "");
+    }
     if (rose_heap(type)) rose_retain(value);
     q->type = type;
     q->items[(q->head + q->len++) % q->capacity] = value;

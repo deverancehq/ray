@@ -504,9 +504,10 @@ match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.repl
 ```
 
 - A request has `method`, `path`, `query`, `headers` and `body`; a reply has `status`, `headers` and `body`.
-- One thread per connection, at most 64 at once, one request per connection.
+- One thread per connection, at most 512 at once. A connection stays open for up to 100 requests.
 - Limits: 64 KiB of headers, 10 MiB of body, 30 seconds to send a request. `Transfer-Encoding` is rejected.
-- There is no TLS in the server: put a proxy in front. A panic in a handler stops the whole server.
+- `serveSecure(address:, port:, certificate:, key:, handler:)` is the same over TLS 1.2 or later, with PEM files.
+- A panic in a handler answers 500 and the server goes on; what that request had allocated is not given back. Running out of stack still ends the program.
 
 ## Bytes and TCP
 
@@ -530,7 +531,7 @@ function largest<T: Ordered>(values: List<T>): T? { ... }
 
 ## Not in this version
 
-FFI, TLS in the server, databases, public-key cryptography.
+FFI, databases, public-key cryptography.
 
 ## Known limits
 

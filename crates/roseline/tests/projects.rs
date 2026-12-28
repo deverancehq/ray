@@ -153,6 +153,10 @@ fn an_http_server_answers_and_rejects_bad_framing() {
         r#"import http
 
 function handle(request: http.Request): http.Reply {{
+  if request.path == "/boom" {{
+    nothing: List<Integer> = []
+    return http.reply(status: 200, body: "{{nothing[0]}}")
+  }}
   return http.reply(status: 201, body: "{{request.method}} {{request.path}} {{request.query}} {{request.body}}")
 }}
 
@@ -174,10 +178,17 @@ function main() uses console, listen {{
         assert!(attempt < 100, "the server did not start");
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    let response = send(port, "PUT /a?b=1 HTTP/1.1\r\nContent-Length: 4\r\n\r\ndata");
+    let response = send(port, "PUT /a?b=1 HTTP/1.1\r\nConnection: close\r\nContent-Length: 4\r\n\r\ndata");
     assert!(response.starts_with("HTTP/1.1 201") && response.ends_with("PUT /a b=1 data"), "{response}");
     let smuggled = send(port, "GET / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n");
     assert!(smuggled.starts_with("HTTP/1.1 400"), "{smuggled}");
+    // One connection serves what follows on it, and a panic costs one request.
+    let both = send(port, "GET /one HTTP/1.1\r\n\r\nGET /two HTTP/1.1\r\nConnection: close\r\n\r\n");
+    assert!(both.contains("GET /one") && both.contains("GET /two"), "{both}");
+    let broken = send(port, "GET /boom HTTP/1.1\r\n\r\n");
+    assert!(broken.starts_with("HTTP/1.1 500"), "{broken}");
+    let after = send(port, "GET /after HTTP/1.1\r\nConnection: close\r\n\r\n");
+    assert!(after.contains("GET /after"), "{after}");
 }
 
 #[test]

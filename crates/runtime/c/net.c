@@ -210,3 +210,53 @@ Val rose_net_close(Val connection) {
     close_connection(PTR(Handle, connection));
     return 0;
 }
+
+/* The server side, for `http.serveSecure`: one context per certificate. */
+static struct {
+    const void *(*method)(void);
+    int (*chain)(void *, const char *);
+    int (*key)(void *, const char *, int);
+    int (*check)(const void *);
+    int (*accept)(void *);
+} server_side;
+
+static pthread_once_t server_once = PTHREAD_ONCE_INIT;
+
+static void load_server(void) {
+    pthread_once(&once, load);
+    void *lib = dlopen("libssl.so.3", RTLD_NOW);
+    if (!lib) return;
+    *(void **)&server_side.method = dlsym(lib, "TLS_server_method");
+    *(void **)&server_side.chain = dlsym(lib, "SSL_CTX_use_certificate_chain_file");
+    *(void **)&server_side.key = dlsym(lib, "SSL_CTX_use_PrivateKey_file");
+    *(void **)&server_side.check = dlsym(lib, "SSL_CTX_check_private_key");
+    *(void **)&server_side.accept = dlsym(lib, "SSL_accept");
+}
+
+void *rose_tls_server(const char *certificate, const char *key, const char **why) {
+    pthread_once(&server_once, load_server);
+    if (!context || !server_side.method || !server_side.accept) return *why = "could not load libssl.so.3", (void *)0;
+    void *server = ssl.context(server_side.method());
+    if (!server) return *why = "could not set up TLS", (void *)0;
+    ssl.context_set(server, 123 /* minimum protocol */, 0x0303 /* TLS 1.2 */, 0);
+    if (server_side.chain(server, certificate) != 1) return *why = "could not read the certificate", (void *)0;
+    if (server_side.key(server, key, 1 /* PEM */) != 1 || server_side.check(server) != 1)
+        return *why = "could not read the key, or it is not the certificate's", (void *)0;
+    return server;
+}
+
+/* The session over an accepted socket, or null if the handshake fails. */
+void *rose_tls_accept(void *server, int socket) {
+    void *session = ssl.session(server);
+    if (!session) return 0;
+    ssl.descriptor(session, socket);
+    if (server_side.accept(session) != 1) return ssl.free(session), (void *)0;
+    return session;
+}
+
+int rose_tls_read(void *session, void *to, int n) { return ssl.read(session, to, n); }
+int rose_tls_write(void *session, const void *from, int n) { return ssl.write(session, from, n); }
+void rose_tls_close(void *session) {
+    ssl.shutdown(session);
+    ssl.free(session);
+}

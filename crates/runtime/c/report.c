@@ -3,9 +3,12 @@
 #include <stdlib.h>
 #include "rose.h"
 
+_Thread_local jmp_buf *rose_recovery;
+
 _Noreturn void rose_panic(const char *message, const char *at) {
     fflush(stdout);
     fprintf(stderr, "panic: %s%s%s\n", message, *at ? " at " : "", at);
+    if (rose_recovery) longjmp(*rose_recovery, 1);
     _Exit(101);
 }
 
