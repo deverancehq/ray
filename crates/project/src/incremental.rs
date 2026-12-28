@@ -1,7 +1,7 @@
 //! What `check` can skip: a module is unchanged when neither its source nor
 //! the public face of anything it imports has moved since it passed.
 use crate::Loaded;
-use rose_check::LIBRARIES;
+use rose_library::LIBRARIES;
 use rose_syntax::ast::ItemKind;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashSet};

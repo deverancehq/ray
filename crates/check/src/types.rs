@@ -79,7 +79,7 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
                 let known: Vec<&str> =
                     scope.types.keys().chain(env.prelude.types.keys()).map(String::as_str).chain(builtins).collect();
                 let library = expr.path.first().filter(|first| {
-                    expr.path.len() == 2 && crate::LIBRARIES.iter().any(|l| l.0 == first.as_str())
+                    expr.path.len() == 2 && env.library_names().contains(&first.as_str())
                 });
                 let mut d = Diagnostic::error("type", expr.span, format!("the type `{name}` does not exist"));
                 d = match library {

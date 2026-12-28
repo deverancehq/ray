@@ -1,6 +1,7 @@
 //! Reads and parses every source file into the checker's input.
 use crate::{read, Graph, Result};
-use rose_check::{Input, ModuleInput, PackageInput, EXAMPLE, LIBRARIES};
+use rose_check::{Input, ModuleInput, PackageInput, EXAMPLE};
+use rose_library::LIBRARIES;
 use rose_source::{Diagnostics, SourceMap};
 use rose_syntax::ast::{Function, ItemKind, Module};
 use std::path::{Path, PathBuf};

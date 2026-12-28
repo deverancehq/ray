@@ -12,6 +12,7 @@ rose-source = { path = "crates/source" }
 rose-syntax = { path = "crates/syntax" }
 rose-format = { path = "crates/format" }
 rose-hir = { path = "crates/hir" }
+rose-library = { path = "crates/library" }
 rose-check = { path = "crates/check" }
 rose-codegen = { path = "crates/codegen" }
 rose-runtime = { path = "crates/runtime" }

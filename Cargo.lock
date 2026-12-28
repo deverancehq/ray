@@ -147,10 +147,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rose-library"
+version = "0.9.0"
+
+[[package]]
 name = "rose-project"
 version = "0.9.0"
 dependencies = [
  "rose-check",
+ "rose-library",
  "rose-source",
  "rose-syntax",
  "serde",

@@ -78,11 +78,11 @@ fn declare_imports(env: &mut Env, index: usize) {
     for import in &module.ast.imports {
         let Some(target) = resolve_import(env.input, module.package, &import.path) else {
             let path = import.path.join(".");
-            let standard = crate::LIBRARIES.iter().skip(1).map(|l| l.0.to_string());
+            let standard = env.library_names().into_iter().map(String::from);
             // The old spelling of the bundled libraries.
             if let ["std", name] = import.path.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
                 let meant = if *name == "clock" { "time" } else { name };
-                if crate::LIBRARIES.iter().any(|l| l.0 == meant) {
+                if env.library_names().contains(&meant) {
                     let at = Span { start: import.span.start + "import ".len() as u32, ..import.span };
                     env.report(
                         Diagnostic::error("import", import.span, format!("there is no `std`: write `import {meant}`"))

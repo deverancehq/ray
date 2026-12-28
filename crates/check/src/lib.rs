@@ -11,27 +11,6 @@ mod types;
 pub use body::EXAMPLE;
 pub use input::{Input, ModuleInput, PackageInput};
 
-/// Libraries written in Rose that come with the compiler, by import name. The
-/// first one holds the list methods.
-pub const LIBRARIES: &[(&str, &str)] = &[
-    ("list", include_str!("../std/list.rose")),
-    ("bytes", include_str!("../std/bytes.rose")),
-    ("text", include_str!("../std/text.rose")),
-    ("math", include_str!("../std/math.rose")),
-    ("bits", include_str!("../std/bits.rose")),
-    ("time", include_str!("../std/time.rose")),
-    ("files", include_str!("../std/files.rose")),
-    ("paths", include_str!("../std/paths.rose")),
-    ("process", include_str!("../std/process.rose")),
-    ("environment", include_str!("../std/environment.rose")),
-    ("random", include_str!("../std/random.rose")),
-    ("log", include_str!("../std/log.rose")),
-    ("json", include_str!("../std/json.rose")),
-    ("http", include_str!("../std/http.rose")),
-    ("net", include_str!("../std/net.rose")),
-    ("crypto", include_str!("../std/crypto.rose")),
-];
-
 use rose_hir::Program;
 use rose_source::Diagnostics;
 

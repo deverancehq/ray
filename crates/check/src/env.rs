@@ -178,6 +178,18 @@ impl<'a> Env<'a> {
         }
     }
 
+    /// The import names of the bundled libraries, except the list methods.
+    pub fn library_names(&self) -> Vec<&'a str> {
+        let input = self.input;
+        input
+            .modules
+            .iter()
+            .enumerate()
+            .filter(|(i, m)| Some(m.package) == input.library_package && Some(*i) != input.prelude)
+            .filter_map(|(_, m)| m.path.first().map(String::as_str))
+            .collect()
+    }
+
     pub fn type_name(&self, ty: &Type) -> String {
         match ty {
             Type::Unit => "Unit".into(),
