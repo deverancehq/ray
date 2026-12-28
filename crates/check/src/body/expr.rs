@@ -63,6 +63,7 @@ impl FnContext<'_, '_> {
     pub fn expr_raw(&mut self, e: &ast::Expr, expected: Option<&Type>) -> Expr {
         use ast::ExprKind as A;
         let span = e.span;
+        self.hint = expected.cloned();
         match &e.kind {
             A::Integer(digits) => self.integer(digits, expected, span),
             A::Number(digits) => self.number(digits, expected, span),

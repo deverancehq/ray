@@ -42,7 +42,12 @@ impl FnContext<'_, '_> {
                     return None;
                 };
                 let info = self.local(local).clone();
-                if !info.mutable {
+                if self.is_capture(local) {
+                    self.env.report(
+                        Diagnostic::error("mutability", e.span, format!("`{name}` is captured and read-only here"))
+                            .help("return the new value from the anonymous function instead"),
+                    );
+                } else if !info.mutable {
                     self.env.report(
                         Diagnostic::error("mutability", e.span, format!("`{name}` is not mutable"))
                             .help(format!("declare it with `mutable {name} = ...`; for a parameter, `mutable copy = {name}`")),

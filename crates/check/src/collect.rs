@@ -1,6 +1,6 @@
 //! First pass: imports, type declarations and function signatures.
 use crate::env::{Env, ModuleRef, Perm, Signature, Symbol};
-use crate::{perms, types};
+use crate::{generics, perms, types};
 use rose_hir::{Field, Function, Type, TypeDef, TypeKind, Variant};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast::{self, ItemKind};
@@ -23,13 +23,26 @@ pub fn collect(env: &mut Env) {
                 {
                     env.report(duplicate(decl.name_span, &decl.name));
                 }
+                if !decl.type_params.is_empty() {
+                    let params = generics::opaques(env, &decl.type_params);
+                    // The generic type itself stands for `Name<T, ...>`.
+                    let args: Vec<Type> = params.iter().map(|p| Type::Named(*p)).collect();
+                    env.instances.insert((id, args.clone()), id);
+                    env.instance_of.insert(id, (id, args));
+                    env.generic_types.insert(id, params);
+                }
                 pending.push((index, id, item.public, decl));
             }
         }
     }
     for (module, id, public, decl) in pending {
+        let params = env.generic_types.get(&id).cloned().unwrap_or_default();
+        generics::bind(env, &decl.type_params, &params.iter().map(|p| Type::Named(*p)).collect::<Vec<_>>());
         define_type(env, module, id, public, decl);
+        env.type_params.clear();
     }
+    env.types_defined = true;
+    generics::fill_pending(env);
     check_type_cycles(env);
     for (index, module) in input.modules.iter().enumerate() {
         for item in &module.ast.items {
@@ -136,7 +149,9 @@ fn check_type_cycles(env: &mut Env) {
     }
 }
 
-fn declare_function(env: &mut Env, module: usize, public: bool, f: &ast::Function) {
+fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a ast::Function) {
+    let generic = generics::opaques(env, &f.type_params);
+    generics::bind(env, &f.type_params, &generic.iter().map(|p| Type::Named(*p)).collect::<Vec<_>>());
     let params = f.params.iter().map(|p| (p.name.clone(), types::resolve(env, module, &p.ty))).collect();
     let ret = f.ret.as_ref().map_or(Type::Unit, |t| types::resolve(env, module, t));
     let fails = f.fails.as_ref().map(|t| {
@@ -152,7 +167,12 @@ fn declare_function(env: &mut Env, module: usize, public: bool, f: &ast::Functio
     });
     let uses: Vec<Perm> = perms::declared(env, &f.uses);
     let package = env.input.modules[module].package;
+    env.type_params.clear();
     let id = env.signatures.len();
+    // `program.functions` and `signatures` share indices here.
+    if !generic.is_empty() {
+        env.generics.insert(id, crate::env::Generic { params: generic, module, ast: f });
+    }
     env.signatures.push(Signature { params, ret, fails, uses, package });
     env.program.functions.push(Function {
         name: f.name.clone(),

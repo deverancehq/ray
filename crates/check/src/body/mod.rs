@@ -11,7 +11,7 @@ mod operators;
 mod value;
 mod stmt;
 
-use crate::env::Env;
+use crate::env::{Env, Signature};
 use context::FnContext;
 use rose_hir::{Test, Type};
 use rose_source::Diagnostic;
@@ -27,7 +27,20 @@ pub fn check_all(env: &mut Env) {
     for (index, module) in input.modules.iter().enumerate() {
         for item in &module.ast.items {
             if let ItemKind::Function(f) = &item.kind {
-                function(env, index, id, f);
+                let signature = env.signatures[id].clone();
+                let generic = env.generics.get(&id).cloned();
+                if let Some(generic) = &generic {
+                    let opaque: Vec<Type> = generic.params.iter().map(|p| Type::Named(*p)).collect();
+                    crate::generics::bind(env, &f.type_params, &opaque);
+                }
+                function(env, index, id, f, signature);
+                env.type_params.clear();
+                if generic.is_some() {
+                    // Only its instances are compiled.
+                    env.program.functions[id].params.clear();
+                    env.program.functions[id].locals.clear();
+                    env.program.functions[id].body = Default::default();
+                }
                 if f.name == "main" && input.modules[index].package == 0 && module.path == ["main"] {
                     entry_point(env, id, f);
                 }
@@ -43,10 +56,22 @@ pub fn check_all(env: &mut Env) {
             }
         }
     }
+    instances(env);
+}
+
+/// Checks each requested instance; instances may request more.
+fn instances(env: &mut Env) {
+    while let Some((id, generic, types)) = env.queue.pop() {
+        let Some(info) = env.generics.get(&generic).cloned() else { continue };
+        let signature = crate::generics::signature(env, generic, &types);
+        crate::generics::bind(env, &info.ast.type_params, &types);
+        function(env, info.module, id, info.ast, signature);
+        env.type_params.clear();
+    }
 }
 
 fn entry_point(env: &mut Env, id: usize, f: &ast::Function) {
-    if !f.params.is_empty() || f.ret.is_some() {
+    if !f.params.is_empty() || f.ret.is_some() || !f.type_params.is_empty() {
         env.report(
             Diagnostic::error("type", f.name_span, "`main` takes no parameters and returns nothing")
                 .help("read arguments with `process.arguments()`"),
@@ -55,8 +80,7 @@ fn entry_point(env: &mut Env, id: usize, f: &ast::Function) {
     env.program.main = Some(id);
 }
 
-fn function(env: &mut Env, module: usize, id: usize, f: &ast::Function) {
-    let signature = env.signatures[id].clone();
+fn function(env: &mut Env, module: usize, id: usize, f: &ast::Function, signature: Signature) {
     let mut ctx = FnContext::new(env, module, signature.ret.clone(), signature.fails.clone(), signature.uses, f);
     ctx.open();
     let mut params = Vec::new();

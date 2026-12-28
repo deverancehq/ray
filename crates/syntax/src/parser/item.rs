@@ -61,6 +61,7 @@ impl Parser<'_> {
 
     fn type_decl(&mut self) -> Result<TypeDecl> {
         let (name, name_span) = self.ident("the type name")?;
+        let type_params = self.type_params()?;
         let def = if self.eat("{") {
             TypeDef::Record(self.list("}", Self::field)?)
         } else {
@@ -79,7 +80,14 @@ impl Parser<'_> {
                 TypeDef::Alias(self.type_expr()?)
             }
         };
-        Ok(TypeDecl { name, name_span, def })
+        Ok(TypeDecl { name, name_span, type_params, def })
+    }
+
+    fn type_params(&mut self) -> Result<Vec<(String, rose_source::Span)>> {
+        if !self.eat("<") {
+            return Ok(Vec::new());
+        }
+        self.list(">", |p| p.ident("a type parameter"))
     }
 
     fn field(&mut self) -> Result<Field> {
@@ -97,9 +105,7 @@ impl Parser<'_> {
 
     fn function(&mut self) -> Result<Function> {
         let (name, name_span) = self.ident("the function name")?;
-        if self.is("<") {
-            return Err(self.error("generic functions do not exist yet").help("write the concrete type"));
-        }
+        let type_params = self.type_params()?;
         self.expect("(")?;
         let params = self.list(")", |p| {
             let field = p.field()?;
@@ -113,7 +119,7 @@ impl Parser<'_> {
         let mut signature_end = self.previous_span().end;
         let uses = self.uses(&mut signature_end)?;
         let body = self.block()?;
-        Ok(Function { name, name_span, params, ret, fails, uses, signature_end, body })
+        Ok(Function { name, name_span, type_params, params, ret, fails, uses, signature_end, body })
     }
 
     fn test(&mut self) -> Result<Function> {
@@ -129,7 +135,7 @@ impl Parser<'_> {
         let mut signature_end = name_span.end;
         let uses = self.uses(&mut signature_end)?;
         let body = self.block()?;
-        Ok(Function { name, name_span, params: Vec::new(), ret: None, fails: None, uses, signature_end, body })
+        Ok(Function { name, name_span, type_params: Vec::new(), params: Vec::new(), ret: None, fails: None, uses, signature_end, body })
     }
 
     fn uses(&mut self, signature_end: &mut u32) -> Result<Vec<Permission>> {

@@ -1,5 +1,6 @@
 //! Calls of functions and constructors.
 use super::context::FnContext;
+use crate::generics::{self, Bindings};
 use super::expr::{node, unknown};
 use crate::env::{ModuleRef, Perm};
 use crate::types::repr;
@@ -129,6 +130,9 @@ impl FnContext<'_, '_> {
     fn user_call(&mut self, path: &[String], args: &[ast::Arg], name_span: Span, span: Span) -> Expr {
         let shown = path.join(".");
         if let Some(function) = self.env.lookup(self.module, path, |s| &s.functions) {
+            if self.env.generics.contains_key(&function) {
+                return self.generic_call(function, &shown, args, span);
+            }
             let signature = self.env.signatures[function].clone();
             for need in &signature.uses {
                 self.require(need.clone(), span);
@@ -143,6 +147,11 @@ impl FnContext<'_, '_> {
         }
         if let Some(id) = self.env.lookup(self.module, path, |s| &s.types) {
             match self.env.program.types[id].kind.clone() {
+                TypeKind::Record(fields) if self.env.generic_types.contains_key(&id) => {
+                    let params: Vec<_> = fields.into_iter().map(|f| (f.name, f.ty)).collect();
+                    let (ty, fields) = self.generic_data(id, &shown, &params, args, span);
+                    return node(ExprKind::Record { ty, fields }, Type::Named(ty), span);
+                }
                 TypeKind::Record(fields) => {
                     let params: Vec<_> = fields.into_iter().map(|f| (f.name, f.ty)).collect();
                     let fields = self.arguments(&shown, &params, args, span, true);
@@ -171,12 +180,64 @@ impl FnContext<'_, '_> {
         let TypeKind::Union(variants) = &self.env.program.types[ty].kind else { return unknown(span) };
         let name = variants[variant].name.clone();
         let params: Vec<_> = variants[variant].fields.iter().map(|f| (f.name.clone(), f.ty.clone())).collect();
-        let fields = self.arguments(&name, &params, args, span, true);
+        let (ty, fields) = if self.env.generic_types.contains_key(&ty) {
+            self.generic_data(ty, &name, &params, args, span)
+        } else {
+            (ty, self.arguments(&name, &params, args, span, true))
+        };
         node(ExprKind::Variant { ty, variant, fields }, Type::Named(ty), span)
     }
 
-    /// Matches arguments with parameters. Names are required whenever two
-    /// parameters share a type.
+    /// Builds a value of a generic type: the concrete type and its fields.
+    fn generic_data(
+        &mut self,
+        template: usize,
+        name: &str,
+        params: &[(String, Type)],
+        args: &[ast::Arg],
+        span: Span,
+    ) -> (usize, Vec<Expr>) {
+        let variables = self.env.generic_types[&template].clone();
+        let mut bound = Bindings::new();
+        // What the context expects fixes the types first.
+        let hint = match self.hint.clone() {
+            Some(Type::Optional(inner)) => Some(*inner),
+            other => other,
+        };
+        if let Some(Type::Named(wanted)) = hint {
+            if let Some((generic, types)) = self.env.instance_of.get(&wanted) {
+                if *generic == template {
+                    bound.extend(variables.iter().copied().zip(types.clone()));
+                }
+            }
+        }
+        let fields = self.inferred(name, params, &variables, &mut bound, args, span, true);
+        let types = variables.iter().map(|v| bound.get(v).cloned().unwrap_or(Type::Unknown)).collect();
+        (generics::instance(self.env, template, types), fields)
+    }
+
+    fn generic_call(&mut self, function: usize, name: &str, args: &[ast::Arg], span: Span) -> Expr {
+        let Some(generic) = self.env.generics.get(&function).cloned() else { return unknown(span) };
+        let signature = self.env.signatures[function].clone();
+        for need in &signature.uses {
+            self.require(need.clone(), span);
+        }
+        let mut bound = Bindings::new();
+        if let Some(expected) = self.hint.clone() {
+            generics::unify(self.env, &signature.ret, &expected, &generic.params, &mut bound);
+        }
+        let args = self.inferred(name, &signature.params, &generic.params, &mut bound, args, span, false);
+        let types: Vec<Type> = generic.params.iter().map(|p| bound.get(p).cloned().unwrap_or(Type::Unknown)).collect();
+        if types.contains(&Type::Unknown) {
+            return unknown(span);
+        }
+        let function_instance = generics::instantiate(self.env, function, &types);
+        let instance = generics::signature(self.env, function, &types);
+        let mut call = node(ExprKind::Call { function: function_instance, args }, instance.ret, span);
+        call.fails = instance.fails;
+        call
+    }
+
     pub fn arguments(
         &mut self,
         callee: &str,
@@ -185,7 +246,23 @@ impl FnContext<'_, '_> {
         span: Span,
         is_data: bool,
     ) -> Vec<Expr> {
-        let mut slots: Vec<Option<Expr>> = params.iter().map(|_| None).collect();
+        self.inferred(callee, params, &[], &mut Bindings::new(), args, span, is_data)
+    }
+
+    /// Matches arguments with parameters, filling in the type `variables`.
+    /// Names are required whenever two parameters share a type.
+    #[allow(clippy::too_many_arguments)]
+    fn inferred(
+        &mut self,
+        callee: &str,
+        params: &[(String, Type)],
+        variables: &[usize],
+        bound: &mut Bindings,
+        args: &[ast::Arg],
+        span: Span,
+        is_data: bool,
+    ) -> Vec<Expr> {
+        let mut slots: Vec<Option<&ast::Arg>> = params.iter().map(|_| None).collect();
         let mut named_seen = false;
         for (position, arg) in args.iter().enumerate() {
             let index = match &arg.name {
@@ -219,12 +296,60 @@ impl FnContext<'_, '_> {
             if slots[index].is_some() {
                 self.error("type", arg.value.span, format!("`{name}` is passed twice"));
             }
-            slots[index] = Some(self.expr(&arg.value, Some(ty)));
+            slots[index] = Some(arg);
         }
         let missing: Vec<&str> = params.iter().zip(&slots).filter(|(_, s)| s.is_none()).map(|(p, _)| p.0.as_str()).collect();
         if !missing.is_empty() {
             self.error("type", span, format!("`{callee}` is missing: {}", missing.join(", ")));
         }
-        slots.into_iter().map(|s| s.unwrap_or_else(|| unknown(span))).collect()
+
+        let mut values: Vec<Option<Expr>> = params.iter().map(|_| None).collect();
+        // Anonymous functions go last: the other arguments type their parameters.
+        for lambdas in [false, true] {
+            for (i, arg) in slots.iter().enumerate() {
+                let Some(arg) = arg else { continue };
+                if matches!(arg.value.kind, ast::ExprKind::Lambda { .. }) != lambdas {
+                    continue;
+                }
+                values[i] = Some(self.argument(&arg.value, &params[i].1, variables, bound));
+            }
+        }
+        if let Some(unbound) = variables.iter().find(|v| !bound.contains_key(v)) {
+            if missing.is_empty() {
+                let name = self.env.program.types[*unbound].name.clone();
+                self.env.report(
+                    Diagnostic::error("type", span, format!("cannot infer the type parameter `{name}`"))
+                        .help("annotate the variable that receives the result"),
+                );
+            }
+        }
+        values.into_iter().map(|v| v.unwrap_or_else(|| unknown(span))).collect()
+    }
+
+    fn argument(&mut self, value: &ast::Expr, pattern: &Type, variables: &[usize], bound: &mut Bindings) -> Expr {
+        if variables.is_empty() {
+            return self.expr(value, Some(pattern));
+        }
+        let known = generics::substitute(self.env, pattern, bound);
+        if !generics::mentions(self.env, &known, variables) {
+            return self.expr(value, Some(&known));
+        }
+        // Only an anonymous function can use a partly known type.
+        let partial = matches!(value.kind, ast::ExprKind::Lambda { .. }).then(|| {
+            let unknown = variables.iter().map(|v| (*v, Type::Unknown)).collect();
+            generics::substitute(self.env, &known, &unknown)
+        });
+        // Not coerced: the expected type is incomplete. Lambdas cannot fail.
+        let checked = match &partial {
+            Some(partial) => self.expr_raw(value, Some(partial)),
+            None => self.expr(value, None),
+        };
+        generics::unify(self.env, pattern, &checked.ty, variables, bound);
+        let known = generics::substitute(self.env, pattern, bound);
+        if generics::mentions(self.env, &known, variables) {
+            checked
+        } else {
+            self.coerce(checked, &known)
+        }
     }
 }

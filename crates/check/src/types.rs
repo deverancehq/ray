@@ -1,5 +1,6 @@
 //! Type expressions.
 use crate::env::Env;
+use crate::generics;
 use rose_hir::{Type, TypeKind};
 use rose_source::Diagnostic;
 use rose_syntax::ast::TypeExpr;
@@ -19,12 +20,16 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         let result = args.pop().unwrap_or(Type::Unknown);
         return Type::Function(args, Box::new(result));
     }
-    let arity = match name.as_str() {
-        "List" => 1,
-        "Map" => 2,
-        _ => 0,
+    if let Some(bound) = env.type_params.get(&name).filter(|_| args.is_empty()) {
+        return bound.clone();
+    }
+    let builtin = match name.as_str() {
+        "List" => Some(1),
+        "Map" => Some(2),
+        "Integer" | "Decimal" | "Float" | "Boolean" | "Text" | "Unit" => Some(0),
+        _ => None,
     };
-    if args.len() != arity {
+    if let Some(arity) = builtin.filter(|a| *a != args.len()) {
         env.report(Diagnostic::error("type", expr.span, format!("`{name}` takes {arity} type parameters")));
         return Type::Unknown;
     }
@@ -43,7 +48,18 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
             Type::Map(Box::new(args[0].clone()), Box::new(args[1].clone()))
         }
         _ => match env.lookup(module, &expr.path, |s| &s.types) {
-            Some(id) => Type::Named(id),
+            Some(id) => {
+                let arity = env.generic_types.get(&id).map_or(0, Vec::len);
+                if args.len() != arity {
+                    let message = format!("`{name}` takes {arity} type parameters");
+                    env.report(Diagnostic::error("type", expr.span, message));
+                    Type::Unknown
+                } else if arity == 0 {
+                    Type::Named(id)
+                } else {
+                    Type::Named(generics::instance(env, id, args))
+                }
+            }
             None => {
                 let help = match name.as_str() {
                     "string" | "String" => "it is written `Text`",

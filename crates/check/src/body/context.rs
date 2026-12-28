@@ -41,6 +41,8 @@ pub struct Saved {
 
 pub struct FnContext<'e, 'a> {
     pub yielding: Option<Yield>,
+    /// Type expected of the expression being checked, to build generic values.
+    pub hint: Option<Type>,
     pub env: &'e mut Env<'a>,
     pub module: usize,
     pub ret: Type,
@@ -59,6 +61,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
     pub fn new(env: &'e mut Env<'a>, module: usize, ret: Type, fails: Option<Type>, uses: Vec<Perm>, f: &ast::Function) -> Self {
         FnContext {
             yielding: None,
+            hint: None,
             env,
             module,
             ret,
@@ -105,6 +108,10 @@ impl<'e, 'a> FnContext<'e, 'a> {
             id = capture(&mut self.outer[i], id, name, &ty);
         }
         Some(capture(&mut self.frame, id, name, &ty))
+    }
+
+    pub fn is_capture(&self, id: LocalId) -> bool {
+        self.frame.captures.iter().any(|c| c.1 == id)
     }
 
     pub fn local(&self, id: LocalId) -> &Local {

@@ -1,0 +1,81 @@
+type Pair<A, B> { first: A, second: B }
+
+type Tree<T> = Leaf | Node(value: T, left: Tree<T>, right: Tree<T>)
+
+type Box<T> { items: List<T> }
+
+function map<T, U>(items: List<T>, transform: (T) => U): List<U> {
+  mutable result: List<U> = []
+  for item in items {
+    result.push(transform(item))
+  }
+  return result
+}
+
+function first<T>(items: List<T>): T? {
+  for item in items {
+    return item
+  }
+  return none
+}
+
+function swap<A, B>(pair: Pair<A, B>): Pair<B, A> {
+  return Pair(first: pair.second, second: pair.first)
+}
+
+function insert<T>(tree: Tree<T>, value: T, less: (T, T) => Boolean): Tree<T> {
+  return match tree {
+    Leaf => Node(value: value, left: Leaf, right: Leaf)
+    Node(current, left, right) => match less(value, current) {
+      true => Node(value: current, left: insert(tree: left, value: value, less: less), right: right)
+      _ => Node(value: current, left: left, right: insert(tree: right, value: value, less: less))
+    }
+  }
+}
+
+function walk<T>(tree: Tree<T>): List<T> {
+  mutable result: List<T> = []
+  match tree {
+    Leaf => {}
+    Node(value, left, right) => {
+      for item in walk(left) {
+        result.push(item)
+      }
+      result.push(value)
+      for item in walk(right) {
+        result.push(item)
+      }
+    }
+  }
+  return result
+}
+
+function count<T>(box: Box<T>): Integer {
+  return box.items.length
+}
+
+function main() uses console {
+  print(map([1, 2, 3], transform: n => "n{n}"))
+  print(map(["a", "bb"], transform: s => s.length))
+  match first(["x"]) {
+    value: Text => print(value)
+    none => print("none")
+  }
+  empty: List<Integer> = []
+  print(first(empty))
+  pair = Pair(first: 1, second: "one")
+  print(pair)
+  print(swap(pair))
+  mutable numbers: Tree<Integer> = Leaf
+  mutable words: Tree<Text> = Leaf
+  for n in [5, 2, 8, 1] {
+    numbers = insert(tree: numbers, value: n, less: (a, b) => a < b)
+  }
+  for w in ["pear", "apple"] {
+    words = insert(tree: words, value: w, less: (a, b) => a < b)
+  }
+  print(walk(numbers))
+  print(walk(words))
+  print(count(Box(items: [1.5, 2.5])))
+  print(map([pair, pair], transform: p => swap(p).first))
+}

@@ -1,5 +1,6 @@
 //! Global symbol tables shared by all checking passes.
 use crate::Input;
+use rose_syntax::ast;
 use rose_hir::{Program, Type};
 use rose_source::{Diagnostic, Diagnostics, Span};
 use std::collections::{HashMap, HashSet};
@@ -39,8 +40,29 @@ pub struct Signature {
     pub package: usize,
 }
 
+/// A function with type parameters, checked again for each set of types.
+#[derive(Clone)]
+pub struct Generic<'a> {
+    pub params: Vec<usize>,
+    pub module: usize,
+    pub ast: &'a ast::Function,
+}
+
 pub struct Env<'a> {
     pub input: &'a Input,
+    /// Type parameter names in scope.
+    pub type_params: HashMap<String, Type>,
+    /// Generic type to its opaque parameters.
+    pub generic_types: HashMap<usize, Vec<usize>>,
+    pub instances: HashMap<(usize, Vec<Type>), usize>,
+    pub instance_of: HashMap<usize, (usize, Vec<Type>)>,
+    /// Instances created before their generic type was defined.
+    pub pending_types: Vec<usize>,
+    pub types_defined: bool,
+    pub generics: HashMap<usize, Generic<'a>>,
+    pub function_instances: HashMap<(usize, Vec<Type>), usize>,
+    /// Instances still to check: (function, generic, types).
+    pub queue: Vec<(usize, usize, Vec<Type>)>,
     /// One per input module.
     pub scopes: Vec<Scope>,
     pub prelude: Scope,
@@ -57,6 +79,15 @@ impl<'a> Env<'a> {
     pub fn new(input: &'a Input) -> Self {
         Env {
             input,
+            type_params: HashMap::new(),
+            generic_types: HashMap::new(),
+            instances: HashMap::new(),
+            instance_of: HashMap::new(),
+            pending_types: Vec::new(),
+            types_defined: false,
+            generics: HashMap::new(),
+            function_instances: HashMap::new(),
+            queue: Vec::new(),
             scopes: input.modules.iter().map(|_| Scope::default()).collect(),
             prelude: Scope::default(),
             imports: input.modules.iter().map(|_| HashMap::new()).collect(),

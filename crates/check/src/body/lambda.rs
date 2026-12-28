@@ -29,8 +29,8 @@ impl FnContext<'_, '_> {
             .enumerate()
             .map(|(i, p)| match (&p.ty, wanted.as_ref().map(|w| w[i].clone())) {
                 (Some(written), _) => crate::types::resolve(self.env, self.module, written),
-                (None, Some(known)) => known,
-                (None, None) => {
+                (None, Some(known)) if !crate::generics::unknown_inside(&known) => known,
+                (None, _) => {
                     let name = &p.name;
                     self.env.report(
                         Diagnostic::error("type", p.span, format!("cannot infer the type of `{name}`"))
@@ -40,7 +40,7 @@ impl FnContext<'_, '_> {
                 }
             })
             .collect();
-        let result = result.filter(|r| *r != Type::Unknown);
+        let result = result.filter(|r| !crate::generics::unknown_inside(r));
         // `Unknown` in a braced body: the first `return` decides.
         let ret = result.clone().unwrap_or(if braced { Type::Unknown } else { Type::Unit });
 
@@ -99,7 +99,22 @@ impl FnContext<'_, '_> {
 
     /// A named function used as a value.
     pub fn function_value(&mut self, function: usize, name: &str, span: Span) -> Expr {
-        let signature = self.env.signatures[function].clone();
+        let mut signature = self.env.signatures[function].clone();
+        let mut target = function;
+        if let Some(generic) = self.env.generics.get(&function).cloned() {
+            // The expected function type says which instance is meant.
+            let mut bound = Default::default();
+            let wanted = Type::Function(signature.params.iter().map(|p| p.1.clone()).collect(), Box::new(signature.ret.clone()));
+            if let Some(expected) = self.hint.clone() {
+                crate::generics::unify(self.env, &wanted, &expected, &generic.params, &mut bound);
+            }
+            let Some(types) = generic.params.iter().map(|p| bound.get(p).cloned()).collect::<Option<Vec<_>>>() else {
+                self.error("type", span, format!("cannot infer the types of `{name}`; write `x => {name}(x)`"));
+                return unknown(span);
+            };
+            target = crate::generics::instantiate(self.env, function, &types);
+            signature = crate::generics::signature(self.env, function, &types);
+        }
         if signature.fails.is_some() {
             self.error("error", span, format!("`{name}` can fail, so it cannot be used as a value"));
         }
@@ -108,7 +123,7 @@ impl FnContext<'_, '_> {
         }
         let params = signature.params.into_iter().map(|p| p.1).collect();
         let ty = Type::Function(params, Box::new(signature.ret));
-        node(ExprKind::Closure { function, captures: Vec::new() }, ty, span)
+        node(ExprKind::Closure { function: target, captures: Vec::new() }, ty, span)
     }
 
     pub fn apply(&mut self, callee: Expr, args: &[ast::Arg], span: Span) -> Expr {

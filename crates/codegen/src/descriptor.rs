@@ -61,7 +61,11 @@ impl Emitter<'_> {
             Type::Named(id) => {
                 let def = self.program.types[*id].clone();
                 let (kind_name, list) = match &def.kind {
-                    TypeKind::Record(fields) => ("record", vec![(def.name.clone(), fields.clone())]),
+                    TypeKind::Record(fields) => {
+                        // `Pair<Integer, Text>` is shown as `Pair(...)`.
+                        let name = def.name.split('<').next().unwrap_or_default().to_string();
+                        ("record", vec![(name, fields.clone())])
+                    }
                     TypeKind::Union(v) => ("union", v.iter().map(|v| (v.name.clone(), v.fields.clone())).collect()),
                     TypeKind::Newtype(_) => ("unit", Vec::new()),
                 };

@@ -2,6 +2,7 @@
 mod body;
 mod collect;
 mod env;
+mod generics;
 mod imports;
 mod input;
 mod perms;
@@ -24,6 +25,8 @@ pub fn check(input: &Input) -> (Option<Program>, Diagnostics) {
     perms::check_allow(&mut env);
     let mut diagnostics = env.diagnostics;
     diagnostics.sort_by_key(|d| (d.span.file, d.span.start));
+    // Every instance of a generic function would repeat its diagnostics.
+    diagnostics.dedup_by_key(|d| (d.span, d.code));
     let program = diagnostics.is_empty().then_some(env.program);
     (program, diagnostics)
 }

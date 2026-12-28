@@ -33,6 +33,7 @@ impl Printer<'_> {
     fn type_decl(&mut self, decl: &TypeDecl, item: &Item) {
         let multiline = self.broken(item.span.start, item.span.end);
         self.push(&format!("type {}", decl.name));
+        self.type_params(&decl.type_params);
         match &decl.def {
             TypeDef::Alias(t) => {
                 self.push(" = ");
@@ -60,6 +61,12 @@ impl Printer<'_> {
                 }
                 self.indent -= 1;
             }
+        }
+    }
+
+    fn type_params(&mut self, params: &[(String, rose_source::Span)]) {
+        if !params.is_empty() {
+            self.list(("<", ">"), params, false, |p| p.1, |printer, p| printer.push(&p.0));
         }
     }
 
@@ -99,6 +106,7 @@ impl Printer<'_> {
 
     fn function(&mut self, f: &Function) {
         self.push(&format!("function {}", f.name));
+        self.type_params(&f.type_params);
         let multiline = f.params.first().is_some_and(|p| self.broken(f.name_span.end, p.span.start));
         self.list(("(", ")"), &f.params, multiline, |p| p.span.to(p.ty.span), |printer, p| {
             printer.push(&format!("{}: ", p.name));

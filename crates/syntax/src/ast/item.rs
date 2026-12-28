@@ -33,6 +33,7 @@ pub enum ItemKind {
 pub struct TypeDecl {
     pub name: String,
     pub name_span: Span,
+    pub type_params: Vec<(String, Span)>,
     pub def: TypeDef,
 }
 
@@ -84,6 +85,7 @@ pub struct Param {
 pub struct Function {
     pub name: String,
     pub name_span: Span,
+    pub type_params: Vec<(String, Span)>,
     pub params: Vec<Param>,
     pub ret: Option<TypeExpr>,
     pub fails: Option<TypeExpr>,
