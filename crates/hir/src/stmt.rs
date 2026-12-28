@@ -53,8 +53,7 @@ pub enum Stmt {
     Assign { place: Place, value: Expr },
     /// `list.push(v)`.
     Push { place: Place, value: Expr },
-    /// `list.pop()` as a statement, `map.remove(k)`.
-    Pop { place: Place },
+    /// `map.remove(k)`.
     Remove { place: Place, key: Expr },
     Expr(Expr),
     Return(Option<Expr>),

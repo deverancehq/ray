@@ -1,0 +1,4 @@
+// expect: syntax
+function main() {
+  _ = ["a": 1]
+}

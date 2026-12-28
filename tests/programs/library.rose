@@ -22,7 +22,7 @@ function main() uses console, process {
   print(items.sortBy(i => i.name).map(i => i.price))
   words = ["pear", "apple"].sort()
   print(words.join(","))
-  mutable stock: Map<Text, Integer> = Map()
+  mutable stock: Map<Text, Integer> = {}
   stock["x"] = 1
   stock["y"] = 2
   print(stock.values())

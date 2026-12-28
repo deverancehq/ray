@@ -1,5 +1,6 @@
 //! Expressions. `value` always returns a reference owned by the caller.
 use crate::function::Lowering;
+use crate::place::Change;
 use rose_hir::{BinaryOp, Expr, ExprKind, Type};
 
 impl Lowering<'_, '_> {
@@ -72,13 +73,8 @@ impl Lowering<'_, '_> {
                 }
                 list
             }
-            ExprKind::Map => {
-                let textual = match self.emitter.repr(&e.ty) {
-                    Type::Map(key, _) => self.emitter.repr(&key) == Type::Text,
-                    _ => false,
-                };
-                self.call("rose_map_new", &[("i64", if textual { "1" } else { "0" })])
-            }
+            ExprKind::Map(entries) => self.map_literal(&e.ty, entries),
+            ExprKind::Pop(place) => self.change(place, Change::Pop, e.span).unwrap_or_else(|| "0".into()),
             ExprKind::Not(inner) => {
                 let v = self.value(inner);
                 self.body.value(format!("xor i64 {v}, 1"))
@@ -151,6 +147,21 @@ impl Lowering<'_, '_> {
                 result
             }
         }
+    }
+
+    fn map_literal(&mut self, ty: &Type, entries: &[(Expr, Expr)]) -> String {
+        let textual = match self.emitter.repr(ty) {
+            Type::Map(key, _) => self.emitter.repr(&key) == Type::Text,
+            _ => false,
+        };
+        let flat: Vec<Expr> = entries.iter().flat_map(|(k, v)| [k.clone(), v.clone()]).collect();
+        let values = self.arguments(&flat);
+        let map = self.call("rose_map_new", &[("i64", if textual { "1" } else { "0" })]);
+        let descriptor = self.emitter.descriptor(ty);
+        for pair in values.chunks(2) {
+            self.call_void("rose_map_set", &[("i64", &map), ("i64", &pair[0]), ("i64", &pair[1]), ("ptr", &descriptor)]);
+        }
+        map
     }
 
     /// Runs a call that can fail; returns its result and the error (0 if none).

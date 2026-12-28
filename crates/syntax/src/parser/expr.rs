@@ -150,7 +150,23 @@ impl Parser<'_> {
             }
             TokenKind::Punct("[") => {
                 self.advance();
-                ExprKind::List(self.list("]", Self::expr)?)
+                let items = self.list("]", |p| {
+                    let item = p.expr()?;
+                    if p.is(":") {
+                        return Err(p.error("a map is written with braces").help("write `{key: value}`"));
+                    }
+                    Ok(item)
+                })?;
+                ExprKind::List(items)
+            }
+            // Blocks never reach here: arms and functions read their `{` first.
+            TokenKind::Punct("{") => {
+                self.advance();
+                ExprKind::Map(self.list("}", |p| {
+                    let key = p.expr()?;
+                    p.expect(":")?;
+                    Ok((key, p.expr()?))
+                })?)
             }
             TokenKind::Keyword("try") => return self.expr(),
             TokenKind::Keyword("match") => {

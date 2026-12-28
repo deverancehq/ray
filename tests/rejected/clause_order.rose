@@ -1,0 +1,6 @@
+// expect: syntax
+type E = | No
+
+function main() uses console fails E {
+  print("x")
+}

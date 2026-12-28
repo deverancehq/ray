@@ -47,6 +47,15 @@ impl Printer<'_> {
                 let multiline = items.first().is_some_and(|i| self.broken(e.span.start, i.span.start));
                 self.list(("[", "]"), items, multiline, |i| i.span, Self::expr);
             }
+            ExprKind::Map(entries) if entries.is_empty() => self.push("{}"),
+            ExprKind::Map(entries) => {
+                let multiline = entries.first().is_some_and(|(k, _)| self.broken(e.span.start, k.span.start));
+                self.list(("{", "}"), entries, multiline, |(k, v)| k.span.to(v.span), |p, (key, value)| {
+                    p.expr(key);
+                    p.push(": ");
+                    p.expr(value);
+                });
+            }
             ExprKind::Unary { op, value } => {
                 self.push(if *op == UnaryOp::Not { "!" } else { "-" });
                 self.expr(value);

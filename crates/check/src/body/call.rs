@@ -19,7 +19,12 @@ impl FnContext<'_, '_> {
     ) -> Expr {
         let generic_allowed = matches!(&callee.kind, ast::ExprKind::Field { name, .. } if name == "json");
         if !type_args.is_empty() && !generic_allowed {
-            self.error("type", span, "only `json<T>()` takes type parameters");
+            let end = type_args.last().map_or(callee.span.end, |a| a.span.end + 1);
+            self.env.report(
+                Diagnostic::error("type", span, "type arguments are inferred, not written")
+                    .help("remove `<...>`; annotate the variable if a type is still unknown")
+                    .fix(Span { start: callee.span.end, end, ..callee.span }, ""),
+            );
         }
         match &callee.kind {
             ast::ExprKind::Name(name) if self.find(name).is_none() => self.named_call(name, args, expected, span),
@@ -29,6 +34,7 @@ impl FnContext<'_, '_> {
                     let path = [prefix, name.clone()];
                     self.user_call(&path, args, *name_span, span)
                 }
+                None if name == "pop" && args.is_empty() => self.pop(base, span),
                 None => {
                     let receiver = self.expr(base, None);
                     // A record field holding a function.
@@ -70,18 +76,12 @@ impl FnContext<'_, '_> {
             }
             "Text" | "Integer" | "Decimal" | "Float" => self.conversion(name, args, span),
             "Map" => {
-                if !args.is_empty() {
-                    self.error("type", span, "`Map()` starts empty; add with `map[key] = value`");
-                }
+                self.env.report(
+                    Diagnostic::error("syntax", span, "an empty map is written `{}`").help("write `{}`").fix(span, "{}"),
+                );
                 match expected {
-                    Some(t) if matches!(repr(self.env, t), Type::Map(..)) => node(ExprKind::Map, t.clone(), span),
-                    _ => {
-                        self.env.report(
-                            Diagnostic::error("type", span, "cannot infer the type of `Map()`")
-                                .help("annotate it: `mutable m: Map<Text, Integer> = Map()`"),
-                        );
-                        unknown(span)
-                    }
+                    Some(t) => node(ExprKind::Map(Vec::new()), t.clone(), span),
+                    None => unknown(span),
                 }
             }
             _ => self.user_call(&[name.to_string()], args, span, span),
@@ -375,14 +375,7 @@ fn turn(value: &ast::Expr) -> usize {
         ast::ExprKind::Lambda { .. } => 1,
         ast::ExprKind::None => 2,
         ast::ExprKind::List(items) if items.is_empty() => 2,
-        ast::ExprKind::Call { callee, args, .. } => {
-            let map = matches!(&callee.kind, ast::ExprKind::Name(name) if name == "Map");
-            if map && args.is_empty() {
-                2
-            } else {
-                0
-            }
-        }
+        ast::ExprKind::Map(entries) if entries.is_empty() => 2,
         _ => 0,
     }
 }

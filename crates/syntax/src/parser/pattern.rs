@@ -16,7 +16,7 @@ impl Parser<'_> {
             PatternKind::Literal(self.expr()?)
         } else {
             let (name, _) = self.ident("a pattern")?;
-            if name == "_" {
+            if name == "_" && !self.is(":") {
                 PatternKind::Wildcard
             } else if self.eat(":") {
                 PatternKind::Typed { name, ty: self.type_expr()? }

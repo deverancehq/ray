@@ -1,7 +1,8 @@
 //! Declarations, assignments and in-place mutation.
 use super::context::FnContext;
+use super::expr::{node, unknown};
 use crate::types::repr;
-use rose_hir::{Place, Proj, Stmt, Type};
+use rose_hir::{Expr, ExprKind, Place, Proj, Stmt, Type};
 use rose_source::{Diagnostic, Span};
 use rose_syntax::ast;
 
@@ -88,6 +89,18 @@ impl FnContext<'_, '_> {
         }
     }
 
+    /// `list.pop()` used as a value.
+    pub fn pop(&mut self, base: &ast::Expr, span: Span) -> Expr {
+        let Some(place) = self.place(base) else { return unknown(span) };
+        let Type::List(item) = repr(self.env, &place.ty) else {
+            self.error("type", span, "`pop` belongs to lists");
+            return unknown(span);
+        };
+        // The list is changed, so reading it here counts as a use.
+        self.mark_read(place.local);
+        node(ExprKind::Pop(Box::new(place)), Type::Optional(item), span)
+    }
+
     /// `place.push(x)`, `place.pop()` or `place.remove(k)`.
     pub fn mutation(&mut self, e: &ast::Expr) -> Option<Stmt> {
         let ast::ExprKind::Call { callee, args, .. } = &e.kind else { return None };
@@ -98,7 +111,9 @@ impl FnContext<'_, '_> {
         let place = self.place(base)?;
         let stmt = match (repr(self.env, &place.ty), name.as_str(), args.as_slice()) {
             (Type::List(item), "push", [arg]) => Stmt::Push { value: self.expr(&arg.value, Some(&item)), place },
-            (Type::List(_), "pop", []) => Stmt::Pop { place },
+            (Type::List(item), "pop", []) => {
+                Stmt::Expr(node(ExprKind::Pop(Box::new(place)), Type::Optional(item), e.span))
+            }
             (Type::Map(key, _), "remove", [arg]) => Stmt::Remove { key: self.expr(&arg.value, Some(&key)), place },
             _ => {
                 self.error("type", e.span, "invalid use: `list.push(x)`, `list.pop()` or `map.remove(key)`");

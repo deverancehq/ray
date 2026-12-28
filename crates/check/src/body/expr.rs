@@ -83,6 +83,7 @@ impl FnContext<'_, '_> {
             A::Call { callee, type_args, args } => self.call(callee, type_args, args, expected, span),
             A::Index { base, index } => self.index(base, index, span),
             A::List(items) => self.list(items, expected, span),
+            A::Map(entries) => self.map(entries, expected, span),
             A::Unary { op, value } => self.unary(*op, value, expected, span),
             A::Binary { op, left, right } => self.binary(*op, left, right, expected, span),
             A::Try { value, or_fail } => self.try_expr(value, or_fail.as_ref(), expected, span),
@@ -282,6 +283,39 @@ impl FnContext<'_, '_> {
             _ => Type::List(Box::new(item_type)),
         };
         node(ExprKind::List(values), ty, span)
+    }
+
+    fn map(&mut self, entries: &[(ast::Expr, ast::Expr)], expected: Option<&Type>, span: Span) -> Expr {
+        let wanted = match expected {
+            Some(Type::Optional(inner)) => Some(&**inner),
+            other => other,
+        };
+        let mut types = match wanted.map(|t| repr(self.env, t)) {
+            Some(Type::Map(key, value)) => Some((*key, *value)),
+            _ => None,
+        };
+        let mut values = Vec::new();
+        for (key, value) in entries {
+            let key = self.expr(key, types.as_ref().map(|t| &t.0));
+            let value = self.expr(value, types.as_ref().map(|t| &t.1));
+            types.get_or_insert_with(|| (key.ty.clone(), value.ty.clone()));
+            values.push((key, value));
+        }
+        let Some((key, value)) = types else {
+            self.env.report(
+                Diagnostic::error("type", span, "cannot infer the type of `{}`")
+                    .help("annotate it: `mutable ages: Map<Text, Integer> = {}`"),
+            );
+            return unknown(span);
+        };
+        if !matches!(repr(self.env, &key), Type::Text | Type::Integer | Type::Unknown) {
+            self.error("type", span, "`Map` keys are `Text` or `Integer`");
+        }
+        let ty = match wanted {
+            Some(t @ Type::Named(_)) if matches!(repr(self.env, t), Type::Map(..)) => t.clone(),
+            _ => Type::Map(Box::new(key), Box::new(value)),
+        };
+        node(ExprKind::Map(values), ty, span)
     }
 
     fn try_expr(&mut self, value: &ast::Expr, or_fail: Option<&ast::OrFail>, expected: Option<&Type>, span: Span) -> Expr {

@@ -85,8 +85,8 @@ function main() uses console {
   }
   print(numbers.length)
 
-  mutable teams: Map<Text, Team> = Map()
-  teams["a"] = Team(name: "A", members: ["x"], scores: Map())
+  mutable teams: Map<Text, Team> = {}
+  teams["a"] = Team(name: "A", members: ["x"], scores: {})
   before = teams
   teams["a"].members.push("y")
   teams["a"].scores["x"] = 10

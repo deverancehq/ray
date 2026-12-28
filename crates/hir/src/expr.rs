@@ -1,4 +1,4 @@
-use crate::{LocalId, Stmt, Type, TypeId};
+use crate::{LocalId, Place, Stmt, Type, TypeId};
 use rose_source::Span;
 
 /// Operations implemented by the runtime. They borrow their arguments,
@@ -97,7 +97,9 @@ pub enum ExprKind {
     Record { ty: TypeId, fields: Vec<Expr> },
     Variant { ty: TypeId, variant: usize, fields: Vec<Expr> },
     List(Vec<Expr>),
-    Map,
+    Map(Vec<(Expr, Expr)>),
+    /// Removes the last item of a list and returns it, or `none`.
+    Pop(Box<Place>),
     Not(Box<Expr>),
     Negate(Box<Expr>),
     /// Operands share one type, given by `left.ty`.

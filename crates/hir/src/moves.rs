@@ -69,7 +69,6 @@ fn stmt(s: &mut Stmt, live: &mut Live) {
             place(p, live);
             expr(value, live);
         }
-        Stmt::Pop { place: p } => place(p, live),
         Stmt::Remove { place: p, key } => {
             place(p, live);
             expr(key, live);
@@ -142,8 +141,14 @@ fn expr(e: &mut Expr, live: &mut Live) {
         | ExprKind::Float(_)
         | ExprKind::Boolean(_)
         | ExprKind::Text(_)
-        | ExprKind::None
-        | ExprKind::Map => {}
+        | ExprKind::None => {}
+        ExprKind::Pop(p) => place(p, live),
+        ExprKind::Map(entries) => {
+            for (key, value) in entries.iter_mut().rev() {
+                expr(value, live);
+                expr(key, live);
+            }
+        }
         ExprKind::Some(a) | ExprKind::Not(a) | ExprKind::Negate(a) => expr(a, live),
         // Field reads borrow the base: never move it.
         ExprKind::Field { base, .. } => borrow(base, live),
@@ -211,6 +216,7 @@ fn can_jump(e: &Expr) -> bool {
         | ExprKind::Record { fields: items, .. }
         | ExprKind::Variant { fields: items, .. } => items.iter().any(can_jump),
         ExprKind::Binary { left, right, .. } => can_jump(left) || can_jump(right),
+        ExprKind::Map(entries) => entries.iter().any(|(k, v)| can_jump(k) || can_jump(v)),
         ExprKind::Try { call, on_error } => can_jump(call) || on_error.as_ref().is_some_and(|h| can_jump(&h.error)),
         _ => false,
     }

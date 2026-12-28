@@ -1,0 +1,6 @@
+// expect: type
+type Box<T> { value: T }
+
+function main() {
+  _ = Box<Integer>(value: 1)
+}

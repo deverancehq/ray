@@ -26,9 +26,10 @@ Val *rose_list_slot(Val v, int64_t index, const char *at) {
     return &L(v)->items[index];
 }
 
-void rose_list_pop(Val v, const RoseType *t, const char *at) {
-    if (!L(v)->len) rose_panic("`pop` on an empty list", at);
-    rose_release(L(v)->items[--L(v)->len], t->a);
+/* The last item as an optional; the list gives up its reference. */
+Val rose_list_pop(Val v, const RoseType *t) {
+    if (!L(v)->len) return 0;
+    return rose_box(L(v)->items[--L(v)->len]);
 }
 
 Val rose_list_get(Val v, int64_t index, const RoseType *t) {

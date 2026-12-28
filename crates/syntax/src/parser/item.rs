@@ -118,6 +118,9 @@ impl Parser<'_> {
         let fails = if self.eat("fails") { Some(self.type_expr()?) } else { None };
         let mut signature_end = self.previous_span().end;
         let uses = self.uses(&mut signature_end)?;
+        if self.is("fails") {
+            return Err(self.error("`fails` goes before `uses`").help("write `function name(): Result fails Error uses console`"));
+        }
         let body = self.block()?;
         Ok(Function { name, name_span, type_params, params, ret, fails, uses, signature_end, body })
     }

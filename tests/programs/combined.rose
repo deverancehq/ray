@@ -34,7 +34,7 @@ function twice<T>(value: T, change: (T) => T): T {
 
 function main() uses clock, console {
   suffix = "!"
-  cache = Cache(values: Map(), load: key => "{key}{suffix}")
+  cache = Cache(values: {}, load: key => "{key}{suffix}")
   print(get(cache: cache, key: "k"))
   steps: List<(Integer) => Integer> = [n => n + 1, n => n * 10]
   print(steps.reduce(initial: 1, combine: (total, step) => step(total)))

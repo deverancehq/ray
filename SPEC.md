@@ -11,6 +11,20 @@ Status: implemented in Roseline 0.9.0. What does not exist yet is listed in [Not
 3. One way to do each thing.
 4. Every compiler error says how to fix it.
 
+## Programs
+
+A program starts at `function main()`, without parameters or result. It may declare `fails` and `uses`, and an error that leaves it stops the program.
+
+```rose
+function main() fails FileError
+  uses console, files
+{
+  ...
+}
+```
+
+The order is always: parameters, `: Result`, `fails Error`, `uses permission, permission`. A function without a result omits `: Result`. `return` is explicit. There are only `import`, `type`, `function` and `test` at the top level. Comments are `//`.
+
 ## Values
 
 ```rose
@@ -22,6 +36,24 @@ total = total + 1
 - There is no `let`, `var` or `const`.
 - An unused variable is an error. A name from an outer scope cannot be redeclared.
 - Value semantics: assigning or passing a value behaves like copying it.
+
+## Literals
+
+```rose
+count = 1_000
+price = 19.99                          // Decimal
+ratio: Float = 0.5
+title = "Hi {name}, {items.length} items\n"
+json = "\{\"name\": \"Ann\"}"          // literal braces and quotes are escaped
+numbers = [1, 2, 3]
+nothing: List<Integer> = []
+ages = {"ann": 31, "bob": 25}          // Map<Text, Integer>
+mutable seen: Map<Integer, Boolean> = {}
+```
+
+- Escapes: `\n \t \r \" \\ \{ \}`. `{expression}` inside a text is interpolation and takes any value.
+- A trailing comma is allowed in any list written over several lines.
+- An empty `[]` or `{}` needs a type from its context or an annotation.
 
 ## Types
 
@@ -48,6 +80,31 @@ match find(id) {
   none       => print("not there")
 }
 ```
+
+## Records and variants
+
+```rose
+item = Item(name: "pen", price: 1.50)  // every field, by name when two share a type
+shape = Circle(radius: 2)
+tree = Leaf                            // a variant without fields has no parentheses
+print(item.name)
+```
+
+Patterns take variant fields by position, with any name; `_` ignores one.
+
+```rose
+match shape {
+  Circle(radius) => print(radius)
+  Rectangle(width, _) => print(width)
+  _ => {}
+}
+match value {
+  number: Integer => print(number)     // binds the value of a `T?` or of a success
+  none => print("missing")
+}
+```
+
+A match arm is one statement or a `{ ... }` block.
 
 ## Functions
 
@@ -149,7 +206,7 @@ parallel {
 }
 ```
 
-The block ends when every task has finished. If one fails, the others are cancelled.
+Each line is `name = call` or a call. The block ends when every task has finished, and the names are usable after it. If one fails, the others are cancelled. A task that cannot fail needs no `try`.
 
 ## Modules and packages
 
@@ -200,7 +257,13 @@ There is no registry, by design: dependencies come from Git repositories. Each p
 test "an unknown user gives NotFound" uses network("api.example.com") {
   expect load("0") fails NotFound
 }
+
+test "adds" {
+  expect add(a: 1, b: 2) == 3
+}
 ```
+
+`expect` takes a condition, or a call followed by `fails Variant`.
 
 ## Toolchain
 
@@ -212,7 +275,22 @@ In a project, `check` is incremental: a module is rechecked when its source or t
 
 ## Statements and operators
 
-`if`/`else`, `for x in list`, `for i in range(0, n)`, `while`, `break`, `continue`, `return`, `match`, `parallel`. `_ = expression` discards a result; leaving it unused is an error.
+```rose
+if n > 10 {
+  ...
+} else if n > 5 {
+  ...
+} else {
+  ...
+}
+for item in list { ... }
+for i in range(0, n) { ... }           // 0 to n - 1
+while n > 0 { ... }
+```
+
+Also `break`, `continue`, `return`, `match` and `parallel`. `_ = expression` discards a result; leaving it unused is an error.
+
+`/` between integers discards the remainder. Numbers of different types do not mix: convert with `Decimal(x)`, `Float(x)` or `Integer(x)`.
 
 Operators: `+ - * / %`, `== != < <= > >=`, `&& || !`. Text is joined with interpolation (`"{a}{b}"`), not with `+`. Parameters are not mutable: `mutable copy = parameter`.
 
@@ -220,53 +298,64 @@ Conversions: `Text(x)`, `Integer(x)`, `Decimal(x)`, `Float(x)`. A nominal type i
 
 ## Standard library
 
-Without import: `print` (permission `console`), `range`.
+Without import: `print(value)` (permission `console`), which shows any value, and `range(start, end)`, without `end`.
 
-| Type | Members |
+A `Decimal` shows without trailing zeros (`3.00` is `3`, `0.30` is `0.3`). A list shows as `[1, 2]`.
+
+`length` is a property; everything else is called with parentheses.
+
+### `Text`
+
+`length`, `contains(part)`, `indexOf(part): Integer?`, `startsWith(prefix)`, `endsWith(suffix)`, `split(separator): List<Text>`, `trim()`, `repeat(times)`, `toUpperCase()`, `toLowerCase()`, `replace(from, to)`, `slice(from, to)`, `toInteger(): Integer?`, `toDecimal(): Decimal?`, `toFloat(): Float?`, `json<T>(): T fails JsonError`.
+
+### `List<T>`
+
+Change a `mutable` variable: `push(item)`, `pop(): T?` (removes and returns the last one), `list[i] = item`.
+
+Return something new and leave the list alone:
+
+| Method | Result |
 |---|---|
-| `Text` | `length`, `contains`, `indexOf`, `startsWith`, `endsWith`, `split`, `trim`, `repeat`, `toUpperCase`, `toLowerCase`, `replace`, `slice`, `toInteger`, `toDecimal`, `toFloat`, `json<T>()` |
-| `List<T>` | `length`, `[i]`, `get`, `contains`, `indexOf`, `join`, `push`, `pop`, `slice`, `reverse`, `sort`, `sortBy`, `map`, `filter`, `find`, `any`, `all`, `count`, `reduce` |
-| `Map<K, V>` | `length`, `[k]`, `get`, `has`, `keys`, `values`, `remove` |
+| `list[i]` | `T`, stops the program if out of range |
+| `get(i)` | `T?` |
+| `contains(item)`, `indexOf(item)` | `Boolean`, `Integer?` |
+| `join(separator)` | `Text`, for `List<Text>` |
+| `slice(from, to)`, `reverse()` | `List<T>` |
+| `sort()` | `List<T>`, numbers and texts, ascending |
+| `sortBy(item => key)` | `List<T>`, ascending by key, stable |
+| `map(item => value)`, `filter(item => condition)` | a new list |
+| `find(item => condition)` | `T?` |
+| `any(f)`, `all(f)`, `count(f)` | `Boolean`, `Boolean`, `Integer` |
+| `reduce(initial: start, combine: (total, item) => next)` | the last `total` |
 
-| Module | Functions | Permission |
+### `Map<K, V>`
+
+`map[key] = value` adds or replaces. `map[key]` is `V` and stops the program if the key is missing; `get(key)` is `V?`. Also `has(key)`, `keys()`, `values()` (both in insertion order), `remove(key)`, `length`.
+
+### Modules
+
+| Call | Result | Permission |
 |---|---|---|
-| `std.http` | `get`, `post`, `request` | `network` |
-| `std.http` | `serve` | `listen` |
-| `std.http` | `reply` | |
-| `std.json` | `encode` (and `.json<T>()` on text, requests and responses) | |
-| `std.files` | `read`, `write`, `exists`, `remove`, `list` | `files` |
-| `std.environment` | `get` | `environment` |
-| `std.process` | `run`, `arguments`, `exit` | `process` |
-| `std.process` | `readLine` | `console` |
-| `std.clock` | `now`, `sleep` | `clock` |
-| `std.random` | `integer` | `random` |
-| `std.math` | `absolute`, `minimum`, `maximum`, `squareRoot`, `power`, `floor`, `ceiling`, `round` | |
+| `files.read(path)` | `Text fails FileError` | `files` |
+| `files.write(path: p, content: c)` | nothing, `fails FileError` | `files` |
+| `files.remove(path)` | nothing, `fails FileError` | `files` |
+| `files.exists(path)`, `files.list(path)` | `Boolean`, `List<Text> fails FileError` | `files` |
+| `http.get(url)`, `http.post(url: u, body: b)` | `HttpResponse fails HttpError` | `network` |
+| `http.request(method:, url:, body:, headers:, timeout:)` | `HttpResponse fails HttpError` | `network` |
+| `http.serve(address:, port:, handler:)` | nothing, `fails HttpError` | `listen` |
+| `http.reply(status: s, body: b)` | `HttpReply` | |
+| `json.encode(value)` | `Text`, fields in declaration order | |
+| `environment.get(name)` | `Text?` | `environment` |
+| `process.run(program: p, arguments: list)` | `ProcessResult fails ProcessError` (`status`, `output`, `errors`) | `process` |
+| `process.arguments()`, `process.exit(status)` | `List<Text>`, ends the program | `process` |
+| `process.readLine()` | `Text?` | `console` |
+| `clock.now()`, `clock.sleep(milliseconds)` | `Integer` (milliseconds), nothing | `clock` |
+| `random.integer(minimum, maximum)` | `Integer`, both included | `random` |
+| `math.absolute(x)`, `math.minimum(a, b)`, `math.maximum(a, b)` | the same number type | |
+| `math.squareRoot(x)`, `math.power(base: b, exponent: e)` | `Float` | |
+| `math.floor(x)`, `math.ceiling(x)`, `math.round(x)` | `Integer` from a `Float` | |
 
-## HTTP
-
-```rose
-response = try http.request(
-  method: "PUT",
-  url: "https://api.example.com/users/1",
-  body: json.encode(user),
-  headers: headers,
-  timeout: 5000,
-)
-```
-
-The timeout is in milliseconds. A response has `status`, `body` and `headers` (names in lower case).
-
-```rose
-match try http.serve(address: "127.0.0.1", port: 8080, handler: request => http.reply(status: 200, body: request.path)) {
-  _ => print("stopped")
-  error: HttpError => print(error.message)
-}
-```
-
-- A request has `method`, `path`, `query`, `headers` and `body`; a reply has `status`, `headers` and `body`.
-- One thread per connection, at most 64 at once, one request per connection.
-- Limits: 64 KiB of headers, 10 MiB of body, 30 seconds to send a request. `Transfer-Encoding` is rejected.
-- There is no TLS: put a proxy in front. A panic in a handler stops the whole server.
+Each needs its `import std.<module>`. A call that returns nothing and can fail is written `try files.write(...)` on its own line.
 
 Library errors: `HttpError { status, message }`, `JsonError { message }`, `FileError { path, message }`, `ProcessError { message }`.
 

@@ -12,7 +12,8 @@ pub enum Change<'a> {
 }
 
 impl Lowering<'_, '_> {
-    pub fn change(&mut self, place: &Place, change: Change, span: Span) {
+    /// Returns the value taken out by `Pop`.
+    pub fn change(&mut self, place: &Place, change: Change, span: Span) -> Option<String> {
         // Everything is evaluated before any pointer into the value is taken.
         let operand = match change {
             Change::Assign(e) | Change::Push(e) | Change::Remove(e) => Some((self.value(e), e.ty.clone())),
@@ -62,6 +63,7 @@ impl Lowering<'_, '_> {
                 }
             }
         }
+        let mut taken = None;
         match change {
             Change::Assign(_) => {
                 if let Some((value, _)) = &operand {
@@ -81,8 +83,7 @@ impl Lowering<'_, '_> {
             Change::Pop => {
                 let list = self.unique(&slot, &place.ty);
                 let descriptor = self.emitter.descriptor(&place.ty);
-                let at = self.location(span);
-                self.call_void("rose_list_pop", &[("i64", &list), ("ptr", &descriptor), ("ptr", &at)]);
+                taken = Some(self.call("rose_list_pop", &[("i64", &list), ("ptr", &descriptor)]));
             }
             Change::Remove(_) => {
                 let map = self.unique(&slot, &place.ty);
@@ -93,6 +94,7 @@ impl Lowering<'_, '_> {
                 }
             }
         }
+        taken
     }
 
     /// Makes the value in `slot` exclusive and returns it.

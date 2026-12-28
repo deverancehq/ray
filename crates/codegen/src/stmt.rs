@@ -29,10 +29,15 @@ impl Lowering<'_, '_> {
                 self.release(&old, &slot.ty);
                 self.store(&v, &slot.pointer);
             }
-            Stmt::Assign { place, value } => self.change(place, Change::Assign(value), value.span),
-            Stmt::Push { place, value } => self.change(place, Change::Push(value), value.span),
-            Stmt::Pop { place } => self.change(place, Change::Pop, self.source.span),
-            Stmt::Remove { place, key } => self.change(place, Change::Remove(key), key.span),
+            Stmt::Assign { place, value } => {
+                self.change(place, Change::Assign(value), value.span);
+            }
+            Stmt::Push { place, value } => {
+                self.change(place, Change::Push(value), value.span);
+            }
+            Stmt::Remove { place, key } => {
+                self.change(place, Change::Remove(key), key.span);
+            }
             Stmt::Expr(e) => {
                 let v = self.value(e);
                 self.release(&v, &e.ty);

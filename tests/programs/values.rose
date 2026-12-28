@@ -27,7 +27,7 @@ function main() uses console {
   matrix[1].push(4)
   print("{matrix} {copy}")
 
-  mutable ages: Map<Text, Integer> = Map()
+  mutable ages: Map<Text, Integer> = {}
   ages["ann"] = 30
   ages["luke"] = 25
   ages["ann"] = 31

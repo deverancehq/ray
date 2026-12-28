@@ -101,6 +101,8 @@ pub enum ExprKind {
     Call { callee: Box<Expr>, type_args: Vec<TypeExpr>, args: Vec<Arg> },
     Index { base: Box<Expr>, index: Box<Expr> },
     List(Vec<Expr>),
+    /// `{key: value, ...}`; also the empty map `{}`.
+    Map(Vec<(Expr, Expr)>),
     Unary { op: UnaryOp, value: Box<Expr> },
     Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> },
     Try { value: Box<Expr>, or_fail: Option<OrFail> },
