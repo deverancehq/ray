@@ -140,21 +140,53 @@ impl FnContext<'_, '_> {
         }
     }
 
+    /// `receiver` is the value before the dot of a method call.
+    fn function_call(
+        &mut self,
+        function: usize,
+        name: &str,
+        receiver: Option<Expr>,
+        args: &[ast::Arg],
+        span: Span,
+    ) -> Expr {
+        if self.env.generics.contains_key(&function) {
+            return self.generic_call(function, name, receiver, args, span);
+        }
+        let signature = self.env.signatures[function].clone();
+        for need in &signature.uses {
+            self.require(need.clone(), span);
+        }
+        let skipped = usize::from(receiver.is_some());
+        let mut values = self.arguments(name, &signature.params[skipped..], args, span, false);
+        values.splice(0..0, receiver);
+        let mut call = node(ExprKind::Call { function, args: values }, signature.ret, span);
+        call.fails = signature.fails;
+        call
+    }
+
+    /// `value.name(...)` for a function of the module that declares the type
+    /// of `value` and takes it first. Gives the receiver back otherwise.
+    pub fn method_call(&mut self, receiver: Expr, name: &str, args: &[ast::Arg], span: Span) -> Result<Expr, Expr> {
+        let Type::Named(id) = receiver.ty else { return Err(receiver) };
+        let declared = self.env.instance_of.get(&id).map_or(id, |(template, _)| *template);
+        let Some(&module) = self.env.type_module.get(&declared) else { return Err(receiver) };
+        let Some(symbol) = self.env.scopes[module].functions.get(name).copied() else { return Err(receiver) };
+        let first = self.env.signatures[symbol.item].params.first().map(|p| p.1.clone());
+        let fits = first.is_some_and(|first| match first {
+            Type::Named(first) => self.env.instance_of.get(&first).map_or(first, |i| i.0) == declared,
+            _ => false,
+        });
+        if !fits || (!symbol.public && module != self.module) {
+            return Err(receiver);
+        }
+        Ok(self.function_call(symbol.item, name, Some(receiver), args, span))
+    }
+
     /// A function, record, wrapper or variant declared in Rose.
     fn user_call(&mut self, path: &[String], args: &[ast::Arg], name_span: Span, span: Span) -> Expr {
         let shown = path.join(".");
         if let Some(function) = self.env.lookup(self.module, path, |s| &s.functions) {
-            if self.env.generics.contains_key(&function) {
-                return self.generic_call(function, &shown, None, args, span);
-            }
-            let signature = self.env.signatures[function].clone();
-            for need in &signature.uses {
-                self.require(need.clone(), span);
-            }
-            let args = self.arguments(&shown, &signature.params, args, span, false);
-            let mut call = node(ExprKind::Call { function, args }, signature.ret, span);
-            call.fails = signature.fails;
-            return call;
+            return self.function_call(function, &shown, None, args, span);
         }
         if let Some((ty, variant)) = self.env.lookup(self.module, path, |s| &s.variants) {
             return self.construct_variant(ty, variant, args, span);

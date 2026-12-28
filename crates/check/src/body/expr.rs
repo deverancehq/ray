@@ -194,6 +194,9 @@ impl FnContext<'_, '_> {
             let ty = self.local(id).ty.clone();
             return node(ExprKind::Local { id, moved: false }, ty, span);
         }
+        if let Some(id) = self.env.lookup(self.module, &[name.to_string()], |s| &s.constants) {
+            return self.constant(id, span);
+        }
         if let Some((ty, variant)) = self.env.lookup(self.module, &[name.to_string()], |s| &s.variants) {
             return self.construct_variant(ty, variant, &[], span);
         }
@@ -231,6 +234,9 @@ impl FnContext<'_, '_> {
     fn field(&mut self, base: &ast::Expr, name: &str, name_span: Span, span: Span) -> Expr {
         if let Some((prefix, _)) = self.module_prefix(base) {
             let path = [prefix.clone(), name.to_string()];
+            if let Some(id) = self.env.lookup(self.module, &path, |s| &s.constants) {
+                return self.constant(id, span);
+            }
             if let Some((ty, variant)) = self.env.lookup(self.module, &path, |s| &s.variants) {
                 return self.construct_variant(ty, variant, &[], span);
             }

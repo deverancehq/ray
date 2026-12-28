@@ -16,6 +16,15 @@ impl Parser<'_> {
             return Ok(());
         }
         let public = self.eat("public");
+        if matches!(self.peek(), TokenKind::Ident(_)) && matches!(self.peek_at(1), TokenKind::Punct("=" | ":")) {
+            let (name, name_span) = self.ident("the constant name")?;
+            let ty = if self.eat(":") { Some(self.type_expr()?) } else { None };
+            self.expect("=")?;
+            let value = self.expr()?;
+            let kind = ItemKind::Constant { name, name_span, ty, value };
+            module.items.push(Item { public, doc, kind, span: start.to(self.previous_span()) });
+            return Ok(());
+        }
         let kind = if self.eat("type") {
             ItemKind::Type(self.type_decl()?)
         } else if self.eat("function") {
@@ -34,7 +43,7 @@ impl Parser<'_> {
         let help = match self.peek() {
             TokenKind::Ident(w) if w == "class" => "Rose has no classes: declare data with `type` and behaviour with `function`",
             TokenKind::Ident(w) if w == "interface" || w == "struct" || w == "enum" => "use `type Name { field: Type }` or `type Name = A | B`",
-            TokenKind::Ident(w) if w == "const" || w == "let" || w == "var" => "the top level only has `import`, `type`, `function` and `test`",
+            TokenKind::Ident(w) if w == "const" || w == "let" || w == "var" => "there are no global variables: `name = value` declares a constant",
             TokenKind::Ident(w) if w == "export" => "it is written `public`",
             TokenKind::Ident(w) if w == "fn" || w == "func" || w == "def" || w == "async" => "it is written `function`, without `async`",
             _ => "only `import`, `type`, `function` or `test` can go here",

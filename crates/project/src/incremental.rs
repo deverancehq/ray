@@ -25,7 +25,8 @@ fn interface(loaded: &Loaded, module: usize) -> String {
     }
     for item in &module.ast.items {
         let end = match &item.kind {
-            ItemKind::Type(_) => item.span.end,
+            // A constant is copied into its users: its value is part of the face.
+            ItemKind::Type(_) | ItemKind::Constant { .. } => item.span.end,
             ItemKind::Function(f) => f.signature_end,
             ItemKind::Test(_) => continue,
         };

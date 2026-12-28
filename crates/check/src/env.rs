@@ -15,6 +15,7 @@ pub struct Symbol<T> {
 pub struct Scope {
     pub types: HashMap<String, Symbol<usize>>,
     pub functions: HashMap<String, Symbol<usize>>,
+    pub constants: HashMap<String, Symbol<usize>>,
     /// Variant name to (type, variant index).
     pub variants: HashMap<String, Symbol<(usize, usize)>>,
 }
@@ -40,6 +41,14 @@ pub struct Signature {
     pub package: usize,
 }
 
+#[derive(Clone, Copy)]
+pub struct Constant<'a> {
+    pub module: usize,
+    pub name_span: Span,
+    pub ty: Option<&'a ast::TypeExpr>,
+    pub value: &'a ast::Expr,
+}
+
 /// A function with type parameters, checked again for each set of types.
 #[derive(Clone)]
 pub struct Generic<'a> {
@@ -63,6 +72,11 @@ pub struct Env<'a> {
     pub function_instances: HashMap<(usize, Vec<Type>), usize>,
     /// Instances still to check: (function, generic, types).
     pub queue: Vec<(usize, usize, Vec<Type>)>,
+    pub constants: Vec<Constant<'a>>,
+    /// Constants being expanded, to find the ones defined with themselves.
+    pub expanding: Vec<usize>,
+    /// Module that declares each user type, where its methods live.
+    pub type_module: HashMap<usize, usize>,
     /// One per input module.
     pub scopes: Vec<Scope>,
     pub prelude: Scope,
@@ -88,6 +102,9 @@ impl<'a> Env<'a> {
             generics: HashMap::new(),
             function_instances: HashMap::new(),
             queue: Vec::new(),
+            constants: Vec::new(),
+            expanding: Vec::new(),
+            type_module: HashMap::new(),
             scopes: input.modules.iter().map(|_| Scope::default()).collect(),
             prelude: Scope::default(),
             imports: input.modules.iter().map(|_| HashMap::new()).collect(),

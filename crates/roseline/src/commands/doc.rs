@@ -30,6 +30,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
                     let signature = &map.file(module.file).text[start as usize..f.signature_end as usize];
                     (f.name.clone(), signature.to_string())
                 }
+                ItemKind::Constant { name, .. } => (name.clone(), map.snippet(item.span).to_string()),
                 ItemKind::Test(_) => continue,
             };
             let selected = wanted.is_none_or(|w| {

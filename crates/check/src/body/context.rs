@@ -65,6 +65,43 @@ pub struct FnContext<'e, 'a> {
 }
 
 impl<'e, 'a> FnContext<'e, 'a> {
+    /// A context outside every function, to check constants.
+    pub fn bare(env: &'e mut Env<'a>, module: usize) -> Self {
+        FnContext {
+            yielding: None,
+            hint: None,
+            env,
+            module,
+            ret: Type::Unit,
+            fails: None,
+            uses: Vec::new(),
+            frame: Frame::default(),
+            outer: Vec::new(),
+            loop_depth: 0,
+            signature_end: 0,
+            fails_at: 0,
+            ret_span: None,
+            file: 0,
+            missing: Vec::new(),
+            has_uses: false,
+        }
+    }
+
+    /// Runs `check` seeing only what is declared at the top of `module`.
+    pub fn isolated<R>(&mut self, module: usize, check: impl FnOnce(&mut Self) -> R) -> R {
+        let frame = std::mem::take(&mut self.frame);
+        let outer = std::mem::take(&mut self.outer);
+        let own = std::mem::replace(&mut self.module, module);
+        let yielding = self.yielding.take();
+        self.open();
+        let result = check(self);
+        self.frame = frame;
+        self.outer = outer;
+        self.module = own;
+        self.yielding = yielding;
+        result
+    }
+
     pub fn new(env: &'e mut Env<'a>, module: usize, ret: Type, fails: Option<Type>, uses: Vec<Perm>, f: &ast::Function) -> Self {
         FnContext {
             yielding: None,
@@ -159,7 +196,8 @@ impl<'e, 'a> FnContext<'e, 'a> {
     }
 
     pub fn declare(&mut self, name: &str, span: Span, ty: Type, mutable: bool, must_use: bool) -> LocalId {
-        if name != "_" && (self.visible(name) || self.env.imports[self.module].contains_key(name)) {
+        let constant = self.env.scopes[self.module].constants.contains_key(name);
+        if name != "_" && (self.visible(name) || constant || self.env.imports[self.module].contains_key(name)) {
             let mut d = Diagnostic::error("name", span, format!("`{name}` already exists in this scope"))
                 .label("declared again")
                 .note("a name always means one thing: Rose does not allow shadowing")

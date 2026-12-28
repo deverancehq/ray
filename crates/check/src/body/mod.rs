@@ -2,6 +2,7 @@
 mod assign;
 mod builtins;
 mod call;
+mod constant;
 mod context;
 mod expr;
 mod lambda;
@@ -22,6 +23,13 @@ pub const EXAMPLE: char = '\u{1}';
 
 pub fn check_all(env: &mut Env) {
     let input = env.input;
+    // Each constant once, so that unused ones are checked too.
+    for id in 0..env.constants.len() {
+        let constant = env.constants[id];
+        if !input.unchanged.contains(&constant.module) {
+            FnContext::bare(env, constant.module).constant(id, constant.name_span);
+        }
+    }
     let mut id = 0;
     // Same order as `collect` declared them.
     for (index, module) in input.modules.iter().enumerate() {

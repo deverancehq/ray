@@ -1,0 +1,61 @@
+//! Top-level constants. Their value is checked where it is used, seeing only
+//! what its own module declares.
+use super::context::FnContext;
+use super::expr::unknown;
+use crate::types;
+use rose_hir::{Builtin, Expr, ExprKind};
+use rose_source::{Diagnostic, Span};
+
+impl FnContext<'_, '_> {
+    pub fn constant(&mut self, id: usize, used_at: Span) -> Expr {
+        let constant = self.env.constants[id];
+        if self.env.expanding.contains(&id) {
+            self.error("type", constant.name_span, "this constant is defined with itself");
+            return unknown(used_at);
+        }
+        self.env.expanding.push(id);
+        let mut value = self.isolated(constant.module, |ctx| {
+            let annotated = constant.ty.map(|t| types::resolve(ctx.env, constant.module, t));
+            ctx.expr(constant.value, annotated.as_ref())
+        });
+        self.env.expanding.pop();
+        if !plain(&value) {
+            self.env.report(
+                Diagnostic::error("type", constant.value.span, "a constant is a plain value")
+                    .help("literals, records, variants, other constants and operators; no calls"),
+            );
+            return unknown(used_at);
+        }
+        value.span = used_at;
+        value
+    }
+}
+
+/// Whether evaluating it needs no function and touches nothing.
+fn plain(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Integer(_)
+        | ExprKind::Decimal(_)
+        | ExprKind::Float(_)
+        | ExprKind::Boolean(_)
+        | ExprKind::Text(_)
+        | ExprKind::None => true,
+        ExprKind::Some(a) | ExprKind::Not(a) | ExprKind::Negate(a) => plain(a),
+        ExprKind::Binary { left, right, .. } => plain(left) && plain(right),
+        ExprKind::Concat(items)
+        | ExprKind::List(items)
+        | ExprKind::Record { fields: items, .. }
+        | ExprKind::Variant { fields: items, .. } => items.iter().all(plain),
+        ExprKind::Map(entries) => entries.iter().all(|(k, v)| plain(k) && plain(v)),
+        // What interpolation and `Decimal(x)` produce; nothing that does things.
+        ExprKind::Builtin { builtin, args, .. } => {
+            use Builtin as B;
+            matches!(
+                builtin,
+                B::ToText | B::IntegerToFloat | B::IntegerToDecimal | B::FloatToInteger | B::DecimalToInteger
+                    | B::DecimalToFloat
+            ) && args.iter().all(plain)
+        }
+        _ => false,
+    }
+}

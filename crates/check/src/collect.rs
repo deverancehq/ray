@@ -17,6 +17,7 @@ pub fn collect(env: &mut Env) {
         for item in &module.ast.items {
             if let ItemKind::Type(decl) = &item.kind {
                 let id = env.program.types.len();
+                env.type_module.insert(id, index);
                 env.program.types.push(TypeDef { name: decl.name.clone(), kind: TypeKind::Record(Vec::new()) });
                 if env.scopes[index].types.insert(decl.name.clone(), Symbol { item: id, public: item.public }).is_some()
                     || env.prelude.types.contains_key(&decl.name)
@@ -46,6 +47,18 @@ pub fn collect(env: &mut Env) {
     check_type_cycles(env);
     for (index, module) in input.modules.iter().enumerate() {
         for item in &module.ast.items {
+            if let ItemKind::Constant { name, name_span, ty, value } = &item.kind {
+                let id = env.constants.len();
+                env.constants.push(crate::env::Constant { module: index, name_span: *name_span, ty: ty.as_ref(), value });
+                let symbol = Symbol { item: id, public: item.public };
+                if env.scopes[index].constants.insert(name.clone(), symbol).is_some()
+                    || env.scopes[index].variants.contains_key(name)
+                    || env.scopes[index].types.contains_key(name)
+                    || env.imports[index].contains_key(name)
+                {
+                    env.report(duplicate(*name_span, name));
+                }
+            }
             if let ItemKind::Function(f) = &item.kind {
                 declare_function(env, index, item.public, f);
             }
@@ -192,6 +205,7 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         || env.scopes[module].functions.insert(f.name.clone(), symbol).is_some()
         || env.scopes[module].types.contains_key(&f.name)
         || env.scopes[module].variants.contains_key(&f.name)
+        || env.scopes[module].constants.contains_key(&f.name)
         || env.imports[module].contains_key(&f.name)
     {
         env.report(duplicate(f.name_span, &f.name));

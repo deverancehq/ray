@@ -98,6 +98,10 @@ impl FnContext<'_, '_> {
                 return self.parse_json(body, type_args, args, span);
             }
         }
+        let receiver = match self.method_call(receiver, name, args, span) {
+            Ok(call) => return call,
+            Err(receiver) => receiver,
+        };
         let base = repr(self.env, &receiver.ty);
         if let Type::List(item) = &base {
             if name == "sort" {

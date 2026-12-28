@@ -12,7 +12,12 @@ impl Printer<'_> {
             self.end_line(import.span.end);
         }
         for (i, item) in module.items.iter().enumerate() {
-            if i > 0 || !module.imports.is_empty() {
+            // Constants written together stay together.
+            let grouped = i > 0
+                && matches!(item.kind, ItemKind::Constant { .. })
+                && matches!(module.items[i - 1].kind, ItemKind::Constant { .. })
+                && self.slice(module.items[i - 1].span.to(item.span)).matches("\n\n").count() == 0;
+            if (i > 0 || !module.imports.is_empty()) && !grouped {
                 self.separate();
             }
             // The blank line belongs before the comments of the item.
@@ -22,6 +27,15 @@ impl Printer<'_> {
                 self.push("public ");
             }
             match &item.kind {
+                ItemKind::Constant { name, ty, value, .. } => {
+                    self.push(name);
+                    if let Some(ty) = ty {
+                        self.push(": ");
+                        self.type_expr(ty);
+                    }
+                    self.push(" = ");
+                    self.expr(value);
+                }
                 ItemKind::Type(decl) => self.type_decl(decl, item),
                 ItemKind::Function(f) => self.function(f),
                 ItemKind::Test(f) => self.test(f),
