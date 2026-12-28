@@ -10,6 +10,8 @@ pub struct Module {
     texts: HashMap<String, String>,
     cstrings: HashMap<String, String>,
     next_global: usize,
+    /// Absent in release builds.
+    pub debug: Option<crate::debug::Debug>,
 }
 
 fn escape(bytes: &[u8]) -> String {
@@ -78,6 +80,9 @@ impl Module {
         }
         out.push_str(RETAIN);
         out.push_str(&self.functions);
+        if let Some(debug) = self.debug {
+            out.push_str(&debug.finish());
+        }
         out
     }
 }
@@ -116,6 +121,8 @@ pub struct Body {
     allocas: String,
     code: String,
     next: usize,
+    /// Appended to each instruction: where in the source it comes from.
+    pub location: Option<String>,
 }
 
 impl Body {
@@ -143,13 +150,32 @@ impl Body {
     }
 
     pub fn line(&mut self, text: impl AsRef<str>) {
-        let _ = writeln!(self.code, "  {}", text.as_ref());
+        for line in text.as_ref().split('\n') {
+            let instruction = self.located(line);
+            let _ = writeln!(self.code, "  {instruction}");
+        }
+    }
+
+    /// With its location, unless it is a label or part of a `switch`.
+    fn located(&self, line: &str) -> String {
+        let trimmed = line.trim();
+        let partial = trimmed.ends_with(':') || trimmed.ends_with('[') || trimmed.starts_with("i64 ");
+        match &self.location {
+            Some(location) if !partial => format!("{line}{location}"),
+            _ => line.to_string(),
+        }
+    }
+
+    /// Lines of the entry block, ahead of the code.
+    pub fn entry(&mut self, text: &str) {
+        let _ = writeln!(self.allocas, "  {text}");
     }
 
     /// Emits `%x = <text>` and returns `%x`.
     pub fn value(&mut self, text: impl AsRef<str>) -> String {
         let name = self.fresh("v");
-        let _ = writeln!(self.code, "  {name} = {}", text.as_ref());
+        let instruction = self.located(text.as_ref());
+        let _ = writeln!(self.code, "  {name} = {instruction}");
         name
     }
 

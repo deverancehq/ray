@@ -90,6 +90,7 @@ impl Lowering<'_, '_> {
         let name = self.emitter.module.global("task");
         let source = self.source;
         let mut task = Lowering::new(&mut *self.emitter, source, Mode::Task);
+        let scope = task.describe(&source.name);
         for (i, &local) in captured.iter().enumerate() {
             let at = task.body.value(format!("getelementptr i64, ptr %env, i64 {}", i + 2));
             let v = task.load(&at);
@@ -99,7 +100,8 @@ impl Lowering<'_, '_> {
         let result = task.value(value);
         task.store(&result, "%env");
         task.release_all();
-        let text = task.body.finish(&format!("internal i64 {name}(ptr %env)"));
+        let attached = scope.map_or_else(String::new, |s| format!(" !dbg !{s}"));
+        let text = task.body.finish(&format!("internal i64 {name}(ptr %env){attached}"));
         self.emitter.module.add_function(&text);
         name
     }

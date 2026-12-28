@@ -8,6 +8,7 @@ pub struct Emitter<'a> {
     pub program: &'a Program,
     pub module: &'a mut Module,
     pub location: &'a dyn Fn(Span) -> String,
+    pub position: Option<crate::debug::Position<'a>>,
     pub descriptors: HashMap<Type, String>,
 }
 
@@ -50,11 +51,14 @@ pub struct Lowering<'e, 'a> {
     /// Partial results of the expression being evaluated.
     pub temps: Vec<(String, Type)>,
     pub loops: Vec<Loop>,
+    /// The debug scope of this function.
+    pub scope: Option<usize>,
 }
 
 impl Emitter<'_> {
     pub fn function(&mut self, index: usize, function: &Function, mode: Mode) {
         let mut lowering = Lowering::new(self, function, mode);
+        let scope = lowering.describe(&function.name);
         let mut header = Vec::new();
         for (position, &local) in function.params.iter().enumerate() {
             header.push(format!("i64 %p{position}"));
@@ -66,7 +70,8 @@ impl Emitter<'_> {
         }
         lowering.block(&function.body);
         lowering.release_all();
-        let text = lowering.body.finish(&format!("internal i64 @rose.{index}({})", header.join(", ")));
+        let attached = scope.map_or_else(String::new, |s| format!(" !dbg !{s}"));
+        let text = lowering.body.finish(&format!("internal i64 @rose.{index}({}){attached}", header.join(", ")));
         self.module.add_function(&text);
     }
 
@@ -122,7 +127,46 @@ impl<'e, 'a> Lowering<'e, 'a> {
             }
             locals.push(pointer);
         }
-        Lowering { emitter, source, body, mode, locals, scopes: Vec::new(), owned, temps: Vec::new(), loops: Vec::new() }
+        Lowering { emitter, source, body, mode, locals, scopes: Vec::new(), owned, temps: Vec::new(), loops: Vec::new(), scope: None }
+    }
+
+    /// Gives the function its debug scope and names its variables.
+    pub fn describe(&mut self, name: &str) -> Option<usize> {
+        let position = self.emitter.position?;
+        let span = self.source.span;
+        let (path, line, _) = position(span);
+        let debug = self.emitter.module.debug.as_mut()?;
+        let scope = debug.function(name, &path, line);
+        self.scope = Some(scope);
+        let at = debug.location(line, 1, scope);
+        self.body.location = Some(format!(", !dbg !{at}"));
+        for (id, local) in self.source.locals.iter().enumerate() {
+            let ty = self.emitter.repr(&local.ty);
+            let Some(debug) = self.emitter.module.debug.as_mut() else { break };
+            let variable = debug.variable(&local.name, &ty, scope, &path, line);
+            // A text is shown from its bytes, past the count and the length.
+            let expression = if ty == Type::Text { "DW_OP_deref, DW_OP_plus_uconst, 16, DW_OP_stack_value" } else { "" };
+            self.emitter.module.declare("declare void @llvm.dbg.declare(metadata, metadata, metadata)".into());
+            self.body.entry(&format!(
+                "call void @llvm.dbg.declare(metadata ptr {}, metadata !{variable}, metadata !DIExpression({expression})), !dbg !{at}",
+                self.locals[id]
+            ));
+        }
+        Some(scope)
+    }
+
+    /// The instructions that follow come from `span`.
+    pub fn at(&mut self, span: Span) {
+        let (Some(position), Some(scope)) = (self.emitter.position, self.scope) else { return };
+        // Nodes built by the compiler have no place of their own.
+        if span == Span::default() {
+            return;
+        }
+        let (_, line, column) = position(span);
+        if let Some(debug) = self.emitter.module.debug.as_mut() {
+            let at = debug.location(line, column, scope);
+            self.body.location = Some(format!(", !dbg !{at}"));
+        }
     }
 
     /// Calls a runtime function returning `i64`; arguments carry their LLVM type.

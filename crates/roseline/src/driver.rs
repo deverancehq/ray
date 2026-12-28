@@ -32,7 +32,13 @@ pub fn compile(target: &Target, entry: Entry, profile: Profile, output: &Path, o
         let (line, _) = map.position(span);
         format!("{}:{line}", map.file(span.file).path.display())
     };
-    let ir = rose_codegen::emit(&program, entry, &location);
+    // Debug builds can be stepped through with `gdb` or `lldb`.
+    let position = |span: rose_source::Span| {
+        let (line, column) = map.position(span);
+        (map.file(span.file).path.display().to_string(), line as u32, column as u32)
+    };
+    let debugging = matches!(profile, Profile::Debug).then_some(&position as rose_codegen::Position);
+    let ir = rose_codegen::emit(&program, entry, &location, debugging);
 
     let cache = cache_directory()?;
     // Release builds optimise across the program and the runtime at once, so

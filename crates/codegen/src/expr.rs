@@ -5,6 +5,7 @@ use rose_hir::{BinaryOp, Expr, ExprKind, Type};
 
 impl Lowering<'_, '_> {
     pub fn value(&mut self, e: &Expr) -> String {
+        self.at(e.span);
         match &e.kind {
             ExprKind::Integer(v) | ExprKind::Decimal(v) => v.to_string(),
             ExprKind::Float(v) => (v.to_bits() as i64).to_string(),

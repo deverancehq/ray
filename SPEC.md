@@ -335,6 +335,8 @@ test "adds" {
 
 One binary: `roseline new | add | check | test | run | build | format | doc | explain | hooks | lsp`. `test --only <name>` runs one test.
 
+`run` and `test` build with debug information: `gdb` and `lldb` stop at lines of `.rose` files, step through them, show the call stack and print locals (numbers, booleans and texts; other values as addresses). `build` leaves it out.
+
 `check` does not use LLVM and accepts `--json` and `--fix`. There is no separate linter.
 
 A diagnostic points at every line involved, says why the rule exists, and draws the change that solves it. `--fix` applies only changes that are certainly right; guesses such as "did you mean" are shown and never applied. `--json` carries the same, with `safe` on each fix. `roseline explain <code>` gives the rule behind a kind of error.
