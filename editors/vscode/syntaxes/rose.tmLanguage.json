@@ -59,7 +59,7 @@
       "end": "(?=\\{)|$",
       "beginCaptures": { "1": { "name": "keyword.other.uses.rose" } },
       "patterns": [
-        { "name": "support.constant.permission.rose", "match": "\\b(console|files|network|listen|environment|process|clock|random)\\b" },
+        { "name": "support.class.permission.rose", "match": "\\b(console|files|network|listen|environment|process|clock|random)\\b" },
         { "include": "#strings" }
       ]
     },
@@ -80,7 +80,7 @@
     },
     "calls": {
       "patterns": [
-        { "name": "support.function.builtin.rose", "match": "\\b(print|range)(?=\\s*\\()" },
+        { "name": "entity.name.function.builtin.rose", "match": "\\b(print|range)(?=\\s*\\()" },
         { "name": "entity.name.function.rose", "match": "\\b[\\p{Ll}_][\\p{L}\\p{N}_]*(?=\\s*(<[\\p{L}\\p{N}_., ]*>)?\\()" }
       ]
     },

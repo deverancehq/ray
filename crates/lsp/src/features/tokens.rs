@@ -54,7 +54,9 @@ fn collect(workspace: &mut Workspace, uri: &Url) -> Result<(String, BTreeMap<usi
             SymbolKind::Parameter => 7,
             SymbolKind::TypeParameter => 8,
         };
-        let library = symbol.definition.map_or(true, |d| !analysis.editable(d.file));
+        // Only types are marked: themes give library functions another colour,
+        // and TypeScript does not tell them apart.
+        let library = symbol.kind == SymbolKind::Type && symbol.definition.map_or(true, |d| !analysis.editable(d.file));
         let mutable = symbol.detail.starts_with("mutable ");
         let modifiers = u32::from(o.is_definition) | (u32::from(library) << 1) | (u32::from(mutable) << 2);
         let (start, end) = (o.span.start as usize, o.span.end as usize);
