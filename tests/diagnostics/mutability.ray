@@ -1,0 +1,5 @@
+function main() uses console {
+  total = 0
+  total = total + 1
+  print(totl)
+}

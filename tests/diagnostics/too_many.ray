@@ -1,0 +1,7 @@
+function f(a: Integer): Integer {
+  return a
+}
+
+function main() {
+  _ = f(1, 2)
+}

@@ -1,0 +1,80 @@
+import bits
+import bytes
+import crypto
+import files
+import http
+import json
+import log
+import math
+import paths
+import random
+import time
+
+type Point { x: Integer, y: Decimal }
+
+function show(written: Text) uses console {
+  match time.parse(written) {
+    moment: time.Instant => {
+      madrid = match time.calendarIn(instant: moment, zone: "Europe/Madrid") {
+        there: time.Calendar => "{there.day}/{there.month} {there.hour}:{there.minute} {there.weekday}"
+        error: time.Error => error.message
+      }
+      print("{time.format(moment)} {madrid}")
+    }
+    none => print("bad date {written}")
+  }
+}
+
+function disk() fails files.Error uses console, files {
+  try files.createDirectory("work/inner")
+  file = paths.join(first: "work/inner", second: "a.txt")
+  try files.write(path: file, content: "one\n")
+  try files.append(path: file, content: "two\n")
+  content = try files.read(file)
+  print(content.lines())
+  try files.copy(from: file, to: "work/b.txt")
+  print(try files.list("work"))
+  print("{files.isDirectory("work")} {files.exists("work/nothing")}")
+  try files.remove(file)
+  try files.remove("work/inner")
+  try files.remove("work/b.txt")
+  try files.remove("work")
+}
+
+function main() uses console, files, random {
+  print("{math.minimum(2, 9)} {math.maximum(first: 1.5, second: 0.5)} {math.clamp(value: 15, lowest: 0, highest: 10)}")
+  print("{math.absolute(-4)} {math.sum(values: [1, 2, 3], start: 0)} {math.maximum(first: "a", second: "b")}")
+  print("{math.floor(math.pi)} {math.ceiling(2.1)} {math.round(math.squareRoot(10.0))} {math.cosine(0.0)}")
+  print("{bits.both(first: 12, second: 10)} {bits.either(first: 12, second: 10)} {bits.differ(first: 12, second: 10)}")
+  print("{bits.shiftLeft(value: 1, places: 10)} {bits.shiftRight(value: -1, places: 60)} {bits.invert(0)}")
+  print("[{"7".padStart(width: 3, fill: "0")}] [{"ab".padEnd(width: 4, fill: ".")}] {"ray".capitalize()}")
+  print("{paths.name("/a/b/c.tar.gz")} {paths.parent("/a/b/c")} {paths.extension("x.tar.gz")} {paths.extension(".env")}")
+
+  print(crypto.sha256(bytes.of("abc")).toHex())
+  signature = crypto.hmacSha256(key: bytes.of("key"), data: bytes.of("The quick brown fox jumps over the lazy dog"))
+  print(signature.toHex())
+  print("{crypto.equal(first: signature, second: signature)} {crypto.randomBytes(16).length}")
+
+  show("2026-12-28T09:30:00Z")
+  show("2026-07-01T23:59:59+02:00")
+  show("2050-07-15T12:00:00Z")
+  show("1969-12-31T23:00:00Z")
+  show("2026-02-30")
+  start: time.Instant = 0
+  later = start.add(time.days(1)).add(time.hours(2))
+  print("{time.format(later)} {time.between(start: start, end: later)}")
+
+  text = json.encode(Point(x: 1, y: 2.5))
+  print(text)
+  reply = http.jsonReply(status: 201, value: [1, 2])
+  print("{reply.status} {reply.body} {reply.headers}")
+
+  pick = random.choose([5])
+  mixed = random.shuffle([1, 2, 3, 4, 5]).sort()
+  print("{pick} {mixed} {random.float() < 1.0}")
+  log.warning("careful")
+  match disk() {
+    _ => {}
+    error: files.Error => print(error.message)
+  }
+}

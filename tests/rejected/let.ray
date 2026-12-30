@@ -1,0 +1,4 @@
+// expect: syntax
+function main() {
+  let x = 1
+}

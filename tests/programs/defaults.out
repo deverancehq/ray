@@ -1,0 +1,10 @@
+Server(host: "example.com", port: 443, secure: true)
+Server(host: "a", port: 443, secure: false)
+Server(host: "b", port: 8080, secure: true)
+at example.com:443
+> example.com:443
+Server(host: "example.com", port: 80, secure: false)
+Server(host: "example.com", port: 443, secure: true)
+other
+[80]
+Server(host: "d", port: 443, secure: true)

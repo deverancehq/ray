@@ -1,0 +1,63 @@
+/// An open connection to PostgreSQL. It closes when nothing holds it.
+public native type Connection
+
+/// What the server, the network, or the reading of a row refused.
+public type Error { message: Text }
+
+/// `secure` encrypts with TLS and checks the certificate; without it the
+/// password is only protected by SCRAM and the data travels in the clear.
+/// `timeout` bounds, in milliseconds, connecting and waiting for each answer.
+public native function connect(
+  host: Text,
+  port: Integer,
+  database: Text,
+  user: Text,
+  password: Text,
+  secure: Boolean,
+  timeout: Integer = 30000,
+): Connection fails Error uses network
+
+/// Runs a statement; how many rows it changed.
+public function execute(connection: Connection, sql: Text): Integer fails Error {
+  nothing: List<Integer> = []
+  return try executeWith(connection, sql, nothing)
+}
+
+/// Runs a statement with parameters: a record or a map fills `:name`, a list
+/// fills `$1`, `$2` in order. They are never pasted into the statement.
+public native function executeWith<P>(
+  connection: Connection,
+  sql: Text,
+  values: P,
+): Integer fails Error
+
+/// The rows of a query, each read into `T`: a record takes the columns named
+/// like its fields, any other type takes the only column.
+public function query<T>(connection: Connection, sql: Text): List<T> fails Error {
+  nothing: List<Integer> = []
+  return try queryWith(connection, sql, nothing)
+}
+
+/// `query` with parameters, as `executeWith` takes them.
+public function queryWith<T, P>(connection: Connection, sql: Text, values: P): List<T> fails Error {
+  rows: List<T> = []
+  return try fill(connection, sql, values, rows)
+}
+
+native function fill<T, P>(connection: Connection, sql: Text, values: P, into: List<T>): List<T> fails Error
+
+/// Runs `work` between `begin` and `commit`, with a `rollback` when it fails.
+/// Not nested, and no other task may use the connection meanwhile.
+public function transaction<T>(connection: Connection, work: () => T fails Error): T fails Error {
+  _ = try execute(connection, "begin")
+  match work() {
+    value: T => {
+      _ = try execute(connection, "commit")
+      return value
+    }
+    error: Error => {
+      _ = try execute(connection, "rollback")
+      fail error
+    }
+  }
+}

@@ -1,0 +1,60 @@
+type Style { padding: Integer = 0, color: Text = "black" }
+
+type Node = Text_(content: Text, style: Style = Style()) | Column(children: List<Node>, gap: Integer = 0) | Spacer
+
+type Panel { title: Text = "panel", children: List<Text> }
+
+function render(node: Node): Text {
+  return match node {
+    Text_(content, style) => "{content}/{style.color}"
+    Column(children, gap) => "col{gap}[{children.map(child => render(child)).join(",")}]"
+    Spacer => "-"
+  }
+}
+
+function card(title: Text, children: List<Node>): Node {
+  mutable all: List<Node> = [Text_(content: title, style: Style(color: "red"))]
+  for child in children {
+    all.push(child)
+  }
+  return Column(children: all)
+}
+
+function view(items: List<Text>, show: Boolean): Node {
+  return Column(gap: 8) {
+    Text_(content: "cart")
+    for item in items {
+      card(title: item) {
+        Spacer
+      }
+    }
+    if items.length == 0 {
+      Text_(content: "empty")
+    } else if show {
+      Text_(content: "{items.length} items", style: Style(padding: 2, color: if show { "blue" } else { "gray" }))
+    }
+    Column() {}
+    match items.get(0) {
+      first: Text => Text_(content: first)
+      none => Spacer
+    }
+  }
+}
+
+function main() uses console {
+  print(render(view(["a", "b"], show: true)))
+  print(render(view([], show: false)))
+  show = false
+  numbers = [1, if show { 2 }, for n in range(3, 6) { n * 2 }, 9]
+  print(numbers)
+  size = if numbers.length > 2 { "big" } else if numbers.length > 0 { "small" } else { "none" }
+  print(size)
+  panel = Panel() {
+    "one"
+    count = 2
+    "two {count}"
+    print("building")
+  }
+  print(panel)
+  print(Style())
+}

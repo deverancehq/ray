@@ -1,0 +1,4 @@
+// expect: name
+function main() uses console {
+  print(null)
+}

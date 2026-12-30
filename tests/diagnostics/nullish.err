@@ -1,0 +1,9 @@
+error[syntax]: Ray has no `??`
+ --> nullish.ray:3:11
+  |
+3 |   print(x ?? 0)
+  |           ^
+  = help: give the fallback in a `match`: `found: Type => found` and `none => fallback`
+
+1 error
+for more about an error: `rayline explain syntax`

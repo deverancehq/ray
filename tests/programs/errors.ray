@@ -1,0 +1,69 @@
+type UserId = Text
+
+type User { id: UserId, email: Text, nick: Text? }
+
+type LoadError = NotFound(id: UserId) | Broken(reason: Text, code: Integer)
+
+function load(id: UserId): User fails LoadError {
+  if id == "1" {
+    return User(id: id, email: "a@b.c", nick: "ann")
+  }
+  if id == "2" {
+    fail Broken(reason: "broken {id}", code: 7)
+  }
+  fail NotFound(id: id)
+}
+
+function email(id: UserId): Text fails LoadError {
+  greeting = "email of {id}: "
+  user = try load(id)
+  return "{greeting}{user.email}"
+}
+
+function show(id: UserId) uses console {
+  match load(id) {
+    user: User => {
+      match user.nick {
+        nick: Text => print("{nick} {user.email}")
+        none => print(user.email)
+      }
+    }
+    NotFound(missing) => print("missing {missing}")
+    Broken(reason, _) => print(reason)
+  }
+}
+
+type Other = Wrapped(message: Text)
+
+function wrapped(id: UserId): Text fails Other {
+  return try email(id) or error => fail Wrapped(message: "{error}")
+}
+
+function main() uses console {
+  show("1")
+  show("2")
+  show("3")
+  for id in ["1", "9"] {
+    match wrapped(UserId(id)) {
+      text: Text => print(text)
+      error: Other => print(error)
+    }
+  }
+}
+
+test "an unknown user" {
+  expect load("3") fails NotFound
+}
+
+test "email" {
+  value = try email("1")
+  expect value == "email of 1: a@b.c"
+}
+
+test "fails on purpose" {
+  expect 1 + 1 == 3
+}
+
+test "unhandled error" {
+  _ = try load("2")
+}

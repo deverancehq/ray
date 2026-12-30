@@ -1,0 +1,52 @@
+"""Builds every `name.ray` / `name.rs` pair and compares them.
+
+    python3 benchmarks/run.py            # needs rayline, rustc and clang
+Both check integer overflow. Times are the best of five runs.
+"""
+import os, pathlib, subprocess, sys, tempfile, time
+
+HERE = pathlib.Path(__file__).resolve().parent
+RAYLINE = os.environ.get("RAYLINE", "rayline")
+RUNS = 5
+# Passed to both programs as their only argument.
+INPUTS = {"arithmetic": 12345, "closures": 2000000, "fib": 35, "map": 1, "sort": 7, "text": 40000, "trees": 17}
+
+
+def build(command, cwd):
+    start = time.perf_counter()
+    subprocess.run(command, cwd=cwd, check=True, capture_output=True)
+    return time.perf_counter() - start
+
+
+def measure(binary, argument):
+    best, peak, output = float("inf"), 0, b""
+    for _ in range(RUNS):
+        start = time.perf_counter()
+        child = subprocess.Popen([binary, str(argument)], stdout=subprocess.PIPE)
+        output = child.stdout.read()
+        _, status, usage = os.wait4(child.pid, 0)
+        child.returncode = os.waitstatus_to_exitcode(status)
+        best = min(best, time.perf_counter() - start)
+        peak = max(peak, usage.ru_maxrss)
+        if child.returncode:
+            sys.exit(f"{binary} failed with {child.returncode}")
+    return best, peak / 1024, output.decode().strip()
+
+
+with tempfile.TemporaryDirectory() as work:
+    print(f"{'benchmark':<12}{'ray':>9}{'rust':>9}{'ratio':>8}{'ray MB':>10}{'rust MB':>9}{'build ray':>12}{'build rust':>12}")
+    for source in sorted(HERE.glob("*.ray")):
+        name = source.stem
+        ray, rust = f"{work}/{name}_ray", f"{work}/{name}_rust"
+        ray_build = build([RAYLINE, "build", str(source), "-o", ray], work)
+        rust_build = build(
+            ["rustc", "-C", "opt-level=3", "-C", "overflow-checks=on", "-o", rust, str(source.with_suffix(".rs"))], work
+        )
+        a_time, a_memory, a_output = measure(ray, INPUTS[name])
+        b_time, b_memory, b_output = measure(rust, INPUTS[name])
+        if a_output != b_output:
+            sys.exit(f"{name}: different results: {a_output!r} and {b_output!r}")
+        print(
+            f"{name:<12}{a_time:>8.3f}s{b_time:>8.3f}s{a_time / b_time:>7.2f}x{a_memory:>10.0f}{b_memory:>9.0f}"
+            f"{ray_build:>11.2f}s{rust_build:>11.2f}s"
+        )

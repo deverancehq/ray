@@ -1,0 +1,18 @@
+/// A point.
+public type Point { x: Integer, y: Integer }
+
+public type Shape = Circle(center: Point, radius: Integer) | Empty
+
+public ORIGIN = 0
+
+/// Twice the radius.
+public function diameter(shape: Shape): Integer {
+  match shape {
+    Circle(center, radius) => return radius * 2 + center.x
+    Empty => return ORIGIN
+  }
+}
+
+public function make(x: Integer): Point {
+  return Point(x: x, y: 2)
+}

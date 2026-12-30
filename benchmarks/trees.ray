@@ -1,0 +1,37 @@
+import process
+
+type Tree = Leaf | Node(left: Tree, right: Tree)
+
+function build(depth: Integer): Tree {
+  if depth == 0 {
+    return Leaf
+  }
+  return Node(left: build(depth - 1), right: build(depth - 1))
+}
+
+function count(tree: Tree): Integer {
+  return match tree {
+    Leaf => 1
+    Node(left, right) => count(left) + count(right)
+  }
+}
+
+/// Read at run time, so that no optimiser can assume anything about it.
+function input(): Integer uses process {
+  return match process.arguments().get(0) {
+    text: Text => match text.toInteger() {
+      number: Integer => number
+      none => 0
+    }
+    none => 0
+  }
+}
+
+function main() uses console, process {
+  depth = input()
+  mutable total = 0
+  for _ in range(0, 40) {
+    total = total + count(build(depth))
+  }
+  print(total)
+}

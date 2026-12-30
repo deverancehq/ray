@@ -1,0 +1,38 @@
+type NotFound { id: Integer }
+
+function find(id: Integer): Text? {
+  if id > 0 {
+    return "user {id}"
+  }
+  return none
+}
+
+function load(id: Integer): Text fails NotFound {
+  name = find(id) or fail NotFound(id: id)
+  return name
+}
+
+function early(id: Integer): Text {
+  name = find(id) or return "early"
+  return name
+}
+
+function main() uses console {
+  print(find(1) or "Unknown")
+  print(find(0) or "Unknown")
+  print(find(0) or find(0) or "last")
+  print(find(0) or find(2) or "last")
+  print(early(0))
+  match load(0) {
+    name: Text => print(name)
+    error: NotFound => print("no {error.id}")
+  }
+  for i in range(0, 3) {
+    value = find(i) or continue
+    print(value)
+  }
+  flag = not 1 == 2 and (false or true)
+  print(flag)
+  sizes: List<Integer> = []
+  print(sizes.get(0) or 7)
+}

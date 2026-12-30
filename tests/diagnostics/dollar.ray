@@ -1,0 +1,3 @@
+function main() uses console {
+  print("total ${1 + 1}")
+}

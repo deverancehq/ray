@@ -1,0 +1,11 @@
+error[syntax]: Ray has no `new`
+ --> constructor.ray:4:10
+  |
+4 |   user = new User(name: "a")
+  |          ^^^
+  = help: call the type: `User(name: "Ann")`
+  |
+4 |   user = User(name: "a")
+
+1 error; `rayline check --fix` solves 1
+for more about an error: `rayline explain syntax`

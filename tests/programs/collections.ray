@@ -1,0 +1,71 @@
+interface Sized {
+  size(self): Integer
+}
+
+interface Collection<T> {
+  length(self): Integer
+  item(self, index: Integer): T?
+}
+
+type Buffer<T> { items: List<T> } is Collection<T>, Sized
+
+type Pair { first: Text, second: Text } is Collection<Text>, Sized
+
+function length<T>(buffer: Buffer<T>): Integer {
+  return buffer.items.length
+}
+
+function item<T>(buffer: Buffer<T>, index: Integer): T? {
+  return buffer.items.get(index)
+}
+
+function size<T>(buffer: Buffer<T>): Integer {
+  return buffer.items.length
+}
+
+function length(pair: Pair): Integer {
+  return 2
+}
+
+function item(pair: Pair, index: Integer): Text? {
+  if index == 0 {
+    return pair.first
+  }
+  if index == 1 {
+    return pair.second
+  }
+  return none
+}
+
+function size(pair: Pair): Integer {
+  return 2
+}
+
+function last(words: Collection<Text>): Text {
+  return words.item(words.length() - 1) or "empty"
+}
+
+function total<S: Sized>(things: List<S>): Integer {
+  mutable sum = 0
+  for thing in things {
+    sum = sum + thing.size()
+  }
+  return sum
+}
+
+function main() uses console {
+  words: List<Collection<Text>> = [Buffer(items: ["a", "b"]), Pair(first: "c", second: "d")]
+  for collection in words {
+    print(last(collection))
+  }
+  empty: Buffer<Text> = Buffer(items: [])
+  print(last(empty))
+  sizes: List<Sized> = [Buffer(items: [1, 2, 3]), Buffer(items: ["x"]), Pair(first: "y", second: "z")]
+  for thing in sizes {
+    print(thing.size())
+  }
+  print(total([Buffer(items: [true])]))
+  numbers: Collection<Integer> = Buffer(items: [7])
+  print(numbers.item(0) or 0)
+  print(sizes)
+}

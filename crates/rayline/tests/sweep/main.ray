@@ -1,0 +1,50 @@
+import source.shapes
+import time
+
+type UserId = Text
+
+type User { id: UserId, home: shapes.Point }
+
+type Problem = Missing(id: UserId) | Broken
+
+LIMIT = 10
+
+function first<T>(items: List<T>): T? {
+  return items.get(0)
+}
+
+function find(users: List<User>, id: UserId): User fails Problem {
+  for user in users {
+    if user.id == id {
+      return user
+    }
+  }
+  fail Missing(id: id)
+}
+
+function greet(name: Text): Text {
+  return "hello, {name.capitalize()}"
+}
+
+function main() uses console, clock {
+  point = shapes.make(LIMIT)
+  shape = shapes.Circle(center: point, radius: 3)
+  mutable total = shapes.diameter(shape) + shapes.ORIGIN
+  while total < LIMIT {
+    total = total + 1
+  }
+  users = [User(id: UserId("a"), home: point)]
+  doubled = users.map(user => user.home.x * 2)
+  head = first(users)
+  ages = {"a": total}
+  now = time.now()
+  match find(users, UserId("a")) {
+    found: User => print(greet("{found.id.length} {found.home.y}"))
+    Missing(id) => print("{id} {now}")
+    Broken => print("broken {doubled.length} {head} {ages.keys()} {total}")
+  }
+}
+
+test "greets by name" {
+  expect greet("Ana") == "hello, Ana"
+}

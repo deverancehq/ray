@@ -1,0 +1,52 @@
+import channels { Channel, channel }
+
+function produce(jobs: Channel<Text>) {
+  for n in range(1, 6) {
+    jobs.send("job {n}")
+  }
+  jobs.close()
+}
+
+function consume(jobs: Channel<Text>) uses console {
+  for job in jobs {
+    if job == "job 2" {
+      continue
+    }
+    print(job)
+  }
+}
+
+function firstOver(scores: Map<Text, Integer>, minimum: Integer): Text {
+  for name, score in scores {
+    if score > minimum {
+      return "{name} {score}"
+    }
+  }
+  return "nobody"
+}
+
+function main() uses console {
+  mutable scores: Map<Text, List<Integer>> = {}
+  scores["ana"] = [1]
+  scores["bo"] = [2, 3]
+  for name, values in scores {
+    scores.remove("bo")
+    print("{name} {values}")
+  }
+  print(scores.length)
+
+  ages: Map<Text, Integer> = { "ana": 30, "bo": 41 }
+  print(firstOver(ages, minimum: 35))
+  for name, age in ages {
+    if age > 0 {
+      break
+    }
+    print(name)
+  }
+
+  jobs: Channel<Text> = channel(2)
+  parallel {
+    produce(jobs)
+    consume(jobs)
+  }
+}

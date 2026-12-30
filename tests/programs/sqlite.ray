@@ -1,0 +1,48 @@
+import sqlite { Database, Error, open }
+
+type Role = Admin | Guest
+
+type User { id: Integer, name: Text, active: Boolean, balance: Decimal, role: Role, note: Text? }
+
+function seed(database: Database) fails Error {
+  _ = try database.execute("create table users (id integer primary key, name text, active integer, balance text, role text, note text)")
+  people: List<User> = [
+    User(id: 1, name: "Ann", active: true, balance: 10.25, role: Admin, note: none),
+    User(id: 2, name: "Bo'); drop table users; --", active: false, balance: -0.5, role: Guest, note: "new"),
+  ]
+  for person in people {
+    _ = try database.executeWith("insert into users values (:id, :name, :active, :balance, :role, :note)", person)
+  }
+}
+
+function missing(database: Database): List<Integer> fails Error {
+  return try database.query("select nope from users")
+}
+
+function run() fails Error uses console, files {
+  database = try open(":memory:")
+  try seed(database)
+  users: List<User> = try database.query("select * from users order by id")
+  for user in users {
+    print(user)
+  }
+  names: List<Text> = try database.queryWith("select name from users where id = ?", [1])
+  print(names)
+  changed = try database.executeWith("update users set active = :active where id > :id", { "active": 1, "id": 0 })
+  print("changed {changed}")
+  totals: List<Integer> = try database.query("select count(*) from users")
+  print(totals)
+  match missing(database) {
+    rows: List<Integer> => print(rows)
+    error: Error => print(error.message)
+  }
+  wrong: List<Integer> = try database.query("select name from users")
+  print(wrong)
+}
+
+function main() uses console, files {
+  match run() {
+    value: Unit => print("done")
+    error: Error => print("failed: {error.message}")
+  }
+}

@@ -1,0 +1,8 @@
+World(names: ["Player", "Enemy"], ticks: 2)
+World(names: ["Player", "Enemy"], ticks: 0)
+[1, 2, 3, 3]
+2 1
+["Player", "Enemy"]
+World(names: [], ticks: 0)
+9
+1 ["x", "y"]

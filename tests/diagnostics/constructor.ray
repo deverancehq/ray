@@ -1,0 +1,5 @@
+type User { name: Text }
+
+function main() {
+  user = new User(name: "a")
+}

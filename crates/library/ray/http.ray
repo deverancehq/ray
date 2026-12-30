@@ -1,0 +1,52 @@
+import json
+
+public type Response { status: Integer, body: Text, headers: Map<Text, Text> }
+
+/// `status` is 0 when there was no answer.
+public type Error { status: Integer, message: Text }
+
+/// What a server receives. Header names are in lower case.
+public type Request { method: Text, path: Text, query: Text, headers: Map<Text, Text>, body: Text }
+
+public type Reply { status: Integer, headers: Map<Text, Text>, body: Text }
+
+public native function get(url: Text): Response fails Error uses network
+
+public native function post(url: Text, body: Text): Response fails Error
+  uses network
+
+/// Any method, with headers. `timeout` is in milliseconds.
+public native function request(
+  method: Text,
+  url: Text,
+  body: Text,
+  headers: Map<Text, Text>,
+  timeout: Integer,
+): Response fails Error uses network
+
+public function reply(status: Integer, body: Text): Reply {
+  return Reply(status: status, headers: {}, body: body)
+}
+
+/// A reply with `value` as its JSON body.
+public function jsonReply<T>(status: Integer, value: T): Reply {
+  return Reply(status: status, headers: { "content-type": "application/json" }, body: json.encode(value))
+}
+
+/// Answers requests until the task it runs in is cancelled. A connection stays
+/// open for the next request, and a panic in `handler` answers 500.
+/// `timeout` is how long a client has to send a request, in milliseconds,
+/// rounded up to seconds.
+public native function serve(address: Text, port: Integer, handler: (Request) => Reply, timeout: Integer = 30000): Unit fails Error
+  uses listen
+
+/// Like `serve`, over TLS with the certificate chain and private key in these
+/// PEM files.
+public native function serveSecure(
+  address: Text,
+  port: Integer,
+  certificate: Text,
+  key: Text,
+  handler: (Request) => Reply,
+  timeout: Integer = 30000,
+): Unit fails Error uses listen, files

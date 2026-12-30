@@ -1,0 +1,75 @@
+{
+  "name": "ray",
+  "displayName": "Ray",
+  "description": "The Ray language: errors, completion, navigation and refactorings from rayline.",
+  "version": "0.9.0",
+  "publisher": "dotm4x",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/dotm4x/ray.git", "directory": "editors/vscode" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Programming Languages", "Formatters", "Linters"],
+  "main": "./extension.js",
+  "activationEvents": ["workspaceContains:**/rayline.toml"],
+  "contributes": {
+    "languages": [
+      { "id": "ray", "aliases": ["Ray", "ray"], "extensions": [".ray"], "configuration": "./language-configuration.json", "icon": { "light": "./icons/ray.svg", "dark": "./icons/ray.svg" } }
+    ],
+    "grammars": [{ "language": "ray", "scopeName": "source.ray", "path": "./syntaxes/ray.tmLanguage.json" }],
+    "snippets": [{ "language": "ray", "path": "./snippets/ray.json" }],
+    "commands": [
+      { "command": "rayline.restart", "title": "Restart language server", "category": "Ray" },
+      { "command": "rayline.check", "title": "Check project", "category": "Ray" },
+      { "command": "rayline.run", "title": "Run", "category": "Ray" },
+      { "command": "rayline.test", "title": "Run tests", "category": "Ray" },
+      { "command": "rayline.build", "title": "Build release binary", "category": "Ray" }
+    ],
+    "configuration": {
+      "title": "Ray",
+      "properties": {
+        "rayline.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path of the rayline executable. Empty: found in PATH or ~/.cargo/bin."
+        },
+        "rayline.trace.server": { "type": "string", "enum": ["off", "messages", "verbose"], "default": "off" }
+      }
+    },
+    "configurationDefaults": {
+      "[ray]": {
+        "editor.formatOnSave": true,
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true,
+        "editor.semanticHighlighting.enabled": true,
+        "editor.quickSuggestions": { "other": true, "comments": false, "strings": true }
+      }
+    },
+    "semanticTokenScopes": [
+      {
+        "language": "ray",
+        "scopes": {
+          "namespace": ["entity.name.namespace.ray"],
+          "type": ["entity.name.type.ray"],
+          "type.defaultLibrary": ["support.type.primitive.ray"],
+          "typeParameter": ["entity.name.type.parameter.ray"],
+          "enumMember": ["variable.other.enummember.ray"],
+          "function": ["entity.name.function.ray"],
+          "method": ["entity.name.function.member.ray"],
+          "property": ["variable.other.property.ray"],
+          "variable": ["variable.other.readwrite.ray"],
+          "parameter": ["variable.parameter.ray"]
+        }
+      }
+    ]
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Highlighting works; the language server and the commands need a trusted workspace.",
+      "restrictedConfigurations": ["rayline.path"]
+    }
+  },
+  "scripts": { "test": "node test/run.js", "package": "vsce package --no-yarn" },
+  "dependencies": { "vscode-languageclient": "^9.0.1" },
+  "devDependencies": { "@vscode/vsce": "^3.0.0", "vscode-oniguruma": "^2.0.1", "vscode-textmate": "^9.2.0" }
+}

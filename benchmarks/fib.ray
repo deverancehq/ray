@@ -1,8 +1,23 @@
-local function fib(value: number): number
-  if value < 2 then
-    return value
-  end
-  return fib(value - 1) + fib(value - 2)
-end
+import process
 
-print(fib(30))
+function fib(n: Integer): Integer {
+  if n < 2 {
+    return n
+  }
+  return fib(n - 1) + fib(n - 2)
+}
+
+/// Read at run time, so that no optimiser can assume anything about it.
+function input(): Integer uses process {
+  return match process.arguments().get(0) {
+    text: Text => match text.toInteger() {
+      number: Integer => number
+      none => 0
+    }
+    none => 0
+  }
+}
+
+function main() uses console, process {
+  print(fib(input()))
+}

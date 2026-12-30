@@ -1,0 +1,51 @@
+/// `fill` added before until the text has `width` characters.
+public function padStart(value: Text, width: Integer, fill: Text): Text {
+  return "{padding(value: value, width: width, fill: fill)}{value}"
+}
+
+public function padEnd(value: Text, width: Integer, fill: Text): Text {
+  return "{value}{padding(value: value, width: width, fill: fill)}"
+}
+
+function padding(value: Text, width: Integer, fill: Text): Text {
+  missing = width - value.length
+  if missing <= 0 or fill == "" {
+    return ""
+  }
+  return fill.repeat(missing / fill.length + 1).slice(from: 0, to: missing)
+}
+
+/// The lines, without their endings. A final ending adds no empty line.
+public function lines(value: Text): List<Text> {
+  mutable result: List<Text> = []
+  for line in value.split("\n") {
+    result.push(line.replace(from: "\r", to: ""))
+  }
+  if value.endsWith("\n") or value == "" {
+    _ = result.pop()
+  }
+  return result
+}
+
+public function isEmpty(value: Text): Boolean {
+  return value == ""
+}
+
+/// The first letter in upper case.
+public function capitalize(value: Text): Text {
+  return "{value.slice(from: 0, to: 1).toUpperCase()}{value.slice(from: 1, to: value.length)}"
+}
+
+/// Whether the pattern is found anywhere in the text. Patterns are those of
+/// PCRE2; in a literal write `\\` for `\` and `\{` for `{`. A wrong
+/// pattern stops the program.
+public native function matches(value: Text, pattern: Text): Boolean
+
+/// The first match and then each of its groups; `none` without a match.
+public native function firstMatch(value: Text, pattern: Text): List<Text>?
+
+/// Every match, without overlaps.
+public native function allMatches(value: Text, pattern: Text): List<Text>
+
+/// Every match replaced; `$1` in the replacement is the first group.
+public native function replaceMatches(value: Text, pattern: Text, replacement: Text): Text

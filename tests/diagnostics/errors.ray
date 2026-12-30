@@ -1,0 +1,14 @@
+import files
+import fils
+
+type Missing = Gone(path: Text)
+
+function read(path: Text): Text uses files {
+  text = try files.read(path)
+  return text
+}
+
+function size(path: Text): Integer {
+  return read(path)
+}
+

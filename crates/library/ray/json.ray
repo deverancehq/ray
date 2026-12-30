@@ -1,0 +1,4 @@
+/// Why a text could not be read as the type asked for with `.json<Type>()`.
+public type Error { message: Text }
+
+public native function encode<T>(value: T): Text

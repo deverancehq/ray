@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # For the test of the `postgres` library.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ray
+          POSTGRES_PASSWORD: ray
+          POSTGRES_DB: ray
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ray" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+
+      # clang builds Ray programs; the sanitizer and LTO plugins come apart.
+      - name: Install the C toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 libclang-rt-18-dev llvm-18-linker-tools libcurl4
+          sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-18 100
+
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Build
+        run: cargo build --locked --release
+
+      - name: Test
+        env:
+          RAYLINE_TEST_POSTGRES: 5432
+        run: cargo test --locked
+
+      - name: Check the examples and benchmarks
+        run: |
+          for file in examples/*.ray benchmarks/*.ray; do
+            target/release/rayline check "$file"
+            target/release/rayline format --check "$file"
+          done
+
+      - name: Build a program with link-time optimisation
+        run: |
+          target/release/rayline build examples/total.ray -o total
+          ./total
+
+  extension:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Test and package the VS Code extension
+        working-directory: editors/vscode
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run package

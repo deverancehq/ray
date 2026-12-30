@@ -1,0 +1,9 @@
+// expect: match
+type E = A | B
+
+function main() uses console {
+  x = A
+  match x {
+    A => print(1)
+  }
+}

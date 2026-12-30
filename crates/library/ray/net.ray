@@ -1,0 +1,19 @@
+/// An open TCP connection. It closes by itself when nothing holds it.
+public native type Connection
+
+public type Error { message: Text }
+
+/// `timeout` is in milliseconds and also bounds each later send and receive.
+public native function connect(host: Text, port: Integer, timeout: Integer): Connection fails Error
+  uses network
+
+/// Like `connect`, encrypted with TLS. The certificate of the server is checked.
+public native function secure(host: Text, port: Integer, timeout: Integer): Connection fails Error
+  uses network
+
+public native function send(connection: Connection, data: Bytes): Unit fails Error
+
+/// At most `limit` bytes; none left when the other side has closed.
+public native function receive(connection: Connection, limit: Integer): Bytes fails Error
+
+public native function close(connection: Connection)

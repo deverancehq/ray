@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.9.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+ray-source = { path = "crates/source" }
+ray-syntax = { path = "crates/syntax" }
+ray-format = { path = "crates/format" }
+ray-hir = { path = "crates/hir" }
+ray-library = { path = "crates/library" }
+ray-lsp = { path = "crates/lsp" }
+ray-check = { path = "crates/check" }
+ray-codegen = { path = "crates/codegen" }
+ray-runtime = { path = "crates/runtime" }
+rayline-project = { path = "crates/project" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+sha2 = "0.10"
+toml_edit = "0.22"
+lsp-server = "0.7"
+lsp-types = "0.95"
+
+[profile.release]
+lto = true
+codegen-units = 1

@@ -1,0 +1,4 @@
+done x, done y, true
+missing /no/such/file
+[{"kind":"Gone","path":"a\"b"}]
+hello

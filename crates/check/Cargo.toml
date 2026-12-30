@@ -1,0 +1,10 @@
+[package]
+name = "ray-check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ray-source.workspace = true
+ray-syntax.workspace = true
+ray-hir.workspace = true

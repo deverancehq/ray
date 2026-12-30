@@ -1,0 +1,90 @@
+//! Every program in `tests/` compiles to the expected behaviour.
+mod common;
+
+use common::{corpus, ray_files, text, Sandbox};
+
+#[test]
+fn programs_print_their_expected_output() {
+    let sandbox = Sandbox::new("programs");
+    for file in ray_files(&corpus().join("programs")) {
+        let name = file.file_name().expect("name").to_string_lossy().into_owned();
+        let source = std::fs::read_to_string(&file).expect("source");
+        sandbox.write(&name, &source);
+
+        let expected = std::fs::read_to_string(file.with_extension("out")).expect("expected output");
+        let output = sandbox.rayline(".", &["run", &name, "--", "a", "b c"]);
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{name}: {}", text(&output));
+        let leaked_or_crashed = matches!(output.status.code(), Some(99) | None);
+        assert!(!leaked_or_crashed && !text(&output).contains("AddressSanitizer"), "{name}: {}", text(&output));
+
+        // Optimised builds take another path through the compiler.
+        let built = sandbox.rayline(".", &["build", &name, "-o", "release"]);
+        assert!(built.status.success(), "{name}: {}", text(&built));
+        let release = std::process::Command::new(sandbox.path.join("release"))
+            .args(["a", "b c"])
+            .current_dir(&sandbox.path)
+            .env("RAY_LEAKCHECK", "1")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("run the release build");
+        assert_eq!(String::from_utf8_lossy(&release.stdout), expected, "{name} release: {}", text(&release));
+        assert!(!matches!(release.status.code(), Some(99) | None), "{name} release: {}", text(&release));
+
+        if let Ok(expected) = std::fs::read_to_string(file.with_extension("test-out")) {
+            let output = sandbox.rayline(".", &["test", &name]);
+            assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{name} test: {}", text(&output));
+        }
+    }
+}
+
+#[test]
+fn rejected_programs_report_their_code() {
+    let sandbox = Sandbox::new("rejected");
+    for file in ray_files(&corpus().join("rejected")) {
+        let name = file.file_name().expect("name").to_string_lossy().into_owned();
+        let source = std::fs::read_to_string(&file).expect("source");
+        let code = source.lines().next().and_then(|l| l.strip_prefix("// expect: ")).expect("expectation");
+        sandbox.write(&name, &source);
+        let output = sandbox.rayline(".", &["check", "--json", &name]);
+        assert!(!output.status.success(), "{name} was accepted");
+        assert!(text(&output).contains(&format!("\"code\": \"{code}\"")), "{name}: {}", text(&output));
+    }
+}
+
+#[test]
+fn formatted_programs_stay_formatted() {
+    let sandbox = Sandbox::new("format");
+    let examples = corpus().join("../examples");
+    for file in ray_files(&corpus().join("programs")).into_iter().chain(ray_files(&examples)) {
+        let output = sandbox.rayline(".", &["format", "--check", file.to_str().expect("utf-8")]);
+        assert!(output.status.success(), "{}: {}", file.display(), text(&output));
+    }
+}
+
+#[test]
+fn arithmetic_and_bounds_abort() {
+    let sandbox = Sandbox::new("panics");
+    for (body, message) in [
+        ("x = 9223372036854775807\n  print(x + 1)", "overflow at p.ray:3"),
+        ("x = 0\n  print(1 / x)", "division by zero"),
+        ("x = [1]\n  print(x[3])", "index out of range"),
+    ] {
+        sandbox.write("p.ray", &format!("function main() uses console {{\n  {body}\n}}\n"));
+        let output = sandbox.rayline(".", &["run", "p.ray"]);
+        assert_eq!(output.status.code(), Some(101), "{}", text(&output));
+        assert!(text(&output).contains(message), "{}", text(&output));
+    }
+}
+
+/// The wording of the messages is part of the language.
+#[test]
+fn diagnostics_read_as_recorded() {
+    let sandbox = Sandbox::new("diagnostics");
+    for file in ray_files(&corpus().join("diagnostics")) {
+        let name = file.file_name().expect("name").to_string_lossy().into_owned();
+        sandbox.write(&name, &std::fs::read_to_string(&file).expect("source"));
+        let output = sandbox.rayline(".", &["check", &name]);
+        let expected = std::fs::read_to_string(file.with_extension("err")).expect("expected messages");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), expected, "{name}");
+    }
+}

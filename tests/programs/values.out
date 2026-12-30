@@ -1,0 +1,24 @@
+1 2 5
+[Item(name: "tea", price: 3)]
+[Item(name: "tea", price: 3), Item(name: "bread", price: 2)]
+[[1, 20], [3, 4]] [[1, 2], [3]]
+{"ann": 31, "eva": 22}
+ann 31
+false
+ann=31
+eva=22
+ONE | TWO | THREE
+5
+an
+a+b+c
+43
+59.97
+3.333333
+0.30000000000000004
+2
+6
+i=0
+i=2
+one
+six
+true

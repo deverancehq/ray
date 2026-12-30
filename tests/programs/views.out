@@ -1,0 +1,7 @@
+col8[cart/black,col0[a/red,-],col0[b/red,-],2 items/blue,col0[],a/black]
+col8[cart/black,empty/black,col0[],-]
+[1, 6, 8, 10, 9]
+big
+building
+Panel(title: "panel", children: ["one", "two 2"])
+Style(padding: 0, color: "black")

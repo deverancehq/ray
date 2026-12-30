@@ -1,0 +1,42 @@
+error[match]: incomplete `match`: missing Circle, Square
+ --> guesses.ray:5:3
+  |
+5 |   match shape {
+  |   ^^^^^ not every case is covered
+  = help: add `Circle(radius) => ...`, `Square(side) => ...`, or `_ => ...` for the rest
+
+error[match]: there is no variant `Circel`
+ --> guesses.ray:6:5
+  |
+6 |     Circel(radius) => return "{radius}"
+  |     ^^^^^^^^^^^^^^
+  = note: the variants are: Circle, Square, Dot
+  = help: did you mean `Circle`?
+  |
+6 |     Circle(radius) => return "{radius}"
+  |     ~~~~~~
+
+error[permission]: there is no permission `consol`
+  --> guesses.ray:11:22
+   |
+11 | function main() uses consol {
+   |                      ^^^^^^
+   = note: the permissions are: console, files, network, listen, environment, process, clock, random
+   = help: did you mean `console`?
+   |
+11 | function main() uses console {
+   |                      ~~~~~~~
+
+error[type]: `User` has no field `nmae`
+  --> guesses.ray:13:14
+   |
+13 |   print(user.nmae.lenght)
+   |              ^^^^
+   = note: its fields are: name
+   = help: did you mean `name`?
+   |
+13 |   print(user.name.lenght)
+   |              ~~~~
+
+4 errors
+for more about an error: `rayline explain match`

@@ -1,0 +1,35 @@
+import environment
+import files
+import process
+import random
+
+type Id = Integer
+
+type Link { id: Id, next: Link? }
+
+type Failure = Broken(reason: Text)
+
+function length(link: Link): Integer {
+  match link.next {
+    next: Link => return 1 + length(next)
+    none => return 1
+  }
+}
+
+function main() fails Failure
+  uses console, environment, files, process, random
+{
+  chain = Link(id: 1, next: Link(id: 2, next: none))
+  print(length(chain))
+  path = "output.txt"
+  _ = try files.write(path: path, content: "one\ntwo\n")
+    or fail Broken(reason: "write")
+  text = try files.read(path) or fail Broken(reason: "read")
+  print(text.trim().split("\n"))
+  _ = try files.remove(path) or fail Broken(reason: "delete")
+  print(files.exists(path))
+  print(environment.get("RAY_UNSET"))
+  print(process.arguments())
+  print(random.integer(5, 5))
+  fail Broken(reason: "last {Integer(chain.id) + 1}")
+}

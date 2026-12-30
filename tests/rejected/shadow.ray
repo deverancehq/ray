@@ -1,0 +1,8 @@
+// expect: name
+function main() uses console {
+  x = 1
+  if x == 1 {
+    mutable x = 2
+    print(x)
+  }
+}

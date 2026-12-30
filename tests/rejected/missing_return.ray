@@ -1,0 +1,6 @@
+// expect: type
+function f(x: Boolean): Integer {
+  if x {
+    return 1
+  }
+}

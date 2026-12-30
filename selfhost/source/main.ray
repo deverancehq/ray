@@ -1,0 +1,75 @@
+import files
+import process
+import source.ast { Module }
+import source.dump { dump }
+import source.parser { parse }
+import source.lexer { Kind, Lexed, Part, lex, Failure }
+
+/// Prints the tokens and comments of each file given, one per line.
+function main() uses console, files, process {
+  arguments = process.arguments()
+  tree = (arguments.get(0) or "") == "tree"
+  for path in arguments.slice(from: if tree { 1 } else { 0 }, to: arguments.length) {
+    match files.read(path) {
+      source: Text => {
+        if tree {
+          showTree(source)
+        } else {
+          show(source)
+        }
+      }
+      error: files.Error => print(error.message)
+    }
+  }
+}
+
+function show(source: Text) uses console {
+  match lex(source, from: 0, to: source.length) {
+    lexed: Lexed => {
+      for token in lexed.tokens {
+        newline = if token.newline { "^" } else { "-" }
+        print("{token.start} {token.end} {newline} {describe(token.kind)}")
+      }
+      for comment in lexed.comments {
+        alone = if comment.alone { "^" } else { "-" }
+        print("comment {comment.start} {comment.end} {alone} {visible(comment.text)}")
+      }
+    }
+    error: Failure => print("error {error.at} {error.message}")
+  }
+}
+
+/// On one line.
+function visible(text: Text): Text {
+  return text.replace(from: "\\", to: "\\\\").replace(from: "\n", to: "\\n").replace(from: "\r", to: "\\r").replace(from: "\t", to: "\\t")
+}
+
+function describe(kind: Kind): Text {
+  return match kind {
+    Name(word) => "name {word}"
+    Reserved(word) => "keyword {word}"
+    Whole(digits) => "integer {digits}"
+    Fraction(digits) => "number {digits}"
+    Quoted(parts) => "text {parts.map(part => piece(part)).join(" ")}"
+    Symbol(mark) => "punct {mark}"
+    End => "end"
+  }
+}
+
+function piece(part: Part): Text {
+  return match part {
+    Literal(value) => "[{visible(value)}]"
+    Code(from, to) => "<{from} {to}>"
+  }
+}
+
+function showTree(source: Text) uses console {
+  match parse(source) {
+    module: Module => {
+      for line in dump(module) {
+        print(line)
+      }
+    }
+    error: Failure => print("error {error.at} {error.message}")
+  }
+}

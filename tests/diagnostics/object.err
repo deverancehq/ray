@@ -1,0 +1,10 @@
+error[type]: Ray has no object literals
+ --> object.ray:4:10
+  |
+4 |   user = {name: "a"}
+  |          ^^^^^^^^^^^
+  = note: braces write a `Map`, whose keys are values: `{"name": value}`
+  = help: build the record: `User(name: ...)`
+
+1 error
+for more about an error: `rayline explain type`

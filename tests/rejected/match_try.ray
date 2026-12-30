@@ -1,0 +1,13 @@
+// expect: error
+type E = | No
+
+function f(): Integer fails E {
+  fail No
+}
+
+function main() {
+  match try f() {
+    _: Integer => {}
+    No => {}
+  }
+}

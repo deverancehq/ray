@@ -1,0 +1,12 @@
+fn fib(n: i64) -> i64 {
+    if n < 2 { return n }
+    fib(n - 1) + fib(n - 2)
+}
+
+fn input() -> i64 {
+    std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(0)
+}
+
+fn main() {
+    println!("{}", fib(input()));
+}

@@ -1,0 +1,41 @@
+error[type]: `+` does not work on `Text`
+ --> plus.ray:4:9
+  |
+4 |   print("hi " + name)
+  |         ^^^^^^^^^^^^
+  = help: join texts with interpolation: "{a}{b}"
+  |
+4 |   print("hi {name}")
+  |             ~~~~~~~
+
+error[type]: `+` does not work on `Text`
+ --> plus.ray:5:9
+  |
+5 |   print(name + "!")
+  |         ^^^^^^^^^^
+  = help: join texts with interpolation: "{a}{b}"
+  |
+5 |   print("{name}!")
+  |         ~~~~~~~
+
+error[type]: `+` does not work on `Text`
+ --> plus.ray:6:9
+  |
+6 |   print("a" + "b")
+  |         ^^^^^^^^^
+  = help: join texts with interpolation: "{a}{b}"
+  |
+6 |   print("ab")
+
+error[type]: `+` does not work on `Text`
+ --> plus.ray:7:9
+  |
+7 |   print(name + other)
+  |         ^^^^^^^^^^^^
+  = help: join texts with interpolation: "{a}{b}"
+  |
+7 |   print("{name}{other}")
+  |         ~~~~~~~~~~~~~~~
+
+4 errors; `rayline check --fix` solves 4
+for more about an error: `rayline explain type`

@@ -1,0 +1,88 @@
+import channels { Channel, channel }
+
+type World { names: List<Text>, ticks: Integer }
+
+function spawn(mutable world: World, name: Text) {
+  world.names.push(name)
+}
+
+function tick(mutable world: World) {
+  world.ticks = world.ticks + 1
+}
+
+/// A lent parameter is passed on as it is.
+function twice(mutable world: World) {
+  tick(mutable world)
+  world.tick()
+}
+
+function add<T>(mutable items: List<T>, item: T) {
+  items.push(item)
+}
+
+function swap(mutable first: Integer, mutable second: Integer) {
+  held = first
+  first = second
+  second = held
+}
+
+function replace(mutable world: World): World {
+  old = world
+  world = World(names: [], ticks: 0)
+  return old
+}
+
+function drain(mutable log: List<Text>, jobs: Channel<Text>) {
+  for job in jobs {
+    log.push(job)
+  }
+}
+
+function count(mutable total: Integer, items: List<Integer>) {
+  for item in items {
+    total = total + item
+  }
+}
+
+function main() uses console {
+  mutable world = World(names: [], ticks: 0)
+  spawn(mutable world, name: "Player")
+  world.spawn("Enemy")
+  before = world
+  twice(mutable world)
+  print(world)
+  print(before)
+
+  mutable numbers = [1, 2]
+  add(mutable numbers, item: 3)
+  add(mutable numbers, item: numbers.length)
+  print(numbers)
+
+  mutable a = 1
+  mutable b = 2
+  swap(mutable a, mutable b)
+  print("{a} {b}")
+
+  old = replace(mutable world)
+  print(old.names)
+  print(world)
+
+  mutable total = 0
+  count(mutable total, items: numbers)
+  print(total)
+
+  mutable log: List<Text> = []
+  jobs: Channel<Text> = channel(3)
+  jobs.send("x")
+  jobs.close()
+  drain(mutable log, jobs: jobs)
+  parallel {
+    size = length(log)
+  }
+  log.push("y")
+  print("{size} {log}")
+}
+
+function length(log: List<Text>): Integer {
+  return log.length
+}

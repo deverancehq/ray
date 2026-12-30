@@ -1,0 +1,143 @@
+{
+  "name": "Ray",
+  "scopeName": "source.ray",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#declarations" },
+    { "include": "#permissions" },
+    { "include": "#keywords" },
+    { "include": "#constants" },
+    { "include": "#numbers" },
+    { "include": "#types" },
+    { "include": "#calls" },
+    { "include": "#names" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.documentation.ray", "match": "///.*$" },
+        { "name": "comment.line.double-slash.ray", "match": "//.*$" }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.ray",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        { "name": "constant.character.escape.ray", "match": "\\\\[ntr\"\\\\{}$]" },
+        {
+          "name": "meta.template.expression.ray",
+          "begin": "\\{",
+          "end": "\\}|$",
+          "beginCaptures": { "0": { "name": "punctuation.definition.template-expression.begin.ray" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.template-expression.end.ray" } },
+          "contentName": "meta.embedded.line.ray",
+          "patterns": [{ "include": "$self" }]
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "^(constant)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": { "1": { "name": "storage.type.ray" }, "2": { "name": "variable.other.constant.ray" } }
+        },
+        {
+          "match": "^(module)\\s+([\\p{L}_][\\p{L}\\p{N}_.]*)",
+          "captures": { "1": { "name": "storage.type.ray" }, "2": { "name": "entity.name.namespace.ray" } }
+        },
+        {
+          "match": "^(type parameter)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": { "1": { "name": "storage.type.ray" }, "2": { "name": "entity.name.type.parameter.ray" } }
+        },
+        { "match": "^(method|property)\\b", "name": "storage.type.ray" },
+        {
+          "match": "^(permission)\\s+(console|files|network|listen|environment|process|clock|random)\\b",
+          "captures": { "1": { "name": "storage.type.ray" }, "2": { "name": "support.class.permission.ray" } }
+        },
+        {
+          "match": "\\b(function)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": { "1": { "name": "storage.type.function.ray" }, "2": { "name": "entity.name.function.ray" } }
+        },
+        {
+          "match": "\\b(interface)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": { "1": { "name": "storage.type.interface.ray" }, "2": { "name": "entity.name.type.interface.ray" } }
+        },
+        {
+          "match": "\\b(type)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": { "1": { "name": "storage.type.ray" }, "2": { "name": "entity.name.type.ray" } }
+        },
+        {
+          "match": "\\b(import)\\s+([\\p{L}_][\\p{L}\\p{N}_.]*)",
+          "captures": { "1": { "name": "keyword.control.import.ray" }, "2": { "name": "entity.name.namespace.ray" } }
+        }
+      ]
+    },
+    "permissions": {
+      "begin": "\\b(uses)\\b",
+      "end": "(?=\\{)|$",
+      "beginCaptures": { "1": { "name": "keyword.other.uses.ray" } },
+      "patterns": [
+        { "name": "support.class.permission.ray", "match": "\\b(console|files|network|listen|environment|process|clock|random)\\b" },
+        { "include": "#strings" }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        { "name": "keyword.control.ray", "match": "\\b(if|else|for|in|while|return|break|continue|match|parallel|try|fail|or)\\b" },
+        { "name": "keyword.other.ray", "match": "\\b(fails|expect|test)\\b" },
+        { "name": "storage.modifier.ray", "match": "\\b(mutable|public|native)\\b" },
+        { "name": "storage.modifier.is.ray", "match": "\\bis(?=\\s+\\p{Lu}[\\p{L}\\p{N}_.]*\\s*(,|$))" },
+        { "name": "variable.language.self.ray", "match": "\\bself\\b" }
+      ]
+    },
+    "constants": { "name": "constant.language.ray", "match": "\\b(true|false|none)\\b" },
+    "numbers": { "name": "constant.numeric.ray", "match": "\\b[0-9][0-9_]*(\\.[0-9][0-9_]*)?\\b" },
+    "types": {
+      "patterns": [
+        { "name": "support.type.primitive.ray", "match": "\\b(Text|Integer|Decimal|Float|Boolean|Bytes|List|Map|Set|Never|Unit|Number|Ordered)\\b" },
+        { "name": "entity.name.type.ray", "match": "\\b\\p{Lu}[\\p{L}\\p{N}_]*\\b" }
+      ]
+    },
+    "calls": {
+      "patterns": [
+        { "name": "entity.name.function.builtin.ray", "match": "\\b(print|range)(?=\\s*\\()" },
+        { "name": "entity.name.function.ray", "match": "\\b[\\p{Ll}_][\\p{L}\\p{N}_]*(?=\\s*(<[\\p{L}\\p{N}_., ]*>)?\\()" }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "captures": { "0": { "name": "punctuation.definition.block.ray" } },
+          "patterns": [{ "include": "$self" }]
+        },
+        { "name": "meta.brace.round.ray", "match": "[()]" },
+        { "name": "meta.brace.square.ray", "match": "[\\[\\]]" },
+        { "name": "punctuation.accessor.ray", "match": "\\." },
+        { "name": "punctuation.separator.comma.ray", "match": "," },
+        { "name": "punctuation.separator.type.ray", "match": ":" }
+      ]
+    },
+    "names": {
+      "patterns": [
+        { "name": "variable.other.property.ray", "match": "(?<=\\.)[\\p{L}_][\\p{L}\\p{N}_]*" },
+        { "name": "variable.parameter.ray", "match": "\\b[\\p{Ll}_][\\p{L}\\p{N}_]*(?=\\s*:)" },
+        { "name": "variable.other.readwrite.ray", "match": "\\b[\\p{Ll}_][\\p{L}\\p{N}_]*\\b" }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        { "name": "storage.type.function.arrow.ray", "match": "=>" },
+        { "name": "keyword.operator.comparison.ray", "match": "==|!=|<=|>=|<|>" },
+        { "name": "keyword.operator.logical.ray", "match": "\\b(and|or|not)\\b" },
+        { "name": "keyword.operator.arithmetic.ray", "match": "[+\\-*/%]" },
+        { "name": "keyword.operator.assignment.ray", "match": "=" }
+      ]
+    }
+  }
+}

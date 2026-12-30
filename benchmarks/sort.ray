@@ -1,0 +1,23 @@
+import process
+
+/// Read at run time, so that no optimiser can assume anything about it.
+function input(): Integer uses process {
+  return match process.arguments().get(0) {
+    text: Text => match text.toInteger() {
+      number: Integer => number
+      none => 0
+    }
+    none => 0
+  }
+}
+
+function main() uses console, process {
+  mutable seed = input()
+  mutable numbers: List<Integer> = []
+  for _ in range(0, 3000000) {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    numbers.push(seed)
+  }
+  sorted = numbers.sort()
+  print("{sorted[0]} {sorted[sorted.length - 1]}")
+}

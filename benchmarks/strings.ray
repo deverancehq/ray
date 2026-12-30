@@ -1,6 +1,0 @@
-local total = 0
-for index = 1, 200000 do
-  local label = "value-" .. index
-  total += #label
-end
-print(total)

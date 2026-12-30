@@ -1,0 +1,8 @@
+// expect: name
+function f(a: Text, b: Text): Text {
+  return "{a}{b}"
+}
+
+function main() uses console {
+  print(f("a", "b"))
+}

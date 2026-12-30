@@ -1,4 +1,0 @@
-import { answer, double as twice } from "./math"
-
-print("answer: " .. answer)
-print("twice: " .. twice(21))

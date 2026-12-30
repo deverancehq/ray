@@ -1,0 +1,7 @@
+User(id: 1, name: "Ann", active: true, balance: 10.25, role: Admin, note: none)
+User(id: 2, name: "Bo'); drop table users; --", active: false, balance: -0.5, role: Guest, note: "new")
+["Ann"]
+changed 2
+[2]
+no such column: nope
+failed: a column holds a text, which is not a `Integer`

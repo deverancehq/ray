@@ -1,0 +1,15 @@
+error[type]: `f` does not return `Integer` on every path
+ --> no_return.ray:1:10
+  |
+1 | function f(): Integer {
+  |          ^
+2 |   1
+  |   - this value is not returned
+  = note: `return` is always written
+  = help: write `return` before the value
+  |
+2 |   return 1
+  |   +++++++
+
+1 error; `rayline check --fix` solves 1
+for more about an error: `rayline explain type`

@@ -1,0 +1,31 @@
+/// Both ends included.
+public native function integer(minimum: Integer, maximum: Integer): Integer
+  uses random
+
+/// From 0 up to, not including, 1.
+public native function float(): Float uses random
+
+public function boolean(): Boolean uses random {
+  return integer(minimum: 0, maximum: 1) == 1
+}
+
+/// One of the values; `none` if there are none.
+public function choose<T>(values: List<T>): T? uses random {
+  if values.length == 0 {
+    return none
+  }
+  return values[integer(minimum: 0, maximum: values.length - 1)]
+}
+
+/// The same values in a random order.
+public function shuffle<T>(values: List<T>): List<T> uses random {
+  mutable result = values
+  for done in range(1, result.length) {
+    last = result.length - done
+    other = integer(minimum: 0, maximum: last)
+    moved = result[last]
+    result[last] = result[other]
+    result[other] = moved
+  }
+  return result
+}

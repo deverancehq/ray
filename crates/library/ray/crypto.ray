@@ -1,0 +1,60 @@
+/// The SHA-256 digest, 32 bytes.
+public native function sha256(data: Bytes): Bytes
+
+public native function sha512(data: Bytes): Bytes
+
+/// The HMAC with SHA-256, to sign and verify messages.
+public native function hmacSha256(key: Bytes, data: Bytes): Bytes
+
+/// Compares in a time that does not depend on where the data differ: use it
+/// for signatures and secrets.
+public native function equal(first: Bytes, second: Bytes): Boolean
+
+/// Bytes fit for keys and tokens.
+public native function randomBytes(count: Integer): Bytes uses random
+
+/// A key was not what the operation needs.
+public type Error { message: Text }
+
+public type KeyPair { publicKey: Bytes, privateKey: Bytes }
+
+/// A new Ed25519 pair, to sign and verify.
+public function signingKeys(): KeyPair fails Error uses random {
+  secret = randomBytes(32)
+  return KeyPair(publicKey: try signingPublicKey(secret), privateKey: secret)
+}
+
+public native function signingPublicKey(privateKey: Bytes): Bytes fails Error
+
+/// The Ed25519 signature of `data`.
+public native function sign(data: Bytes, privateKey: Bytes): Bytes fails Error
+
+/// Whether `signature` is what the owner of `publicKey` signed for `data`.
+public native function verify(
+  data: Bytes,
+  signature: Bytes,
+  publicKey: Bytes,
+): Boolean fails Error
+
+/// A new X25519 pair, to agree on a secret over an open channel.
+public function exchangeKeys(): KeyPair fails Error uses random {
+  secret = randomBytes(32)
+  return KeyPair(publicKey: try exchangePublicKey(secret), privateKey: secret)
+}
+
+public native function exchangePublicKey(privateKey: Bytes): Bytes fails Error
+
+/// The secret both sides get from their private key and the other's public
+/// one. Derive keys from it with `hmacSha256`; do not use it as it is.
+public native function sharedSecret(privateKey: Bytes, publicKey: Bytes): Bytes fails Error
+
+/// Signs with a PEM private key: RSA (PKCS#1 v1.5) or ECDSA, both with
+/// SHA-256, or Ed25519. ECDSA signatures are DER.
+public native function signWithPem(data: Bytes, privateKey: Text): Bytes fails Error
+
+/// Checks a signature against a PEM public key, such as an issuer's.
+public native function verifyWithPem(
+  data: Bytes,
+  signature: Bytes,
+  publicKey: Text,
+): Boolean fails Error

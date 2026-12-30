@@ -1,0 +1,397 @@
+use super::{Parser, Result};
+use crate::ast::*;
+use crate::TokenKind;
+use ray_source::Diagnostic;
+
+impl Parser<'_> {
+    pub(super) fn top_level(&mut self, module: &mut Module) -> Result<()> {
+        let start = self.span();
+        let doc = self.doc_before(start.start);
+        if self.eat("import") {
+            let mut path = vec![self.ident("the module name")?.0];
+            while self.eat(".") {
+                path.push(self.ident("the module name")?.0);
+            }
+            let mut names = Vec::new();
+            if !self.newline_before() && self.eat("{") {
+                names = self.list("}", |p| p.ident("a name of the module"))?;
+                if names.is_empty() {
+                    return Err(self.error("write the names to import, or remove the braces"));
+                }
+            }
+            module.imports.push(Import { path, names, span: start.to(self.previous_span()) });
+            return Ok(());
+        }
+        let public = self.eat("public");
+        if matches!(self.peek(), TokenKind::Ident(_)) && matches!(self.peek_at(1), TokenKind::Punct("=" | ":")) {
+            let (name, name_span) = self.ident("the constant name")?;
+            let ty = if self.eat(":") { Some(self.type_expr()?) } else { None };
+            self.expect("=")?;
+            let value = self.expr()?;
+            let kind = ItemKind::Constant { name, name_span, ty, value };
+            module.items.push(Item { public, doc, kind, span: start.to(self.previous_span()) });
+            return Ok(());
+        }
+        let native = matches!(self.peek(), TokenKind::Ident(w) if w == "native")
+            && matches!(self.peek_at(1), TokenKind::Keyword("type" | "function"));
+        if native {
+            self.advance();
+        }
+        // Words only here, so that they stay free as names elsewhere.
+        let interface = matches!(self.peek(), TokenKind::Ident(w) if w == "interface")
+            && matches!(self.peek_at(1), TokenKind::Ident(_));
+        let kind = if interface {
+            self.advance();
+            ItemKind::Type(self.interface()?)
+        } else if native && self.eat("type") {
+            let (name, name_span) = self.ident("the type name")?;
+            let type_params = self.type_params()?;
+            ItemKind::Type(TypeDecl { name, name_span, type_params, def: TypeDef::Native, implements: Vec::new() })
+        } else if self.eat("type") {
+            ItemKind::Type(self.type_decl()?)
+        } else if self.eat("function") {
+            ItemKind::Function(self.function(native)?)
+        } else if self.eat("test") {
+            ItemKind::Test(self.test()?)
+        } else {
+            return Err(self.foreign_keyword());
+        };
+        module.items.push(Item { public, doc, kind, span: start.to(self.previous_span()) });
+        Ok(())
+    }
+
+    /// Error for code written by TypeScript habit.
+    fn foreign_keyword(&self) -> Diagnostic {
+        let help = match self.peek() {
+            TokenKind::Ident(w) if w == "class" => {
+                "Ray has no classes: declare data with `type` and behaviour with `function`"
+            }
+            TokenKind::Ident(w) if w == "struct" || w == "enum" => {
+                "use `type Name { field: Type }` or `type Name = A | B`"
+            }
+            TokenKind::Ident(w) if w == "implements" || w == "impl" => "write `type Name { .. } is Interface`",
+            TokenKind::Ident(w) if w == "const" || w == "let" || w == "var" => {
+                "there are no global variables: `name = value` declares a constant"
+            }
+            TokenKind::Ident(w) if w == "export" => "it is written `public`",
+            TokenKind::Ident(w) if w == "fn" || w == "func" || w == "def" || w == "async" => {
+                "it is written `function`, without `async`"
+            }
+            _ => "only `import`, `type`, `function` or `test` can go here",
+        };
+        self.error("invalid declaration").help(help)
+    }
+
+    fn doc_before(&self, start: u32) -> Option<String> {
+        let mut lines = Vec::new();
+        let mut end = start as usize;
+        for c in self.comments.iter().rev().filter(|c| c.span.start < start) {
+            // Only contiguous `///` lines directly above the item.
+            let gap = &self.source[c.span.end as usize..end];
+            if !c.text.starts_with("///") || !gap.trim().is_empty() || gap.matches('\n').count() > 1 {
+                break;
+            }
+            let body = &c.text[3..];
+            lines.push(body.strip_prefix(' ').unwrap_or(body).to_string());
+            end = c.span.start as usize;
+        }
+        lines.reverse();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    fn type_decl(&mut self) -> Result<TypeDecl> {
+        let (name, name_span) = self.ident("the type name")?;
+        let type_params = self.type_params()?;
+        let def = if self.eat("{") {
+            TypeDef::Record(self.list("}", Self::field)?)
+        } else if let Err(error) = self.expect("=") {
+            self.errors.push(error);
+            let at = self.previous_span();
+            TypeDef::Alias(TypeExpr {
+                path: vec![MISSING.into()],
+                args: Vec::new(),
+                fails: None,
+                optional: false,
+                span: at,
+            })
+        } else {
+            // A leading `|` declares a single variant without fields.
+            let leading = self.eat("|");
+            let is_variant = matches!(self.peek(), TokenKind::Ident(_))
+                && (leading || matches!(self.peek_at(1), TokenKind::Punct("(" | "|")));
+            if is_variant {
+                let mut variants = vec![self.variant()?];
+                while self.eat("|") {
+                    let next = self.variant();
+                    match self.soft(next) {
+                        Some(variant) => variants.push(variant),
+                        None => break,
+                    }
+                }
+                TypeDef::Union(variants)
+            } else {
+                let ty = self.type_expr();
+                let at = self.previous_span();
+                let unwritten =
+                    TypeExpr { path: vec![MISSING.into()], args: Vec::new(), fails: None, optional: false, span: at };
+                TypeDef::Alias(self.soft(ty).unwrap_or(unwritten))
+            }
+        };
+        let mut implements = Vec::new();
+        if !self.newline_before() && matches!(self.peek(), TokenKind::Ident(w) if w == "is") {
+            self.advance();
+            loop {
+                implements.push(self.type_expr()?);
+                if !self.eat(",") {
+                    break;
+                }
+            }
+        }
+        Ok(TypeDecl { name, name_span, type_params, def, implements })
+    }
+
+    fn interface(&mut self) -> Result<TypeDecl> {
+        let (name, name_span) = self.ident("the interface name")?;
+        let type_params = self.type_params()?;
+        let open = self.expect("{")?;
+        let mut methods = Vec::new();
+        while !self.eat("}") {
+            if self.at_end() || self.starts_item() {
+                let error = self.error("missing `}`").secondary(open, "this interface is never closed");
+                self.errors.push(error);
+                break;
+            }
+            methods.push(self.method()?);
+        }
+        let def = TypeDef::Interface(methods);
+        Ok(TypeDecl { name, name_span, type_params, def, implements: Vec::new() })
+    }
+
+    /// `name(self, a: A): R fails E uses p`
+    fn method(&mut self) -> Result<MethodSig> {
+        let start = self.span();
+        let doc = self.doc_before(start.start);
+        let (name, name_span) = self.ident("the method name")?;
+        self.expect("(")?;
+        if !matches!(self.peek(), TokenKind::Ident(w) if w == "self") {
+            return Err(self
+                .error("the first parameter of a method is `self`")
+                .help("write `name(self, other: Type)`"));
+        }
+        self.advance();
+        let mut params = Vec::new();
+        while self.eat(",") && !self.is(")") {
+            let (name, span) = self.ident("the parameter name")?;
+            let ty = self.annotation();
+            params.push(Param { doc: self.doc_before(span.start), name, ty, span, mutable: false, default: None });
+        }
+        self.expect(")")?;
+        let ret = if self.eat(":") { Some(self.type_expr()?) } else { None };
+        let fails = if self.eat("fails") { Some(self.type_expr()?) } else { None };
+        let mut end = self.previous_span().end;
+        let uses = self.uses(&mut end)?;
+        let span = start.to(self.previous_span());
+        Ok(MethodSig { doc, name, name_span, params, ret, fails, uses, span })
+    }
+
+    fn type_params(&mut self) -> Result<Vec<(String, ray_source::Span)>> {
+        if !self.eat("<") {
+            return Ok(Vec::new());
+        }
+        self.list(">", |p| p.ident("a type parameter"))
+    }
+
+    fn field(&mut self) -> Result<Field> {
+        let (name, span) = self.ident("the field name")?;
+        let ty = self.annotation();
+        let default = if self.eat("=") {
+            let value = self.expr();
+            self.soft(value)
+        } else {
+            None
+        };
+        Ok(Field { doc: self.doc_before(span.start), name, ty, span, default })
+    }
+
+    /// `: Type`. Half written, it is reported and the name is kept, so that an
+    /// editor still knows the declaration around it.
+    fn annotation(&mut self) -> TypeExpr {
+        match self.expect(":").and_then(|_| self.type_expr()) {
+            Ok(ty) => ty,
+            Err(error) => {
+                self.errors.push(error);
+                while !self.at_end() && !self.newline_before() && ![",", ")", "{", "}"].iter().any(|p| self.is(p)) {
+                    self.advance();
+                }
+                let at = self.previous_span().end;
+                let span = ray_source::Span { start: at, end: at, ..self.previous_span() };
+                TypeExpr { path: vec![MISSING.into()], args: Vec::new(), fails: None, optional: false, span }
+            }
+        }
+    }
+
+    /// Keeps what was parsed when a later part of a signature was not.
+    fn soft<T>(&mut self, result: Result<T>) -> Option<T> {
+        result.map_err(|error| self.errors.push(error)).ok()
+    }
+
+    fn params(&mut self) -> Result<Vec<Param>> {
+        let opened = self.expect("(");
+        if self.soft(opened).is_none() {
+            return Ok(Vec::new());
+        }
+        let open = self.previous_span();
+        let mut params = Vec::new();
+        while !self.eat(")") {
+            let mutable = self.eat("mutable");
+            let name = self.ident("the parameter name");
+            let Some((name, span)) = self.soft(name) else { break };
+            let ty = self.annotation();
+            let default = if self.eat("=") {
+                let value = self.expr();
+                self.soft(value)
+            } else {
+                None
+            };
+            params.push(Param { doc: self.doc_before(span.start), name, ty, span, mutable, default });
+            if !self.eat(",") {
+                let closed = self.expect(")").map_err(|d| d.secondary(open, "opened here"));
+                self.soft(closed);
+                break;
+            }
+        }
+        Ok(params)
+    }
+
+    fn variant(&mut self) -> Result<Variant> {
+        let (name, span) = self.ident("the variant name")?;
+        let fields = if !self.newline_before() && self.eat("(") { self.list(")", Self::field)? } else { Vec::new() };
+        Ok(Variant { doc: self.doc_before(span.start), name, fields, span })
+    }
+
+    fn function(&mut self, native: bool) -> Result<Function> {
+        let (name, name_span) = self.ident("the function name")?;
+        let mut bounds = Vec::new();
+        let type_params = if self.eat("<") {
+            self.list(">", |p| {
+                let (name, span) = p.ident("a type parameter")?;
+                if p.eat(":") {
+                    bounds.push((name.clone(), p.ident("`Number` or `Ordered`")?.0));
+                }
+                Ok((name, span))
+            })?
+        } else {
+            Vec::new()
+        };
+        let params = self.params()?;
+        let ret = if self.eat(":") {
+            let ty = self.type_expr();
+            self.soft(ty)
+        } else {
+            None
+        };
+        if self.is("=>") {
+            return Err(self.error("the return type goes after `:`"));
+        }
+        let fails_at = self.previous_span().end;
+        let fails = if self.eat("fails") {
+            let ty = self.type_expr();
+            self.soft(ty)
+        } else {
+            None
+        };
+        let mut signature_end = self.previous_span().end;
+        let uses = self.uses(&mut signature_end);
+        let uses = self.soft(uses).unwrap_or_else(|| {
+            while !self.at_end() && !self.newline_before() && !self.is("{") {
+                self.advance();
+            }
+            Vec::new()
+        });
+        if self.is("fails") {
+            return Err(self
+                .error("`fails` goes before `uses`")
+                .help("write `function name(): Result fails Error uses console`"));
+        }
+        let empty = Block { stmts: Vec::new(), span: self.previous_span() };
+        let body = if native {
+            empty
+        } else if self.is("{") {
+            self.block()?
+        } else {
+            let missing = self.error("expected `{`");
+            self.errors.push(missing);
+            empty
+        };
+        Ok(Function {
+            name,
+            name_span,
+            type_params,
+            params,
+            ret,
+            fails,
+            uses,
+            fails_at,
+            signature_end,
+            bounds,
+            native,
+            body,
+        })
+    }
+
+    fn test(&mut self) -> Result<Function> {
+        let name_span = self.span();
+        let name = match self.peek().clone() {
+            TokenKind::Text(parts) => match parts.as_slice() {
+                [crate::TextPart::Literal(s)] => s.clone(),
+                _ => return Err(self.error("a test name is a text without interpolation")),
+            },
+            _ => return Err(self.error("expected the test name in quotes")),
+        };
+        self.advance();
+        let mut signature_end = name_span.end;
+        let uses = self.uses(&mut signature_end)?;
+        let body = self.block()?;
+        Ok(Function {
+            name,
+            name_span,
+            type_params: Vec::new(),
+            params: Vec::new(),
+            ret: None,
+            fails: None,
+            uses,
+            fails_at: signature_end,
+            signature_end,
+            bounds: Vec::new(),
+            native: false,
+            body,
+        })
+    }
+
+    fn uses(&mut self, signature_end: &mut u32) -> Result<Vec<Permission>> {
+        let mut uses = Vec::new();
+        if !self.eat("uses") {
+            return Ok(uses);
+        }
+        loop {
+            let (name, span) = self.ident("a permission")?;
+            let mut host = None;
+            if self.eat("(") {
+                match self.advance().kind {
+                    TokenKind::Text(parts) => match parts.as_slice() {
+                        [crate::TextPart::Literal(s)] => host = Some(s.clone()),
+                        _ => return Err(self.error("the host is a text without interpolation")),
+                    },
+                    _ => return Err(self.error("expected the host in quotes")),
+                }
+                self.expect(")")?;
+            }
+            uses.push(Permission { name, host, span: span.to(self.previous_span()) });
+            if !self.eat(",") {
+                break;
+            }
+        }
+        *signature_end = self.previous_span().end;
+        Ok(uses)
+    }
+}

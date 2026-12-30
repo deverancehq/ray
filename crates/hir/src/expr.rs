@@ -1,0 +1,171 @@
+use crate::{LocalId, Place, Stmt, Type, TypeId};
+use ray_source::Span;
+
+/// Operations implemented by the runtime. They borrow their arguments,
+/// except where a value is stored in a collection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Builtin {
+    Print,
+    TextLength,
+    TextContains,
+    TextStartsWith,
+    TextEndsWith,
+    TextSplit,
+    TextTrim,
+    TextUpper,
+    TextLower,
+    TextReplace,
+    TextSlice,
+    TextToInteger,
+    TextToDecimal,
+    TextToFloat,
+    ToText,
+    ListLength,
+    ListGet,
+    ListContains,
+    ListJoin,
+    ListSort,
+    ListSortByKeys,
+    ListParallelMap,
+    MapValues,
+    TextRepeat,
+    TextIndexOf,
+    MapLength,
+    MapGet,
+    MapHas,
+    MapKeys,
+    IntegerToFloat,
+    IntegerToDecimal,
+    FloatToInteger,
+    DecimalToInteger,
+    DecimalToFloat,
+    Range,
+    ParseJson,
+}
+
+#[derive(Clone, Debug)]
+pub struct OnError {
+    pub binding: Option<LocalId>,
+    pub error: Box<Expr>,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Integer(i64),
+    /// Scaled by 1_000_000.
+    Decimal(i64),
+    Float(f64),
+    Boolean(bool),
+    Text(String),
+    /// Every part is already a `Text`.
+    Concat(Vec<Expr>),
+    None,
+    Some(Box<Expr>),
+    /// The address of a variable lent to a `mutable` parameter.
+    Ref(LocalId),
+    /// `moved` marks the last use: ownership transfers without a copy.
+    Local {
+        id: LocalId,
+        moved: bool,
+    },
+    Field {
+        base: Box<Expr>,
+        index: usize,
+    },
+    Index {
+        base: Box<Expr>,
+        index: Box<Expr>,
+    },
+    Call {
+        function: usize,
+        args: Vec<Expr>,
+    },
+    Builtin {
+        builtin: Builtin,
+        args: Vec<Expr>,
+    },
+    /// A constant that holds references: built once by its function.
+    Constant(usize),
+    /// A path or program that a limited permission must allow.
+    Guard {
+        value: Box<Expr>,
+        check: &'static str,
+        allowed: Vec<String>,
+    },
+    /// A function of a bundled library, implemented by the runtime.
+    Native {
+        symbol: String,
+        args: Vec<Expr>,
+        /// Types of the generic parameters, passed as descriptors.
+        describe: Vec<Type>,
+        /// For functions that reach a host: the ones allowed, empty for any.
+        hosts: Option<Vec<String>>,
+    },
+    Record {
+        ty: TypeId,
+        fields: Vec<Expr>,
+    },
+    Variant {
+        ty: TypeId,
+        variant: usize,
+        fields: Vec<Expr>,
+    },
+    List(Vec<Expr>),
+    Map(Vec<(Expr, Expr)>),
+    /// Removes the last item of a list and returns it, or `none`.
+    Pop(Box<Place>),
+    Not(Box<Expr>),
+    Negate(Box<Expr>),
+    /// Operands share one type, given by `left.ty`.
+    Binary {
+        op: BinaryOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    /// `call` is a fallible call; on error run `on_error`, or propagate.
+    Try {
+        call: Box<Expr>,
+        on_error: Option<OnError>,
+    },
+    /// A `match` used as a value: every arm stores into `result`.
+    Match {
+        stmt: Box<Stmt>,
+        result: LocalId,
+    },
+    /// A function value: `captures` become its trailing parameters.
+    Closure {
+        function: usize,
+        captures: Vec<Expr>,
+    },
+    /// A call of a function value.
+    Apply {
+        callee: Box<Expr>,
+        args: Vec<Expr>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinaryOp {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    And,
+    Or,
+}
+
+#[derive(Clone, Debug)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub ty: Type,
+    /// Error type when evaluating it can fail.
+    pub fails: Option<Type>,
+    pub span: Span,
+}

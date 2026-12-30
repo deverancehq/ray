@@ -1,0 +1,5 @@
+// expect: type
+function main() uses console {
+  x: Integer? = 1
+  print(x + 1)
+}

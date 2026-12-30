@@ -1,0 +1,18 @@
+public type Result { status: Integer, output: Text, errors: Text }
+
+public type Error { message: Text }
+
+/// Runs a program directly, without a shell, and collects what it writes.
+public native function run(program: Text, arguments: List<Text>): Result fails Error
+  uses process
+
+/// What the program was started with.
+public native function arguments(): List<Text> uses process
+
+public native function exit(status: Integer): Never uses process
+
+/// One line of standard input; `none` at its end.
+public native function readLine(): Text? uses console
+
+/// Writes a line to the standard error output.
+public native function printError(message: Text) uses console

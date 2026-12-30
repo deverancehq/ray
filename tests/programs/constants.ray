@@ -1,0 +1,48 @@
+type Money = Integer
+
+type Item { name: Text, price: Money }
+
+type Stack<T> { items: List<T> }
+
+notFound = 404
+separator = ", "
+base: Money = 100
+double = base * 2
+banner = "code {notFound}"
+catalog = [Item(name: "tea", price: base), Item(name: "bread", price: double)]
+limits = { "low": 1, "high": 10 }
+
+function total(item: Item, times: Integer): Money {
+  return Money(Integer(item.price) * times)
+}
+
+function more(amount: Money, extra: Integer): Money {
+  return Money(Integer(amount) + extra)
+}
+
+function size<T>(stack: Stack<T>): Integer {
+  return stack.items.length
+}
+
+function top<T>(stack: Stack<T>): T? {
+  mutable items = stack.items
+  return items.pop()
+}
+
+function main() uses console {
+  print(notFound)
+  print(banner)
+  mutable names: List<Text> = []
+  for item in catalog {
+    names.push(item.name)
+  }
+  print(names.join(separator))
+  print(limits["high"] - limits["low"])
+  first = catalog[0]
+  print(first.total(3))
+  print(double.more(1).more(2))
+  stack = Stack(items: ["a", "b"])
+  print("{stack.size()} {stack.top()}")
+  add = (n: Integer) => n + notFound
+  print(add(1))
+}

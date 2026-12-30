@@ -1,0 +1,6 @@
+type User { name: Text }
+
+function main() uses console {
+  user = {name: "a"}
+  print(user)
+}

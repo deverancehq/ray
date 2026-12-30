@@ -1,0 +1,16 @@
+/// Bits set in both numbers.
+public native function both(first: Integer, second: Integer): Integer
+
+/// Bits set in either number.
+public native function either(first: Integer, second: Integer): Integer
+
+/// Bits set in exactly one of the numbers.
+public native function differ(first: Integer, second: Integer): Integer
+
+public native function invert(value: Integer): Integer
+
+/// `places` from 0 to 63.
+public native function shiftLeft(value: Integer, places: Integer): Integer
+
+/// Fills with zeros from the left.
+public native function shiftRight(value: Integer, places: Integer): Integer

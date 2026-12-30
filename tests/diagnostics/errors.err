@@ -1,0 +1,41 @@
+error[import]: there is no module `fils`
+ --> errors.ray:2:1
+  |
+2 | import fils
+  | ^^^^^^^^^^^
+  = help: did you mean `files`?
+  |
+2 | import files
+  |        ~~~~~
+
+error[error]: this function does not declare that it fails with `files.Error`
+ --> errors.ray:7:10
+  |
+7 |   text = try files.read(path)
+  |          ^^^^^^^^^^^^^^^^^^^^ `try` would send the error to the caller
+  = help: add `fails files.Error` to the signature, or handle it with `match` without `try`
+  |
+6 | function read(path: Text): Text fails files.Error uses files {
+  |                                ++++++++++++++++++
+
+error[permission]: missing permission `files`
+  --> errors.ray:12:10
+   |
+12 |   return read(path)
+   |          ^^^^^^^^^^ this needs `files`
+   = note: a function declares everything it can touch
+   = help: add `uses files` to the signature
+   |
+11 | function size(path: Text): Integer
+12 |   uses files {
+
+error[type]: expected `Integer`, found `Text`
+  --> errors.ray:12:10
+   |
+11 | function size(path: Text): Integer {
+   |                            ------- because of this result type
+12 |   return read(path)
+   |          ^^^^^^^^^^
+
+4 errors; `rayline check --fix` solves 1
+for more about an error: `rayline explain import`

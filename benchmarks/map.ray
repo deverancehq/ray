@@ -1,0 +1,31 @@
+import process
+
+/// Read at run time, so that no optimiser can assume anything about it.
+function input(): Integer uses process {
+  return match process.arguments().get(0) {
+    text: Text => match text.toInteger() {
+      number: Integer => number
+      none => 0
+    }
+    none => 0
+  }
+}
+
+function main() uses console, process {
+  mutable counts: Map<Integer, Integer> = {}
+  mutable seed = input()
+  for _ in range(0, 5000000) {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    key = seed / 65536 % 10000
+    if counts.has(key) {
+      counts[key] = counts[key] + 1
+    } else {
+      counts[key] = 1
+    }
+  }
+  mutable total = 0
+  for count in counts.values() {
+    total = total + count
+  }
+  print("{counts.length} {total}")
+}

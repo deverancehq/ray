@@ -1,0 +1,10 @@
+["n1", "n2", "n3"]
+[1, 2]
+x
+none
+Pair(first: 1, second: "one")
+Pair(first: "one", second: 1)
+[1, 2, 5, 8]
+["apple", "pear"]
+2
+["one", "one"]

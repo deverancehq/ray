@@ -1,0 +1,10 @@
+error[syntax]: expected `)`
+ --> unclosed.ray:3:1
+  |
+2 |   print("a"
+  |        - opened here
+3 | }
+  | ^
+
+1 error
+for more about an error: `rayline explain syntax`

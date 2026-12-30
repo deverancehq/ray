@@ -1,0 +1,12 @@
+error[syntax]: interpolation is `{value}`, without `$`
+ --> dollar.ray:2:16
+  |
+2 |   print("total ${1 + 1}")
+  |                ^^
+  = note: `${value}` would print a `$` before the value
+  = help: write `{value}`; for a real dollar sign, write `\${value}`
+  |
+2 |   print("total {1 + 1}")
+
+1 error
+for more about an error: `rayline explain syntax`

@@ -1,0 +1,92 @@
+type Item { name: Text, price: Integer }
+
+function total(items: List<Item>): Integer {
+  mutable sum = 0
+  for item in items {
+    sum = sum + item.price
+  }
+  return sum
+}
+
+function add(items: List<Item>, item: Item): List<Item> {
+  mutable result = items
+  result.push(item)
+  return result
+}
+
+function main() uses console {
+  _kept = "a name with `_` may go unused"
+  a = [Item(name: "tea", price: 3)]
+  b = add(a, Item(name: "bread", price: 2))
+  print("{a.length} {b.length} {total(b)}")
+  print(a)
+  print(b)
+
+  mutable matrix: List<List<Integer>> = [[1, 2], [3]]
+  copy = matrix
+  matrix[0][1] = 20
+  matrix[1].push(4)
+  print("{matrix} {copy}")
+
+  mutable ages: Map<Text, Integer> = {}
+  ages["ann"] = 30
+  ages["luke"] = 25
+  ages["ann"] = 31
+  ages.remove("luke")
+  ages["eva"] = 22
+  print(ages)
+  match ages.get("ann") {
+    age: Integer => print("ann {age}")
+    none => print("?")
+  }
+  print(ages.has("luke"))
+  for name in ages.keys() {
+    print("{name}={ages[name]}")
+  }
+
+  words = "  one,two,three  ".trim().split(",")
+  print(words.join(" | ").toUpperCase())
+  print("ñandú".length)
+  print("ñandú".slice(1, 3))
+  print("a-b-c".replace("-", "+"))
+  match "42".toInteger() {
+    n: Integer => print(n + 1)
+    none => print("no")
+  }
+  price: Decimal = 19.99
+  print(price * 3)
+  print(Decimal(10) / 3)
+  ratio: Float = 0.1
+  print(ratio + 0.2)
+  print(Integer(2.5))
+
+  mutable n = 0
+  while true {
+    n = n + 1
+    if n == 3 {
+      continue
+    }
+    if n > 5 {
+      break
+    }
+  }
+  print(n)
+  for i in range(0, 3) {
+    label = "i={i}"
+    if i == 1 {
+      continue
+    }
+    print(label)
+  }
+  for word in words {
+    if word == "two" {
+      break
+    }
+    print(word)
+  }
+  match n {
+    6 => print("six")
+    _ => print("other")
+  }
+  print([1, 2] == [1, 2] and "a" < "b")
+}

@@ -1,0 +1,22 @@
+import bytes
+import net
+
+function main() uses console, network {
+  data = bytes.of("añ")
+  print("{data.length} {data.toHex()} {data}")
+  print(data.at(0))
+  print(data.at(9))
+  print(data.slice(from: 0, to: 1).toText())
+  print(data.slice(from: 1, to: 2).toText())
+  print(data.join(bytes.of("!")).toText())
+  print(bytes.fromHex("68690a"))
+  print(bytes.fromHex("zz"))
+  print(bytes.fromList([0, 255]))
+  print(bytes.fromList([256]))
+  print(data == bytes.of("añ"))
+
+  match net.connect(host: "127.0.0.1", port: 1, timeout: 500) {
+    connection: net.Connection => print(connection)
+    error: net.Error => print(error.message)
+  }
+}

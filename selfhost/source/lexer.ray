@@ -1,0 +1,259 @@
+/// The lexer of Rayline, written in Ray. Positions count characters.
+public type Part = Literal(value: Text) | Code(from: Integer, to: Integer)
+
+public type Kind = Name(word: Text) | Reserved(word: Text) | Whole(digits: Text) | Fraction(digits: Text) | Quoted(parts: List<Part>) | Symbol(mark: Text) | End
+
+public type Token { kind: Kind, start: Integer, end: Integer, newline: Boolean }
+
+public type Comment { start: Integer, end: Integer, text: Text, alone: Boolean }
+
+public type Lexed { tokens: List<Token>, comments: List<Comment> }
+
+public type Failure { at: Integer, message: Text }
+
+keywords = [
+  "type",
+  "function",
+  "fails",
+  "uses",
+  "return",
+  "fail",
+  "try",
+  "or",
+  "and",
+  "not",
+  "match",
+  "if",
+  "else",
+  "for",
+  "in",
+  "while",
+  "break",
+  "continue",
+  "mutable",
+  "import",
+  "public",
+  "test",
+  "expect",
+  "parallel",
+  "true",
+  "false",
+  "none",
+]
+
+pairs = ["=>", "==", "!=", "<=", ">="]
+
+marks = "()\{\}[],.:?=<>+-*/%|"
+
+type Cursor {
+  source: Text,
+  at: Integer,
+  limit: Integer,
+  /// A line ending was passed since the last token.
+  newline: Boolean,
+  /// Only spaces precede on this line.
+  blank: Boolean,
+  tokens: List<Token>,
+  comments: List<Comment>,
+}
+
+/// Reads `source` from `from` up to `to`.
+public function lex(source: Text, from: Integer, to: Integer): Lexed fails Failure {
+  mutable cursor = Cursor(source: source, at: from, limit: to, newline: false, blank: true, tokens: [], comments: [])
+  while cursor.at < cursor.limit {
+    try step(mutable cursor)
+  }
+  cursor.tokens.push(Token(kind: End, start: to, end: to, newline: true))
+  return Lexed(tokens: cursor.tokens, comments: cursor.comments)
+}
+
+/// The character `ahead` of the cursor; empty past the end.
+function peek(cursor: Cursor, ahead: Integer): Text {
+  at = cursor.at + ahead
+  if at >= cursor.limit {
+    return ""
+  }
+  return cursor.source.slice(from: at, to: at + 1)
+}
+
+function step(mutable cursor: Cursor) fails Failure {
+  c = peek(cursor, ahead: 0)
+  if c == " " or c == "\t" or c == "\r" or c == "\n" {
+    if c == "\n" {
+      cursor.newline = true
+      cursor.blank = true
+    }
+    cursor.at = cursor.at + 1
+    return
+  }
+  if c == ";" {
+    fail Failure(at: cursor.at, message: "Ray does not use `;`")
+  }
+  if c == "/" and peek(cursor, ahead: 1) == "/" {
+    comment(mutable cursor)
+    return
+  }
+  start = cursor.at
+  kind: Kind = try token(mutable cursor, c)
+  cursor.tokens.push(Token(kind: kind, start: start, end: cursor.at, newline: cursor.newline))
+  cursor.newline = false
+  cursor.blank = false
+}
+
+function comment(mutable cursor: Cursor) {
+  start = cursor.at
+  while cursor.at < cursor.limit and peek(cursor, ahead: 0) != "\n" {
+    cursor.at = cursor.at + 1
+  }
+  written = cursor.source.slice(from: start, to: cursor.at).trim()
+  cursor.comments.push(Comment(start: start, end: cursor.at, text: written, alone: cursor.blank))
+}
+
+function isDigit(c: Text): Boolean {
+  return c >= "0" and c <= "9"
+}
+
+function isLetter(c: Text): Boolean {
+  if c >= "a" and c <= "z" or c >= "A" and c <= "Z" or c == "_" {
+    return true
+  }
+  return c > "~" and c.matches("\\p\{L\}")
+}
+
+function token(mutable cursor: Cursor, c: Text): Kind fails Failure {
+  if isLetter(c) {
+    return word(mutable cursor)
+  }
+  if isDigit(c) {
+    return number(mutable cursor)
+  }
+  if c == "\"" {
+    return try quoted(mutable cursor)
+  }
+  two = "{c}{peek(cursor, ahead: 1)}"
+  if pairs.contains(two) {
+    cursor.at = cursor.at + 2
+    return Symbol(mark: two)
+  }
+  if marks.contains(c) {
+    cursor.at = cursor.at + 1
+    return Symbol(mark: c)
+  }
+  fail Failure(at: cursor.at, message: "unexpected character `{c}`")
+}
+
+function word(mutable cursor: Cursor): Kind {
+  start = cursor.at
+  while true {
+    c = peek(cursor, ahead: 0)
+    if not isLetter(c) and not isDigit(c) {
+      break
+    }
+    cursor.at = cursor.at + 1
+  }
+  found = cursor.source.slice(from: start, to: cursor.at)
+  return if keywords.contains(found) { Reserved(word: found) } else { Name(word: found) }
+}
+
+function digits(mutable cursor: Cursor) {
+  while true {
+    c = peek(cursor, ahead: 0)
+    if not isDigit(c) and c != "_" {
+      break
+    }
+    cursor.at = cursor.at + 1
+  }
+}
+
+function number(mutable cursor: Cursor): Kind {
+  start = cursor.at
+  digits(mutable cursor)
+  mutable fraction = false
+  if peek(cursor, ahead: 0) == "." and isDigit(peek(cursor, ahead: 1)) {
+    cursor.at = cursor.at + 1
+    digits(mutable cursor)
+    fraction = true
+  }
+  clean = cursor.source.slice(from: start, to: cursor.at).replace(from: "_", to: "")
+  return if fraction { Fraction(digits: clean) } else { Whole(digits: clean) }
+}
+
+/// A `"..."` literal with `\{code\}` interpolations.
+function quoted(mutable cursor: Cursor): Kind fails Failure {
+  unterminated = Failure(at: cursor.at, message: "unterminated text")
+  cursor.at = cursor.at + 1
+  mutable parts: List<Part> = []
+  mutable literal = ""
+  mutable dollar = false
+  while true {
+    c = peek(cursor, ahead: 0)
+    cursor.at = cursor.at + 1
+    afterDollar = dollar
+    dollar = c == "$"
+    if c == "" or c == "\n" {
+      fail unterminated
+    } else if c == "\"" {
+      if literal != "" or parts.length == 0 {
+        parts.push(Literal(value: literal))
+      }
+      return Quoted(parts: parts)
+    } else if c == "\\" {
+      written = peek(cursor, ahead: 0)
+      literal = "{literal}{try escaped(cursor, written: written, unterminated: unterminated)}"
+      cursor.at = cursor.at + 1
+    } else if c == "\{" {
+      if afterDollar {
+        fail Failure(at: cursor.at - 2, message: "interpolation is `\{value\}`, without `$`")
+      }
+      if literal != "" {
+        parts.push(Literal(value: literal))
+        literal = ""
+      }
+      parts.push(try code(mutable cursor, unterminated: unterminated))
+    } else {
+      literal = "{literal}{c}"
+    }
+  }
+  fail unterminated
+}
+
+function escaped(cursor: Cursor, written: Text, unterminated: Failure): Text fails Failure {
+  if written == "" {
+    fail unterminated
+  }
+  if written == "n" {
+    return "\n"
+  }
+  if written == "t" {
+    return "\t"
+  }
+  if written == "r" {
+    return "\r"
+  }
+  if "\"\\\{\}$".contains(written) {
+    return written
+  }
+  fail Failure(at: cursor.at - 1, message: "unknown escape")
+}
+
+/// Past the `\}` that closes an interpolation; the cursor is after its `\{`.
+function code(mutable cursor: Cursor, unterminated: Failure): Part fails Failure {
+  from = cursor.at
+  mutable depth = 1
+  mutable inside = false
+  while depth > 0 {
+    c = peek(cursor, ahead: 0)
+    if c == "" or c == "\n" {
+      fail unterminated
+    }
+    if c == "\"" {
+      inside = not inside
+    } else if c == "\{" and not inside {
+      depth = depth + 1
+    } else if c == "\}" and not inside {
+      depth = depth - 1
+    }
+    cursor.at = cursor.at + 1
+  }
+  return Code(from: from, to: cursor.at - 1)
+}

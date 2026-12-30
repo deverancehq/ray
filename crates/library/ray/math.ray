@@ -1,0 +1,59 @@
+public pi: Float = 3.141592653589793
+
+public function minimum<T: Ordered>(first: T, second: T): T {
+  if second < first {
+    return second
+  }
+  return first
+}
+
+public function maximum<T: Ordered>(first: T, second: T): T {
+  if second > first {
+    return second
+  }
+  return first
+}
+
+/// `value` kept between `lowest` and `highest`.
+public function clamp<T: Ordered>(value: T, lowest: T, highest: T): T {
+  return minimum(first: maximum(first: value, second: lowest), second: highest)
+}
+
+public function absolute<T: Number>(value: T): T {
+  zero = value - value
+  if value < zero {
+    return zero - value
+  }
+  return value
+}
+
+/// Adds every value to `start`.
+public function sum<T: Number>(values: List<T>, start: T): T {
+  mutable total = start
+  for value in values {
+    total = total + value
+  }
+  return total
+}
+
+public native function squareRoot(value: Float): Float
+
+public native function power(base: Float, exponent: Float): Float
+
+/// The natural logarithm.
+public native function logarithm(value: Float): Float
+
+public native function exponential(value: Float): Float
+
+/// Angles are in radians.
+public native function sine(angle: Float): Float
+
+public native function cosine(angle: Float): Float
+
+public native function tangent(angle: Float): Float
+
+public native function floor(value: Float): Integer
+
+public native function ceiling(value: Float): Integer
+
+public native function round(value: Float): Integer
