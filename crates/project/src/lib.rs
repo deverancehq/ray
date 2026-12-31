@@ -9,6 +9,7 @@ mod load;
 mod lock;
 pub mod manifest;
 mod resolve;
+pub mod test_cache;
 
 pub use cache::root as cache_directory;
 pub use incremental::{module_hashes, structure_hash, Incremental, ModuleHashes};

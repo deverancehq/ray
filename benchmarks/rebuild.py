@@ -74,6 +74,16 @@ def bench(rayline, work, env, label):
     cases["edit"] = edits
     cases["revert"] = reverts
     cases["test"] = tests
+    # Test verdict cache: cold, cached no-op and test after an edit.
+    shutil.rmtree(project / "target/ray/test-cache", ignore_errors=True)
+    cases["test_cold"] = [test()]
+    cases["test_cached"] = [test() for _ in range(RUNS)]
+    test_edits = []
+    for i in range(RUNS):
+        write(str(i + 1))
+        test_edits.append(test())
+        write("0")
+    cases["test_edit"] = test_edits
     return {name: {"median_ms": round(statistics.median(values) * 1000, 2), "runs": len(values)} for name, values in cases.items()}
 
 

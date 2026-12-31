@@ -14,8 +14,9 @@ const HELP: &str = "rayline: toolchain for Ray
                             builds without optimising and runs
   build [file] [--json] [-o path] [--explain-cost]
                             builds the optimised binary
-  test [file] [--json] [--only name]
-                            runs the `test` blocks, or one of them
+  test [file] [--json] [--all | --all-reaching] [--no-cache]
+       [--only name]...
+                            runs affected tests; pure unchanged ones use cache
   format [--check]          formats the code
   doc [name]                signatures and documentation
   explain <code>            why a kind of error exists, with an example

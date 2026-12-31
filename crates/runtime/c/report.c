@@ -81,7 +81,81 @@ static char *failure_text;
 static size_t failure_len, failure_cap;
 
 static const char *test_report_file(void) { return getenv("RAY_TEST_REPORT"); }
+static const char *test_results_file(void) { return getenv("RAY_TEST_RESULTS"); }
 static bool test_json(void) { return test_report_file() != 0; }
+
+/* Selected tests: u32 count little-endian, then u32 length + UTF-8 bytes each. */
+static int filter_state;
+static uint32_t filter_count;
+static char **filter_names;
+
+static uint32_t read_le32(FILE *in, bool *ok) {
+    unsigned char bytes[4];
+    if (fread(bytes, 1, 4, in) != 4) {
+        *ok = false;
+        return 0;
+    }
+    return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) | ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
+}
+
+static void load_filter(void) {
+    if (filter_state) return;
+    filter_state = -1;
+    const char *path = getenv("RAY_TEST_FILTER_FILE");
+    if (!path || !*path) return;
+    FILE *in = fopen(path, "rb");
+    if (!in) return;
+    bool ok = true;
+    uint32_t count = read_le32(in, &ok);
+    if (!ok || count > 1000000u) {
+        fclose(in);
+        return;
+    }
+    char **names = count ? calloc(count, sizeof(char *)) : 0;
+    if (count && !names) {
+        fclose(in);
+        return;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t len = read_le32(in, &ok);
+        if (!ok || len > (64u << 20)) {
+            ok = false;
+            break;
+        }
+        char *name = malloc((size_t)len + 1);
+        if (!name) {
+            ok = false;
+            break;
+        }
+        if (fread(name, 1, (size_t)len, in) != (size_t)len) {
+            free(name);
+            ok = false;
+            break;
+        }
+        name[len] = 0;
+        names[i] = name;
+    }
+    fclose(in);
+    if (!ok) {
+        if (names) {
+            for (uint32_t i = 0; i < count; i++) free(names[i]);
+            free(names);
+        }
+        return;
+    }
+    filter_names = names;
+    filter_count = count;
+    filter_state = 1;
+}
+
+static bool test_allowed(const char *name) {
+    load_filter();
+    if (filter_state != 1) return true;
+    for (uint32_t i = 0; i < filter_count; i++) {
+        if (strcmp(filter_names[i], name) == 0) return true;
+    }
+    return false;
+}
 
 static void add_failure(const char *at, const char *text, size_t length) {
     size_t need = strlen(at) + 2 + length + 2;
@@ -163,7 +237,16 @@ static void write_json_string(FILE *out, const char *text, size_t length) {
     fputc('"', out);
 }
 
+static void write_result(FILE *out, const char *name, bool failed) {
+    fputs("{\"name\":", out);
+    write_json_string(out, name ? name : "", name ? strlen(name) : 0);
+    fprintf(out, ",\"status\":\"%s\",\"message\":", failed ? "failed" : "passed");
+    write_json_string(out, failure_text ? failure_text : "", failure_len);
+    fputs("}\n", out);
+}
+
 void ray_test_run(const char *name, int64_t (*run)(void)) {
+    if (!test_allowed(name)) return;
     ray_test_begin(name);
     jmp_buf back;
     if (setjmp(back)) {
@@ -189,17 +272,21 @@ void ray_test_end(void) {
     if (path) {
         FILE *out = fopen(path, "a");
         if (out) {
-            fputs("{\"name\":", out);
-            write_json_string(out, current ? current : "", current ? strlen(current) : 0);
-            fprintf(out, ",\"status\":\"%s\",\"message\":", current_failed ? "failed" : "passed");
-            write_json_string(out, failure_text ? failure_text : "", failure_len);
-            fputs("}\n", out);
+            write_result(out, current, current_failed);
             fclose(out);
         }
     } else if (current_failed) {
         /* The human report was already written while the test ran. */
     } else {
         printf("ok     %s\n", current);
+    }
+    const char *results = test_results_file();
+    if (results && !(path && strcmp(results, path) == 0)) {
+        FILE *out = fopen(results, "a");
+        if (out) {
+            write_result(out, current, current_failed);
+            fclose(out);
+        }
     }
 }
 
