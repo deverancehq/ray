@@ -105,6 +105,8 @@ pub type Declared<'a> = (usize, &'a [ray_syntax::ast::Field]);
 
 pub struct Env<'a> {
     pub input: &'a Input,
+    /// Modules whose bodies are trusted without checking this run.
+    pub unchanged: std::collections::HashSet<usize>,
     /// Type parameter names in scope.
     pub type_params: HashMap<String, Type>,
     /// Generic type to its opaque parameters.
@@ -190,6 +192,7 @@ impl<'a> Env<'a> {
     pub fn new(input: &'a Input) -> Self {
         Env {
             input,
+            unchanged: input.unchanged.clone(),
             type_params: HashMap::new(),
             generic_types: HashMap::new(),
             instances: HashMap::new(),

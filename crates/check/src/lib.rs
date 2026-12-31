@@ -49,20 +49,44 @@ pub fn check(input: &Input) -> (Option<Program>, Diagnostics) {
 
 /// With `strict`, unused parameters and `_` locals are also reported as warnings.
 pub fn check_with(input: &Input, strict: bool) -> (Option<Program>, Diagnostics) {
-    let env = run_env(input, None, strict, false);
+    let env = run_env_unchanged(input, None, strict, false, None);
+    let (program, diagnostics, _) = finish(env);
+    (program, diagnostics)
+}
+
+/// Like `check_with`, trusting the bodies of `unchanged` modules.
+pub fn check_with_unchanged(
+    input: &Input,
+    strict: bool,
+    unchanged: std::collections::HashSet<usize>,
+) -> (Option<Program>, Diagnostics) {
+    let env = run_env_unchanged(input, None, strict, false, Some(unchanged));
     let (program, diagnostics, _) = finish(env);
     (program, diagnostics)
 }
 
 /// Also records what every name means, for editors.
 pub fn analyse(input: &Input) -> (Diagnostics, index::Index) {
-    let env = run_env(input, Some(index::Index::default()), false, false);
+    let env = run_env_unchanged(input, Some(index::Index::default()), false, false, None);
     let (_, diagnostics, index) = finish(env);
     (diagnostics, index.unwrap_or_default())
 }
 
 fn run_env<'a>(input: &'a Input, index: Option<index::Index>, strict: bool, collect_audit: bool) -> env::Env<'a> {
+    run_env_unchanged(input, index, strict, collect_audit, None)
+}
+
+fn run_env_unchanged<'a>(
+    input: &'a Input,
+    index: Option<index::Index>,
+    strict: bool,
+    collect_audit: bool,
+    unchanged: Option<std::collections::HashSet<usize>>,
+) -> env::Env<'a> {
     let mut env = env::Env::new(input);
+    if let Some(unchanged) = unchanged {
+        env.unchanged = unchanged;
+    }
     env.index = index;
     env.strict = strict;
     env.collect_audit = collect_audit;

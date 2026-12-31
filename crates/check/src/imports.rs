@@ -4,7 +4,7 @@ use ray_source::{Diagnostic, Span};
 pub fn check_unused(env: &mut Env) {
     let mut unused = Vec::new();
     for (module, imports) in env.imports.iter().enumerate() {
-        if env.input.unchanged.contains(&module) {
+        if env.unchanged.contains(&module) {
             continue;
         }
         for (prefix, (_, span)) in imports {
@@ -23,7 +23,7 @@ pub fn check_unused(env: &mut Env) {
     let mut names: Vec<(&String, Span, Span)> = env
         .imported
         .iter()
-        .filter(|((module, _), imported)| !imported.used && !env.input.unchanged.contains(module))
+        .filter(|((module, _), imported)| !imported.used && !env.unchanged.contains(module))
         .map(|((_, name), imported)| (name, imported.span, imported.removal))
         .collect();
     names.sort_by_key(|n| (n.1.file, n.1.start));

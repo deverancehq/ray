@@ -2,11 +2,13 @@
 mod artifact;
 mod driver;
 mod frontend;
+mod manifest;
 mod objects;
 pub mod profile;
+mod shards;
 
-pub use driver::{compile, compile_with, restore_artifact, Profile};
-pub use frontend::{check, check_with, open, project, report, Target};
+pub use driver::{compile, compile_with, restore_artifact, restore_prepared, Profile};
+pub use frontend::{check, check_with, open, prepare_project, project, report, Prepared, Target};
 pub use ray_check::{AuditDynamic, AuditFunction, AuditPackage, AuditReport};
 pub use ray_codegen::Entry;
 

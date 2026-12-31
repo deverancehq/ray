@@ -30,7 +30,7 @@ pub fn check_all(env: &mut Env) {
     // Each constant once, so that unused ones are checked too.
     for id in 0..env.constants.len() {
         let constant = env.constants[id];
-        if !input.unchanged.contains(&constant.module) {
+        if !env.unchanged.contains(&constant.module) {
             FnContext::bare(env, constant.module).constant(id, constant.name_span);
         }
     }
@@ -45,7 +45,7 @@ pub fn check_all(env: &mut Env) {
                     let opaque: Vec<Type> = generic.params.iter().map(|p| Type::Named(*p)).collect();
                     crate::generics::bind(env, &f.type_params, &opaque);
                 }
-                let unchanged = input.unchanged.contains(&index);
+                let unchanged = env.unchanged.contains(&index);
                 if f.native {
                     // Generic ones are built per instance.
                     if generic.is_none() {
@@ -55,6 +55,15 @@ pub fn check_all(env: &mut Env) {
                     foreign(env, id, f, signature);
                 } else if !unchanged {
                     function(env, index, id, f, signature);
+                } else {
+                    let (params, ret, fails) = {
+                        let signature = &env.signatures[id];
+                        (signature.params.len(), signature.ret.clone(), signature.fails.clone())
+                    };
+                    let function = &mut env.program.functions[id];
+                    function.params = vec![usize::MAX; params];
+                    function.ret = ret;
+                    function.fails = fails;
                 }
                 env.type_params.clear();
                 if generic.is_some() {
@@ -73,8 +82,23 @@ pub fn check_all(env: &mut Env) {
     for (index, module) in input.modules.iter().enumerate() {
         for item in &module.ast.items {
             let ItemKind::Test(f) = &item.kind else { continue };
-            if input.packages[module.package].tests && !input.unchanged.contains(&index) {
+            if !input.packages[module.package].tests {
+                continue;
+            }
+            if !env.unchanged.contains(&index) {
                 test(env, index, f);
+            } else if !f.name.starts_with(EXAMPLE) {
+                let id = env.program.functions.len();
+                env.program.functions.push(ray_hir::Function {
+                    name: f.name.clone(),
+                    params: Vec::new(),
+                    locals: Vec::new(),
+                    ret: Type::Unit,
+                    fails: Some(Type::Unknown),
+                    body: Default::default(),
+                    span: f.name_span,
+                });
+                env.program.tests.push(Test { name: f.name.clone(), function: id });
             }
         }
     }
@@ -110,7 +134,7 @@ fn field_defaults(env: &mut Env) -> bool {
         let open = crate::generics::mentions(env, &Type::Named(id), &env.opaques);
         for (variant, types) in variants {
             let Some(&(module, fields)) = env.field_defaults.get(&(template, variant)) else { continue };
-            if env.input.unchanged.contains(&module) {
+            if env.unchanged.contains(&module) {
                 continue;
             }
             for (position, (field, ty)) in fields.iter().zip(types).enumerate() {

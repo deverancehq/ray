@@ -19,7 +19,7 @@ use std::collections::HashSet;
 
 pub use debug::Position;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Entry {
     Main,
     Tests,
@@ -41,7 +41,7 @@ pub fn reachable_functions(program: &Program, entry: Entry) -> Vec<usize> {
     (0..program.functions.len()).filter(|index| seen[*index]).collect()
 }
 
-fn is_test(program: &Program, index: usize, entry: Entry) -> bool {
+pub fn is_test(program: &Program, index: usize, entry: Entry) -> bool {
     entry == Entry::Tests && program.tests.iter().any(|t| t.function == index)
 }
 
@@ -74,7 +74,7 @@ fn declare_others(
 fn emitter<'a>(
     program: &'a Program,
     module: &'a mut ir::Module,
-    location: &'a dyn Fn(Span) -> String,
+    location: &'a (dyn Fn(Span) -> String + Sync),
     position: Option<Position<'a>>,
     cost: bool,
 ) -> Emitter<'a> {
@@ -83,7 +83,12 @@ fn emitter<'a>(
 
 /// `location` renders a span as `file:line` for runtime messages; with a
 /// `position`, the binary also carries what a debugger needs.
-pub fn emit(program: &Program, entry: Entry, location: &dyn Fn(Span) -> String, position: Option<Position>) -> String {
+pub fn emit(
+    program: &Program,
+    entry: Entry,
+    location: &(dyn Fn(Span) -> String + Sync),
+    position: Option<Position>,
+) -> String {
     emit_with_cost(program, entry, location, position, false)
 }
 
@@ -91,7 +96,7 @@ pub fn emit(program: &Program, entry: Entry, location: &dyn Fn(Span) -> String, 
 pub fn emit_with_cost(
     program: &Program,
     entry: Entry,
-    location: &dyn Fn(Span) -> String,
+    location: &(dyn Fn(Span) -> String + Sync),
     position: Option<Position>,
     cost: bool,
 ) -> String {
@@ -113,12 +118,55 @@ pub fn emit_with_cost(
     module.finish()
 }
 
+/// Emits one shard with the given reachable functions, declaring all others.
+pub fn emit_shard(
+    program: &Program,
+    entry: Entry,
+    location: &(dyn Fn(Span) -> String + Sync),
+    position: Option<Position>,
+    cost: bool,
+    reachable: &[usize],
+    group: &[usize],
+) -> String {
+    let mut module = ir::Module::default();
+    module.debug = position.map(|_| Default::default());
+    let defined: HashSet<usize> = group.iter().copied().collect();
+    declare_others(&mut module, program, entry, reachable, &defined);
+    let mut emitter = emitter(program, &mut module, location, position, cost);
+    for &index in group {
+        let function = &program.functions[index];
+        let mode = if is_test(program, index, entry) { Mode::Test } else { Mode::Normal };
+        emitter.function(index, function, mode);
+    }
+    module.finish()
+}
+
+/// Emits the final module with C `main` and the test table.
+pub fn emit_glue(
+    program: &Program,
+    entry: Entry,
+    location: &(dyn Fn(Span) -> String + Sync),
+    position: Option<Position>,
+    cost: bool,
+    reachable: &[usize],
+) -> String {
+    let mut glue = ir::Module::default();
+    glue.debug = position.map(|_| Default::default());
+    declare_others(&mut glue, program, entry, reachable, &HashSet::new());
+    let mut emitter = emitter(program, &mut glue, location, position, cost);
+    match entry {
+        Entry::Main => emitter.main(),
+        Entry::Tests => emitter.test_main(),
+    }
+    glue.finish()
+}
+
 /// Emits one module per chunk of reachable functions plus a final glue module
 /// defining C `main`. Function indices stay stable, so unchanged shards hit.
 pub fn emit_shards(
     program: &Program,
     entry: Entry,
-    location: &dyn Fn(Span) -> String,
+    location: &(dyn Fn(Span) -> String + Sync),
     position: Option<Position>,
     cost: bool,
     chunk: usize,
@@ -127,26 +175,8 @@ pub fn emit_shards(
     let reachable = reachable_functions(program, entry);
     let mut modules = Vec::new();
     for group in reachable.chunks(chunk) {
-        let mut module = ir::Module::default();
-        module.debug = position.map(|_| Default::default());
-        let defined: HashSet<usize> = group.iter().copied().collect();
-        declare_others(&mut module, program, entry, &reachable, &defined);
-        let mut emitter = emitter(program, &mut module, location, position, cost);
-        for &index in group {
-            let function = &program.functions[index];
-            let mode = if is_test(program, index, entry) { Mode::Test } else { Mode::Normal };
-            emitter.function(index, function, mode);
-        }
-        modules.push(module.finish());
+        modules.push(emit_shard(program, entry, location, position, cost, &reachable, group));
     }
-    let mut glue = ir::Module::default();
-    glue.debug = position.map(|_| Default::default());
-    declare_others(&mut glue, program, entry, &reachable, &HashSet::new());
-    let mut emitter = emitter(program, &mut glue, location, position, cost);
-    match entry {
-        Entry::Main => emitter.main(),
-        Entry::Tests => emitter.test_main(),
-    }
-    modules.push(glue.finish());
+    modules.push(emit_glue(program, entry, location, position, cost, &reachable));
     modules
 }

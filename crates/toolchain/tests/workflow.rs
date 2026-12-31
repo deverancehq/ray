@@ -214,6 +214,42 @@ fn shard_object_cache_reuses_unchanged_functions() {
 }
 
 #[test]
+fn manifest_incremental_build_and_structural_fallback() {
+    let sandbox = Sandbox::new("workflow-manifest");
+    sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
+    let math = |body: &str| format!("public function value(x: Integer): Integer {{\n  return {body}\n}}\n");
+    let main =
+        "import console\nimport source.math\n\nfunction main() uses console {\n  console.write(math.value(21))\n}\n";
+    sandbox.write("source/math.ray", &math("x * 2"));
+    sandbox.write("source/main.ray", main);
+    let env = [("RAYLINE_SHARD_SIZE", "1")];
+    let binary = sandbox.path.join("target/ray/release/demo");
+    let build = |expected: &str, edit: &dyn Fn(&std::process::Output) -> Value| {
+        let output = sandbox.rayline_with(".", &["build", "--self-profile-json"], &env);
+        assert!(output.status.success(), "{}", text(&output));
+        let run = std::process::Command::new(&binary).output().expect("run");
+        assert_eq!(String::from_utf8_lossy(&run.stdout), expected);
+        edit(&output)
+    };
+    let first = build("42\n", &profile);
+    assert!(first["metrics"]["incremental"].is_null(), "{first}");
+
+    sandbox.write("source/math.ray", &math("x + x"));
+    let edited = build("42\n", &profile);
+    assert_eq!(edited["metrics"]["incremental"], 1, "{edited}");
+    assert!(edited["metrics"]["shard_hits"].as_i64().is_some_and(|n| n > 0), "{edited}");
+
+    // A signature change is structural and must take the full-build fallback.
+    sandbox.write("source/math.ray", "public function value(x: Integer, y: Integer): Integer {\n  return x + y\n}\n");
+    sandbox.write(
+        "source/main.ray",
+        "import console\nimport source.math\n\nfunction main() uses console {\n  console.write(math.value(x: 20, y: 2))\n}\n",
+    );
+    let fallback = build("22\n", &profile);
+    assert!(fallback["metrics"]["incremental"].is_null(), "{fallback}");
+}
+
+#[test]
 fn foreign_functions_call_c_and_need_the_ffi_permission() {
     let sandbox = Sandbox::new("workflow-ffi");
     sandbox.write(

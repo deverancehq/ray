@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 /// The file, line and column a span starts at.
-pub type Position<'a> = &'a dyn Fn(ray_source::Span) -> (String, u32, u32);
+pub type Position<'a> = &'a (dyn Fn(ray_source::Span) -> (String, u32, u32) + Sync);
 
 #[derive(Default)]
 pub struct Debug {

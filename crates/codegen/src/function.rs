@@ -7,7 +7,7 @@ use std::collections::HashMap;
 pub struct Emitter<'a> {
     pub program: &'a Program,
     pub module: &'a mut Module,
-    pub location: &'a dyn Fn(Span) -> String,
+    pub location: &'a (dyn Fn(Span) -> String + Sync),
     pub position: Option<crate::debug::Position<'a>>,
     pub descriptors: HashMap<Type, String>,
     /// Count copies at run time through `ray_retain`.

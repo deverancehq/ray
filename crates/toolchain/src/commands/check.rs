@@ -16,10 +16,42 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let flags = ["--json", "--fix", "--full", "--strict"];
     let rest: Vec<String> = args.iter().filter(|a| !flags.contains(&a.as_str())).cloned().collect();
     let file = super::file_argument(&rest)?;
+    let no_cache = std::env::var_os("RAYLINE_NO_CACHE").is_some();
+    let mut prepared = (file.is_none() && !fix && !no_cache)
+        .then(|| compiler::profile::time("load", compiler::prepare_project))
+        .transpose()?;
+    if let Some(project) = &prepared {
+        if !full {
+            if let Some(count) = load_state(&project.root, &project.fingerprint, strict) {
+                if json {
+                    super::emit_json(serde_json::json!({"ok": true, "diagnostics": []}));
+                } else {
+                    println!("no errors ({count} of {count} modules unchanged)");
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+        }
+    }
     for round in 0.. {
-        let mut target = compiler::open(file.as_deref())?;
+        let mut target = match prepared.take() {
+            Some(project) if file.is_none() && !full && !strict => {
+                compiler::profile::time("load", || project.open_check())?
+            }
+            Some(project) => compiler::profile::time("load", || project.open())?,
+            None => compiler::open(file.as_deref())?,
+        };
         // Only projects keep a cache; a lone file is always checked whole.
-        let cache = (file.is_none() && !full && !strict).then(|| Incremental::plan(&target.root, &mut target.loaded));
+        let mut cache = (file.is_none() && !full && !strict)
+            .then(|| compiler::profile::time("incremental", || Incremental::plan(&target.root, &mut target.loaded)));
+        if cache.is_some()
+            && target.loaded.slim.iter().enumerate().any(|(index, slim)| {
+                *slim && index < target.loaded.input.modules.len() && !target.loaded.input.unchanged.contains(&index)
+            })
+        {
+            target = compiler::open(None)?;
+            cache =
+                Some(compiler::profile::time("incremental", || Incremental::plan(&target.root, &mut target.loaded)));
+        }
         let (_, diagnostics) = compiler::check_with(&target.loaded, strict);
         if let Some(cache) = &cache {
             cache.save(&failed_modules(&target, &diagnostics));
@@ -27,6 +59,10 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         let input = &target.loaded.input;
         let skipped =
             input.unchanged.iter().filter(|&&m| Some(input.modules[m].package) != input.library_package).count();
+        let total = input.modules.iter().filter(|m| Some(m.package) != input.library_package).count();
+        if diagnostics.is_empty() && file.is_none() && !fix && !no_cache {
+            save_state(&target.root, &target.fingerprint, strict, total);
+        }
         if fix && round < ROUNDS && apply(&target, &diagnostics)? {
             continue;
         }
@@ -40,8 +76,6 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
             }));
         } else if diagnostics.is_empty() {
             if skipped > 0 {
-                let input = &target.loaded.input;
-                let total = input.modules.iter().filter(|m| Some(m.package) != input.library_package).count();
                 println!("no errors ({skipped} of {total} modules unchanged)");
             } else {
                 println!("no errors");
@@ -97,4 +131,36 @@ fn apply(target: &compiler::Target, diagnostics: &[Diagnostic]) -> Result<bool, 
         std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(changed)
+}
+
+const STATE_VERSION: &str = "# rayline-check-state-v1";
+
+fn state_path(root: &std::path::Path) -> PathBuf {
+    root.join("target/ray/check-state")
+}
+
+fn load_state(root: &std::path::Path, fingerprint: &str, strict: bool) -> Option<usize> {
+    let text = std::fs::read_to_string(state_path(root)).ok()?;
+    let mut lines = text.lines();
+    if lines.next()? != STATE_VERSION || lines.next()? != fingerprint {
+        return None;
+    }
+    let strict_line = lines.next()?;
+    if strict_line != format!("strict={}", strict as u8) {
+        return None;
+    }
+    lines.next()?.strip_prefix("count=")?.parse().ok()
+}
+
+fn save_state(root: &std::path::Path, fingerprint: &str, strict: bool, count: usize) {
+    let path = state_path(root);
+    let Some(parent) = path.parent() else { return };
+    if std::fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let text = format!("{STATE_VERSION}\n{fingerprint}\nstrict={}\ncount={count}\n", strict as u8);
+    let temporary = path.with_extension(format!("tmp.{}", std::process::id()));
+    if std::fs::write(&temporary, text).is_ok() && std::fs::rename(&temporary, &path).is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
 }

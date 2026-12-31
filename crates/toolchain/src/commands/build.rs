@@ -16,8 +16,35 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         output = Some(PathBuf::from(args.remove(at + 1)));
         args.remove(at);
     }
-    let target = open(super::file_argument(&args)?.as_deref())?;
-    let binary = output.unwrap_or_else(|| super::output_path(&target, "release"));
+    let file = super::file_argument(&args)?;
+    let mut prepared = None;
+    let (target, binary) = if file.is_none() && !explain {
+        let project = ray_compiler::profile::time("load", ray_compiler::prepare_project)?;
+        let binary = output.clone().unwrap_or_else(|| project.output_path("release"));
+        if ray_compiler::restore_prepared(&project, Entry::Main, Profile::Release, &binary, None, false)? {
+            if json {
+                super::emit_json(json!({
+                    "ok": true,
+                    "diagnostics": [],
+                    "output": binary.display().to_string(),
+                    "copyPlan": null,
+                }));
+            } else {
+                println!("{}", binary.display());
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        prepared = Some(project);
+        (None, binary)
+    } else {
+        let target = open(file.as_deref())?;
+        let binary = output.unwrap_or_else(|| super::output_path(&target, "release"));
+        (Some(target), binary)
+    };
+    let target = match prepared {
+        Some(project) => ray_compiler::profile::time("load", || project.open())?,
+        None => target.expect("a target or a prepared project"),
+    };
     if json {
         let cached = ray_compiler::restore_artifact(&target, Entry::Main, Profile::Release, &binary, None, false)?;
         if !cached {

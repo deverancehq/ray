@@ -1,11 +1,13 @@
 //! Checked program to native binary through clang.
 use crate::artifact;
-use crate::frontend::{self, Target};
+use crate::frontend::{self, Prepared, Target};
 use crate::objects;
 use crate::profile;
 use ray_codegen::Entry;
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 #[derive(Clone, Copy)]
 pub enum Profile {
@@ -30,7 +32,7 @@ fn entry_name(entry: Entry) -> &'static str {
 fn profile_flags(profile: Profile) -> (&'static [&'static str], &'static [&'static str]) {
     match profile {
         Profile::Debug => (&["-O0"], &["-O2"]),
-        Profile::Release => (&["-O3", "-flto"], &["-O3", "-flto"]),
+        Profile::Release => (&["-O1"], &["-O3"]),
     }
 }
 
@@ -52,6 +54,25 @@ fn recipe(profile: Profile, entry: Entry, only: Option<&str>, cost: bool) -> Res
         only.unwrap_or(""),
         sanitize.join(",")
     ))
+}
+
+/// Returns true when a verified cached binary was restored from a pre-parse fingerprint.
+pub fn restore_prepared(
+    prepared: &Prepared,
+    entry: Entry,
+    profile: Profile,
+    output: &Path,
+    only: Option<&str>,
+    cost: bool,
+) -> Result<bool, String> {
+    if std::env::var_os("RAYLINE_NO_CACHE").is_some() {
+        return Ok(false);
+    }
+    let recipe = recipe(profile, entry, only, cost)?;
+    let key = profile::time("artifact_key", || artifact::key_for(&prepared.name, &prepared.fingerprint, &recipe));
+    let hit = profile::time("artifact_lookup", || artifact::restore_at(&prepared.root, &key, output));
+    profile::metric("artifact_hit", hit as i64);
+    Ok(hit)
 }
 
 /// Returns true when a verified cached binary was restored to `output`.
@@ -99,7 +120,26 @@ pub fn compile_with(
         return Ok(true);
     }
     profile::metric("artifact_hit", 0);
-    let (program, diagnostics) = profile::time("check", || frontend::check(&target.loaded));
+    let (optimisation, runtime_flags) = profile_flags(profile);
+    let sanitize = sanitize_flags();
+    let shard_size: usize = std::env::var("RAYLINE_SHARD_SIZE").ok().and_then(|v| v.parse().ok()).unwrap_or(64);
+    let request = crate::manifest::Request {
+        recipe: &recipe,
+        entry,
+        profile,
+        output,
+        only,
+        cost,
+        key: &key,
+        optimisation,
+        runtime_flags,
+        sanitize,
+        shard_size,
+    };
+    if profile::time("manifest", || crate::manifest::try_incremental(target, &request))? {
+        return Ok(true);
+    }
+    let (program, diagnostics) = frontend::check(&target.loaded);
     let Some(mut program) = program else {
         frontend::report(&target.loaded.map, &diagnostics);
         return Ok(false);
@@ -125,12 +165,9 @@ pub fn compile_with(
     };
     let debugging = matches!(profile, Profile::Debug).then_some(&position as ray_codegen::Position);
     let links = program.links.clone();
-    let (optimisation, runtime_flags) = profile_flags(profile);
-    let sanitize = sanitize_flags();
     let reachable = ray_codegen::reachable_functions(&program, entry);
     profile::metric("program_functions", program.functions.len() as i64);
     profile::metric("functions", reachable.len() as i64);
-    let shard_size: usize = std::env::var("RAYLINE_SHARD_SIZE").ok().and_then(|v| v.parse().ok()).unwrap_or(256);
     let sharded = std::env::var_os("RAYLINE_NO_CACHE").is_none() && shard_size > 0 && reachable.len() > shard_size;
     let cache = ray_project::cache_directory()?;
     let runtime = profile::time("runtime", || ray_runtime::objects(&cache, &[runtime_flags, sanitize].concat()))?;
@@ -138,16 +175,99 @@ pub fn compile_with(
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", output.display()))?;
     }
     let result = if sharded {
-        let modules = profile::time("codegen", || {
-            ray_codegen::emit_shards(&program, entry, &location, debugging, cost, shard_size)
+        let hashes = profile::time("hashes", || ray_project::module_hashes(&target.root, &target.loaded));
+        let keys = profile::time("shard_keys", || {
+            crate::shards::Keys::new(
+                &program,
+                entry,
+                target,
+                &hashes,
+                &reachable,
+                debugging.is_some(),
+                cost,
+                optimisation,
+                sanitize,
+            )
+        })?;
+        let groups: Vec<Vec<usize>> = profile::time("shard_groups", || {
+            crate::manifest::shard_groups(&target.loaded, &program, &reachable, shard_size)
         });
-        profile::metric("shards", modules.len() as i64);
-        profile::metric("ir_bytes", modules.iter().map(String::len).sum::<usize>() as i64);
+        let mut keys_by_slot: Vec<String> = groups.iter().map(|group| keys.shard(&program, group.as_slice())).collect();
+        keys_by_slot.push(keys.glue());
+        let glue_slot = groups.len();
+        let mut objects_by_slot: Vec<Option<std::path::PathBuf>> = vec![None; keys_by_slot.len()];
+        let mut misses: Vec<(usize, String)> = Vec::new();
+        let mut shard_hits = 0usize;
+        for (slot, key) in keys_by_slot.iter().enumerate() {
+            if let Some(object) = objects::cached_shard(key, &cache) {
+                objects_by_slot[slot] = Some(object);
+                shard_hits += 1;
+            } else {
+                misses.push((slot, key.clone()));
+            }
+        }
+        let shard_misses = misses.len();
+        let emit_one = |slot: usize| {
+            if slot == glue_slot {
+                ray_codegen::emit_glue(&program, entry, &location, debugging, cost, &reachable)
+            } else {
+                ray_codegen::emit_shard(&program, entry, &location, debugging, cost, &reachable, &groups[slot])
+            }
+        };
+        let mut emitted: Vec<(usize, String)> = Vec::with_capacity(shard_misses);
+        if shard_misses > 1 {
+            let next = AtomicUsize::new(0);
+            let done = Mutex::new(Vec::with_capacity(shard_misses));
+            let workers = ray_runtime::jobs(shard_misses);
+            profile::time("codegen", || {
+                std::thread::scope(|scope| {
+                    for _ in 0..workers {
+                        scope.spawn(|| loop {
+                            let index = next.fetch_add(1, Ordering::Relaxed);
+                            if index >= misses.len() {
+                                break;
+                            }
+                            let ir = emit_one(misses[index].0);
+                            if let Ok(mut done) = done.lock() {
+                                done.push((index, ir));
+                            }
+                        });
+                    }
+                });
+            });
+            emitted = done.into_inner().map_err(|_| "codegen lock poisoned".to_string())?;
+            emitted.sort_by_key(|entry| entry.0);
+        } else if let Some((slot, _)) = misses.first() {
+            let ir = profile::time("codegen", || emit_one(*slot));
+            emitted.push((0, ir));
+        }
+        let mut irs: Vec<String> = Vec::with_capacity(shard_misses);
+        let mut miss_slots: Vec<usize> = Vec::with_capacity(shard_misses);
+        let mut miss_keys: Vec<String> = Vec::with_capacity(shard_misses);
+        let mut emitted_bytes = 0usize;
+        for (ir, (slot, key)) in emitted.into_iter().map(|(_, ir)| ir).zip(misses) {
+            emitted_bytes += ir.len();
+            irs.push(ir);
+            miss_slots.push(slot);
+            miss_keys.push(key);
+        }
+        debug_assert_eq!(irs.len(), shard_misses);
+        profile::metric("shards", keys_by_slot.len() as i64);
+        profile::metric("shard_hits", shard_hits as i64);
+        profile::metric("shard_misses", shard_misses as i64);
+        profile::metric("ir_bytes", emitted_bytes as i64);
         let compile_flags: Vec<&str> = optimisation.iter().chain(sanitize.iter()).copied().collect();
-        let (shard_objects, object_hits, object_misses) =
-            profile::time("object_compile", || objects::compile_all(&modules, &compile_flags, &cache))?;
-        profile::metric("object_hits", object_hits as i64);
-        profile::metric("object_misses", object_misses as i64);
+        let (compiled, internal_hits, internal_misses) =
+            profile::time("object_compile", || objects::compile_all_keyed(&irs, &compile_flags, &cache))?;
+        for ((path, _hit, ir_key), (slot, shard_key)) in compiled.into_iter().zip(miss_slots.into_iter().zip(miss_keys))
+        {
+            let _ = objects::store_shard(&shard_key, &ir_key, &cache);
+            objects_by_slot[slot] = Some(path);
+        }
+        let shard_objects: Vec<std::path::PathBuf> =
+            objects_by_slot.into_iter().map(|object| object.expect("every shard compiled or cached")).collect();
+        profile::metric("object_hits", (shard_hits + internal_hits) as i64);
+        profile::metric("object_misses", internal_misses as i64);
         let mut clang = Command::new("clang");
         clang
             .args(optimisation)
@@ -157,8 +277,22 @@ pub fn compile_with(
             .args(&runtime)
             .args(ray_runtime::LIBRARIES);
         add_links(&mut clang, &links);
-        profile::time("clang", || clang.arg("-o").arg(output).output())
-            .map_err(|e| format!("could not run clang (is it installed?): {e}"))?
+        let result = profile::time("clang", || clang.arg("-o").arg(output).output())
+            .map_err(|e| format!("could not run clang (is it installed?): {e}"))?;
+        if result.status.success() && only.is_none() {
+            crate::manifest::save_from_build(
+                &target.root,
+                &recipe,
+                shard_size,
+                target,
+                &program,
+                &hashes,
+                keys.meta(),
+                &reachable,
+                &groups,
+            );
+        }
+        result
     } else {
         let ir = profile::time("codegen", || ray_codegen::emit_with_cost(&program, entry, &location, debugging, cost));
         profile::metric("shards", 1);

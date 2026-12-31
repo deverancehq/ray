@@ -1,6 +1,6 @@
 //! From a directory or file to a checked program.
 use ray_hir::Program;
-use ray_project::{load, load_file, resolve, Loaded};
+use ray_project::{load, load_file, resolve, Graph, Loaded};
 use ray_source::{render_human, Diagnostic, Diagnostics, SourceMap};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,43 @@ pub struct Target {
     /// Where build outputs go.
     pub root: PathBuf,
     pub name: String,
+    /// Content identity of the project before parsing; artifact keys use it.
+    pub fingerprint: String,
     pub loaded: Loaded,
+}
+
+/// A project whose sources were fingerprinted without parsing them.
+pub struct Prepared {
+    pub root: PathBuf,
+    pub name: String,
+    pub fingerprint: String,
+    graph: Graph,
+}
+
+impl Prepared {
+    pub fn output_path(&self, kind: &str) -> PathBuf {
+        self.root.join("target/ray").join(kind).join(&self.name)
+    }
+
+    pub fn open(self) -> Result<Target, String> {
+        let loaded = load(&self.graph)?;
+        Ok(Target { root: self.root, name: self.name, fingerprint: self.fingerprint, loaded })
+    }
+
+    /// Loads through the check-only AST cache.
+    pub fn open_check(self) -> Result<Target, String> {
+        let loaded = ray_project::load_check(&self.graph)?;
+        Ok(Target { root: self.root, name: self.name, fingerprint: self.fingerprint, loaded })
+    }
+}
+
+/// Resolves and fingerprints a project without reading or parsing its sources.
+pub fn prepare_project() -> Result<Prepared, String> {
+    let directory = project()?;
+    let graph = resolve(&directory)?;
+    let name = graph.packages.iter().find(|p| p.directory == directory).map_or("main".into(), |p| p.name.clone());
+    let fingerprint = ray_project::fingerprint::project(&graph)?;
+    Ok(Prepared { root: directory, name, fingerprint, graph })
 }
 
 /// `file` is a lone `.ray` program; otherwise the project containing `.`.
@@ -21,12 +57,11 @@ fn open_inner(file: Option<&Path>) -> Result<Target, String> {
     if let Some(file) = file {
         let root = file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf();
         let name = file.file_stem().map_or("main".into(), |s| s.to_string_lossy().into_owned());
-        return Ok(Target { root, name, loaded: load_file(file)? });
+        let loaded = load_file(file)?;
+        let fingerprint = ray_project::fingerprint::loaded(&loaded);
+        return Ok(Target { root, name, fingerprint, loaded });
     }
-    let directory = project()?;
-    let graph = resolve(&directory)?;
-    let name = graph.packages.iter().find(|p| p.directory == directory).map_or("main".into(), |p| p.name.clone());
-    Ok(Target { root: directory, name, loaded: load(&graph)? })
+    prepare_project()?.open()
 }
 
 pub fn project() -> Result<PathBuf, String> {

@@ -3,7 +3,7 @@ use crate::frontend::Target;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
-const VERSION: &[u8] = b"rayline-artifact-v2";
+const VERSION: &[u8] = b"rayline-artifact-v3";
 
 fn compiler_identity() -> &'static str {
     ray_source::BUILD_ID
@@ -14,45 +14,23 @@ fn hash_part(hash: &mut Sha256, bytes: &[u8]) {
     hash.update(bytes);
 }
 
-/// Full content key: compiler, recipe, runtime/clang and every loaded source.
-pub fn key(target: &Target, recipe: &str) -> String {
+/// Full content key: compiler, recipe, runtime/clang and the project fingerprint.
+pub fn key_for(name: &str, fingerprint: &str, recipe: &str) -> String {
     let mut hash = Sha256::new();
     hash_part(&mut hash, VERSION);
     hash_part(&mut hash, compiler_identity().as_bytes());
     hash_part(&mut hash, recipe.as_bytes());
-    hash_part(&mut hash, target.name.as_bytes());
-    let input = &target.loaded.input;
-    for (index, package) in input.packages.iter().enumerate() {
-        hash_part(&mut hash, package.name.as_bytes());
-        hash_part(&mut hash, &(index as u64).to_le_bytes());
-        if let Some(allow) = &package.allow {
-            hash_part(&mut hash, b"allow");
-            for entry in allow {
-                hash_part(&mut hash, entry.as_bytes());
-            }
-        }
-        for (name, dependency) in &package.dependencies {
-            hash_part(&mut hash, name.as_bytes());
-            hash_part(&mut hash, &(*dependency as u64).to_le_bytes());
-        }
-    }
-    for module in &input.modules {
-        hash_part(&mut hash, &(module.package as u64).to_le_bytes());
-        for part in &module.path {
-            hash_part(&mut hash, part.as_bytes());
-        }
-        hash_part(&mut hash, &module.file.to_le_bytes());
-    }
-    for id in 0..target.loaded.map.len() as u32 {
-        let file = target.loaded.map.file(id);
-        hash_part(&mut hash, file.path.to_string_lossy().as_bytes());
-        hash_part(&mut hash, file.text.as_bytes());
-    }
+    hash_part(&mut hash, name.as_bytes());
+    hash_part(&mut hash, fingerprint.as_bytes());
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn directory(target: &Target) -> PathBuf {
-    target.root.join("target/ray/artifacts")
+pub fn key(target: &Target, recipe: &str) -> String {
+    key_for(&target.name, &target.fingerprint, recipe)
+}
+
+fn directory(root: &Path) -> PathBuf {
+    root.join("target/ray/artifacts")
 }
 
 fn digest(path: &Path) -> Option<String> {
@@ -68,10 +46,14 @@ fn disabled() -> bool {
 
 /// Copies a verified cached binary to `output`; returns true on a hit.
 pub fn restore(target: &Target, key: &str, output: &Path) -> bool {
+    restore_at(&target.root, key, output)
+}
+
+pub fn restore_at(root: &Path, key: &str, output: &Path) -> bool {
     if disabled() {
         return false;
     }
-    let directory = directory(target);
+    let directory = directory(root);
     let binary = directory.join(format!("{key}.bin"));
     let receipt = directory.join(format!("{key}.sha256"));
     let Ok(expected) = std::fs::read_to_string(&receipt) else { return false };
@@ -102,10 +84,14 @@ pub fn restore(target: &Target, key: &str, output: &Path) -> bool {
 
 /// Stores a successfully built binary and its digest receipt atomically.
 pub fn store(target: &Target, key: &str, binary: &Path) {
+    store_at(&target.root, key, binary)
+}
+
+pub fn store_at(root: &Path, key: &str, binary: &Path) {
     if disabled() {
         return;
     }
-    let directory = directory(target);
+    let directory = directory(root);
     if std::fs::create_dir_all(&directory).is_err() {
         return;
     }
