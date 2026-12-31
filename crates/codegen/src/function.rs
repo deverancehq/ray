@@ -81,7 +81,7 @@ impl Emitter<'_> {
         lowering.release_all();
         lowering.leave_frame();
         let attached = scope.map_or_else(String::new, |s| format!(" !dbg !{s}"));
-        let text = lowering.body.finish(&format!("internal i64 @ray.{index}({}){attached}", header.join(", ")));
+        let text = lowering.body.finish(&format!("i64 @ray.{index}({}){attached}", header.join(", ")));
         self.module.add_function(&text);
     }
 

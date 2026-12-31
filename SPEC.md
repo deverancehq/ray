@@ -451,7 +451,7 @@ test "adds" {
 
 One binary: `rayline new | add | check | audit | test | run | build | format | doc | explain | hooks | lsp`. `test --only <name>` runs one test.
 
-`audit [--json]` reports declared and required permissions, dynamic permission targets and differences with package allowances. `check --strict` adds warnings for unused parameters and `_`-named locals. `build --explain-cost` prints the static copy plan and `run --cost` reports the number of copies measured at run time.
+`audit [--json]` reports declared and required permissions, dynamic permission targets and differences with package allowances. `check --strict` adds warnings for unused parameters and `_`-named locals. `build --explain-cost` prints the static copy plan and `run --cost` reports the number of copies measured at run time. Builds cache verified artifacts, emit reachable functions only, and compile changed functions per shard through a content-addressed object cache; `--self-profile-json` reports phase timings and `RAYLINE_NO_CACHE=1` bypasses caches.
 
 For deterministic tests, `RAY_CLOCK` fixes `time.now()`, `RAY_RANDOM_SEED` seeds random values, `RAY_HTTP_FIXTURES` serves tab-separated `METHOD URL STATUS BODY` responses, and `RAY_PARALLEL_LIMIT` bounds concurrent workers (32 by default).
 

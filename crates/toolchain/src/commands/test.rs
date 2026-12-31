@@ -14,23 +14,27 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let target = open(super::file_argument(&args)?.as_deref())?;
     let binary = super::output_path(&target, "test");
     if json {
-        let (program, diagnostics) = ray_compiler::check_with(&target.loaded, false);
-        if program.is_none() || super::has_errors(&diagnostics) {
-            super::emit_json(json!({
-                "ok": false,
-                "diagnostics": super::diagnostics_json(&target.loaded.map, &diagnostics),
-                "tests": [],
-            }));
-            return Ok(ExitCode::FAILURE);
-        }
-        if let Err(message) = compile(&target, Entry::Tests, Profile::Debug, &binary, only.as_deref()) {
-            super::emit_json(json!({
-                "ok": false,
-                "diagnostics": [],
-                "tests": [],
-                "error": message,
-            }));
-            return Ok(ExitCode::FAILURE);
+        let cached =
+            ray_compiler::restore_artifact(&target, Entry::Tests, Profile::Debug, &binary, only.as_deref(), false)?;
+        if !cached {
+            let (program, diagnostics) = ray_compiler::check_with(&target.loaded, false);
+            if program.is_none() || super::has_errors(&diagnostics) {
+                super::emit_json(json!({
+                    "ok": false,
+                    "diagnostics": super::diagnostics_json(&target.loaded.map, &diagnostics),
+                    "tests": [],
+                }));
+                return Ok(ExitCode::FAILURE);
+            }
+            if let Err(message) = compile(&target, Entry::Tests, Profile::Debug, &binary, only.as_deref()) {
+                super::emit_json(json!({
+                    "ok": false,
+                    "diagnostics": [],
+                    "tests": [],
+                    "error": message,
+                }));
+                return Ok(ExitCode::FAILURE);
+            }
         }
         let report = binary.with_extension("report.jsonl");
         let _ = std::fs::remove_file(&report);

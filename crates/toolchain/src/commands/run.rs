@@ -14,31 +14,34 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let target = open(super::file_argument(&rest)?.as_deref())?;
     let binary = super::output_path(&target, "debug");
     if json {
-        let (program_checked, diagnostics) = ray_compiler::check_with(&target.loaded, false);
-        if program_checked.is_none() || super::has_errors(&diagnostics) {
-            super::emit_json(json!({
-                "ok": false,
-                "diagnostics": super::diagnostics_json(&target.loaded.map, &diagnostics),
-                "exitCode": null,
-                "stdout": "",
-                "stderr": "",
-            }));
-            return Ok(ExitCode::FAILURE);
-        }
-        match compile_with(&target, Entry::Main, Profile::Debug, &binary, None, cost) {
-            Ok(true) => {}
-            Ok(false) => {
+        let cached = ray_compiler::restore_artifact(&target, Entry::Main, Profile::Debug, &binary, None, cost)?;
+        if !cached {
+            let (program_checked, diagnostics) = ray_compiler::check_with(&target.loaded, false);
+            if program_checked.is_none() || super::has_errors(&diagnostics) {
                 super::emit_json(json!({
-                    "ok": false, "diagnostics": [], "exitCode": null, "stdout": "", "stderr": "",
+                    "ok": false,
+                    "diagnostics": super::diagnostics_json(&target.loaded.map, &diagnostics),
+                    "exitCode": null,
+                    "stdout": "",
+                    "stderr": "",
                 }));
                 return Ok(ExitCode::FAILURE);
             }
-            Err(message) => {
-                super::emit_json(json!({
-                    "ok": false, "diagnostics": [], "error": message,
-                    "exitCode": null, "stdout": "", "stderr": "",
-                }));
-                return Ok(ExitCode::FAILURE);
+            match compile_with(&target, Entry::Main, Profile::Debug, &binary, None, cost) {
+                Ok(true) => {}
+                Ok(false) => {
+                    super::emit_json(json!({
+                        "ok": false, "diagnostics": [], "exitCode": null, "stdout": "", "stderr": "",
+                    }));
+                    return Ok(ExitCode::FAILURE);
+                }
+                Err(message) => {
+                    super::emit_json(json!({
+                        "ok": false, "diagnostics": [], "error": message,
+                        "exitCode": null, "stdout": "", "stderr": "",
+                    }));
+                    return Ok(ExitCode::FAILURE);
+                }
             }
         }
         let output = std::process::Command::new(&binary)

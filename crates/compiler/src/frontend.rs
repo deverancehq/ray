@@ -14,6 +14,10 @@ pub struct Target {
 
 /// `file` is a lone `.ray` program; otherwise the project containing `.`.
 pub fn open(file: Option<&Path>) -> Result<Target, String> {
+    crate::profile::time("load", || open_inner(file))
+}
+
+fn open_inner(file: Option<&Path>) -> Result<Target, String> {
     if let Some(file) = file {
         let root = file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf();
         let name = file.file_stem().map_or("main".into(), |s| s.to_string_lossy().into_owned());
@@ -60,8 +64,10 @@ pub fn check(loaded: &Loaded) -> (Option<Program>, Diagnostics) {
 
 /// With `strict`, unused parameters and `_` locals are warnings.
 pub fn check_with(loaded: &Loaded, strict: bool) -> (Option<Program>, Diagnostics) {
-    if !loaded.diagnostics.is_empty() {
-        return (None, loaded.diagnostics.clone());
-    }
-    ray_check::check_with(&loaded.input, strict)
+    crate::profile::time("check", || {
+        if !loaded.diagnostics.is_empty() {
+            return (None, loaded.diagnostics.clone());
+        }
+        ray_check::check_with(&loaded.input, strict)
+    })
 }

@@ -1,8 +1,11 @@
 //! The Ray compiler: from a checked program to a native binary through clang.
+mod artifact;
 mod driver;
 mod frontend;
+mod objects;
+pub mod profile;
 
-pub use driver::{compile, compile_with, Profile};
+pub use driver::{compile, compile_with, restore_artifact, Profile};
 pub use frontend::{check, check_with, open, project, report, Target};
 pub use ray_check::{AuditDynamic, AuditFunction, AuditPackage, AuditReport};
 pub use ray_codegen::Entry;

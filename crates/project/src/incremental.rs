@@ -1,7 +1,6 @@
 //! What `check` can skip: a module is unchanged when neither its source nor
 //! the public face of anything it imports has moved since it passed.
 use crate::Loaded;
-use ray_library::LIBRARIES;
 use ray_syntax::ast::ItemKind;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -38,22 +37,29 @@ fn interface(loaded: &Loaded, module: usize) -> String {
     out
 }
 
-/// Changes with every build of the compiler.
+/// Changes with every build of the compiler, without hashing the executable.
 fn compiler() -> String {
-    let stamp = std::env::current_exe().and_then(std::fs::metadata).ok();
-    let modified = stamp.as_ref().and_then(|m| m.modified().ok());
-    format!("{} {:?} {:?}", env!("CARGO_PKG_VERSION"), stamp.map(|m| m.len()), modified)
+    format!("{} {}", env!("CARGO_PKG_VERSION"), ray_source::BUILD_ID)
 }
+
+const VERSION: &str = "# rayline-check-cache v3";
 
 impl Incremental {
     /// Marks the unchanged modules of `loaded`.
     pub fn plan(root: &Path, loaded: &mut Loaded) -> Self {
         let file = root.join("target/ray/check-cache");
-        let previous = std::fs::read_to_string(&file)
-            .unwrap_or_default()
+        let raw = std::fs::read_to_string(&file).unwrap_or_default();
+        let previous: BTreeMap<String, String> = raw
             .lines()
-            .filter_map(|l| l.split_once(' ').map(|(hash, name)| (name.to_string(), hash.to_string())))
-            .collect();
+            .next()
+            .filter(|line| *line == VERSION)
+            .map(|_| {
+                raw.lines()
+                    .skip(1)
+                    .filter_map(|l| l.split_once(' ').map(|(hash, name)| (name.to_string(), hash.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default();
         let imports = ray_check::imports_of(&loaded.input);
         let interfaces: Vec<String> = (0..imports.len()).map(|m| interface(loaded, m)).collect();
         let compiler = compiler();
@@ -72,14 +78,19 @@ impl Incremental {
                     }
                 }
                 let mut hash = Sha256::new();
-                let libraries: String = LIBRARIES.iter().map(|l| l.1).collect();
-                for part in [&compiler, &libraries, &loaded.map.file(module.file).text] {
+                for part in [&compiler, &loaded.map.file(module.file).text] {
                     hash.update((part.len() as u64).to_le_bytes());
                     hash.update(part);
                 }
                 for dependency in seen {
                     hash.update((interfaces[dependency].len() as u64).to_le_bytes());
                     hash.update(&interfaces[dependency]);
+                    // Library bodies matter even when their signatures do not change.
+                    if Some(loaded.input.modules[dependency].package) == loaded.input.library_package {
+                        let body = &loaded.map.file(loaded.input.modules[dependency].file).text;
+                        hash.update((body.len() as u64).to_le_bytes());
+                        hash.update(body);
+                    }
                 }
                 let hash = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
                 let package = &loaded.input.packages[module.package].name;
@@ -101,16 +112,19 @@ impl Incremental {
     /// Records the modules without diagnostics. A cache that cannot be written
     /// only costs time, so failures are ignored.
     pub fn save(&self, failed: &HashSet<usize>) {
-        let lines: String = self
-            .modules
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !failed.contains(i))
-            .map(|(_, (name, hash))| format!("{hash} {name}\n"))
-            .collect();
+        let mut lines = String::from(VERSION);
+        lines.push('\n');
+        for (i, (name, hash)) in self.modules.iter().enumerate() {
+            if !failed.contains(&i) {
+                lines.push_str(&format!("{hash} {name}\n"));
+            }
+        }
         if let Some(parent) = self.file.parent() {
             let _ = std::fs::create_dir_all(parent);
-            let _ = std::fs::write(&self.file, lines);
+            let partial = self.file.with_extension(format!("tmp.{}", std::process::id()));
+            if std::fs::write(&partial, lines).is_ok() {
+                let _ = std::fs::rename(&partial, &self.file);
+            }
         }
     }
 }

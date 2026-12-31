@@ -1,6 +1,7 @@
 //! Command line entry point.
 mod commands;
 
+use ray_compiler::profile;
 use std::process::ExitCode;
 
 const HELP: &str = "rayline: toolchain for Ray
@@ -21,19 +22,33 @@ const HELP: &str = "rayline: toolchain for Ray
   lsp                       language server for editors, over standard input
   add repo@version [--allow permission]
   hooks install             installs the Git hooks of the manifest
-  version";
+  version
+
+Global flag: --self-profile-json (or RAYLINE_SELF_PROFILE=1) writes phase timings
+as one JSON line to standard error.";
 
 /// The passes recurse over the tree; the parser bounds its depth and this
 /// leaves room for it.
 const STACK: usize = 256 << 20;
 
 fn main() -> ExitCode {
-    let worker = std::thread::Builder::new().stack_size(STACK).spawn(command_line);
-    worker.ok().and_then(|w| w.join().ok()).unwrap_or(ExitCode::FAILURE)
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let profiling = raw.iter().any(|arg| arg == "--self-profile-json" || arg == "--self-profile")
+        || std::env::var_os("RAYLINE_SELF_PROFILE").is_some();
+    if profiling {
+        profile::enable();
+    }
+    let args: Vec<String> =
+        raw.into_iter().filter(|arg| arg != "--self-profile-json" && arg != "--self-profile").collect();
+    let worker = std::thread::Builder::new().stack_size(STACK).spawn(move || command_line(args));
+    let code = worker.ok().and_then(|w| w.join().ok()).unwrap_or(ExitCode::FAILURE);
+    if profile::is_enabled() {
+        eprintln!("{}", profile::report());
+    }
+    code
 }
 
-fn command_line() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+fn command_line(args: Vec<String>) -> ExitCode {
     let Some((command, rest)) = args.split_first() else {
         println!("{HELP}");
         return ExitCode::SUCCESS;

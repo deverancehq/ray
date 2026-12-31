@@ -11,6 +11,12 @@ python3 benchmarks/run.py --json
 after one warm-up run) and run peak memory for each pair. `pipeline` is a
 larger allocation/filter/sort/group workload; the rest are focused kernels.
 
+`rebuild.py` measures compiler rebuild latency on a generated project:
+`cold`, `noop_same`, `noop_newout`, `edit`, `revert` and `test`, with isolated
+HOME/cache and parity-safe outputs. Use `--rayline PATH` to compare binaries and
+`--json` for machine-readable results; `--shard-size N` overrides the shard
+size and `FUNCTIONS=N` sets the generated function count.
+
 ## Results
 
 Ryzen 5 5600X, Linux, `-O3` on both, best of five. The machine was not idle (load about 3), so read small differences as noise.

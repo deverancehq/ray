@@ -339,6 +339,7 @@ dependencies = [
  "ray-project",
  "ray-runtime",
  "ray-source",
+ "sha2",
 ]
 
 [[package]]

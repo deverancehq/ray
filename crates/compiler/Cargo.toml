@@ -13,3 +13,4 @@ ray-check.workspace = true
 ray-codegen.workspace = true
 ray-runtime.workspace = true
 ray-project.workspace = true
+sha2.workspace = true

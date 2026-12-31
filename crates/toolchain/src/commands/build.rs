@@ -19,24 +19,27 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let target = open(super::file_argument(&args)?.as_deref())?;
     let binary = output.unwrap_or_else(|| super::output_path(&target, "release"));
     if json {
-        let (program, diagnostics) = ray_compiler::check_with(&target.loaded, false);
-        if program.is_none() || super::has_errors(&diagnostics) {
-            super::emit_json(json!({
-                "ok": false,
-                "diagnostics": super::diagnostics_json(&target.loaded.map, &diagnostics),
-                "output": null,
-            }));
-            return Ok(ExitCode::FAILURE);
-        }
-        match compile(&target, Entry::Main, Profile::Release, &binary, None) {
-            Ok(true) => {}
-            Ok(false) => {
-                super::emit_json(json!({ "ok": false, "diagnostics": [], "output": null }));
+        let cached = ray_compiler::restore_artifact(&target, Entry::Main, Profile::Release, &binary, None, false)?;
+        if !cached {
+            let (program, diagnostics) = ray_compiler::check_with(&target.loaded, false);
+            if program.is_none() || super::has_errors(&diagnostics) {
+                super::emit_json(json!({
+                    "ok": false,
+                    "diagnostics": super::diagnostics_json(&target.loaded.map, &diagnostics),
+                    "output": null,
+                }));
                 return Ok(ExitCode::FAILURE);
             }
-            Err(message) => {
-                super::emit_json(json!({ "ok": false, "diagnostics": [], "output": null, "error": message }));
-                return Ok(ExitCode::FAILURE);
+            match compile(&target, Entry::Main, Profile::Release, &binary, None) {
+                Ok(true) => {}
+                Ok(false) => {
+                    super::emit_json(json!({ "ok": false, "diagnostics": [], "output": null }));
+                    return Ok(ExitCode::FAILURE);
+                }
+                Err(message) => {
+                    super::emit_json(json!({ "ok": false, "diagnostics": [], "output": null, "error": message }));
+                    return Ok(ExitCode::FAILURE);
+                }
             }
         }
         let plan = if explain { ray_compiler::explain_cost(&target) } else { None };

@@ -52,4 +52,9 @@ cargo test
 The programs in `tests/programs` are compiled and run with AddressSanitizer and a leak detector; those in `tests/rejected` must fail with the code on their first line.
 
 Useful variables: `RAYLINE_CACHE`, `RAYLINE_SANITIZE`, `RAY_LEAKCHECK`, `RAY_CLOCK`,
-`RAY_RANDOM_SEED`, `RAY_HTTP_FIXTURES`, `RAY_PARALLEL_LIMIT`.
+`RAY_RANDOM_SEED`, `RAY_HTTP_FIXTURES`, `RAY_PARALLEL_LIMIT`, `RAYLINE_JOBS`,
+`RAYLINE_NO_CACHE`, `RAYLINE_SHARD_SIZE`, `RAYLINE_SELF_PROFILE`.
+
+`rayline build/run/test` reuse verified artifacts and shard objects; pass
+`RAYLINE_NO_CACHE=1` to force a full rebuild, and `--self-profile-json` for
+phase timings.

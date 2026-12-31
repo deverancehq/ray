@@ -59,6 +59,16 @@ value instead of moving it, with its location, function, type and reason.
 `run --cost` instruments the build and prints the actual number of reference
 copies to standard error after the program finishes.
 
+`--self-profile-json` (or `RAYLINE_SELF_PROFILE=1`) prints one JSON line to
+standard error with phase timings (`load`, `check`, `codegen`, `runtime`,
+`object_compile`, `clang`, artifact hits) and metrics.
+
+Verified artifacts are reused for `build`, `run` and `test`; changed functions
+recompile per shard through a content-addressed object cache. `RAYLINE_JOBS`
+bounds workers, `RAYLINE_SHARD_SIZE` sets the functions per shard (default 256),
+and `RAYLINE_NO_CACHE=1` bypasses every cache. `benchmarks/rebuild.py` measures
+cold, no-op, edit, revert and test rebuild times.
+
 ## 4. Run with fixtures
 
 External effects can be made deterministic with environment variables:

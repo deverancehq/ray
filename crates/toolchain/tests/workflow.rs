@@ -134,6 +134,85 @@ fn json_contract_covers_check_test_build_and_run() {
     assert!(value["tests"][0]["message"].as_str().is_some_and(|m| m.contains("expect")), "{value}");
 }
 
+fn profile(output: &std::process::Output) -> Value {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let line = stderr.lines().rev().find(|line| line.starts_with('{')).unwrap_or_else(|| panic!("profile: {stderr}"));
+    serde_json::from_str(line).expect("profile JSON")
+}
+
+#[test]
+fn artifact_cache_skips_check_codegen_and_clang() {
+    let sandbox = Sandbox::new("workflow-artifact");
+    sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
+    let source =
+        |text: &str| format!("import console\n\nfunction main() uses console {{\n  console.write(\"{text}\")\n}}\n");
+    sandbox.write("source/main.ray", &source("one"));
+    let built = sandbox.rayline(".", &["build", "--self-profile-json"]);
+    assert!(built.status.success(), "{}", text(&built));
+    let first = profile(&built);
+    assert_eq!(first["metrics"]["artifact_hit"], 0, "{first}");
+    assert!(first["phases"]["check"].as_u64().is_some(), "{first}");
+
+    let run = |binary: &str| {
+        let output = std::process::Command::new(sandbox.path.join(binary)).output().expect("run");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    assert_eq!(run("target/ray/release/demo"), "one\n");
+
+    let again = sandbox.rayline(".", &["build", "--self-profile-json"]);
+    assert!(again.status.success(), "{}", text(&again));
+    let second = profile(&again);
+    assert_eq!(second["metrics"]["artifact_hit"], 1, "{second}");
+    assert!(second["phases"].get("check").is_none(), "{second}");
+
+    sandbox.write("source/main.ray", &source("two"));
+    let edited = sandbox.rayline(".", &["build", "--self-profile-json"]);
+    assert!(edited.status.success(), "{}", text(&edited));
+    assert_eq!(profile(&edited)["metrics"]["artifact_hit"], 0);
+    assert_eq!(run("target/ray/release/demo"), "two\n");
+
+    sandbox.write("source/main.ray", &source("one"));
+    let reverted = sandbox.rayline(".", &["build", "--self-profile-json"]);
+    assert!(reverted.status.success(), "{}", text(&reverted));
+    assert_eq!(profile(&reverted)["metrics"]["artifact_hit"], 1);
+    assert_eq!(run("target/ray/release/demo"), "one\n");
+
+    let bypass = sandbox.rayline_with(".", &["build", "--self-profile-json"], &[("RAYLINE_NO_CACHE", "1")]);
+    assert!(bypass.status.success(), "{}", text(&bypass));
+    assert_eq!(profile(&bypass)["metrics"]["artifact_hit"], 0);
+}
+
+#[test]
+fn shard_object_cache_reuses_unchanged_functions() {
+    let sandbox = Sandbox::new("workflow-shards");
+    sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
+    let source = |a: &str| {
+        format!(
+            "import console\n\nfunction a(): Text {{ return \"{a}\" }}\nfunction b(): Text {{ return \"b\" }}\n\nfunction main() uses console {{\n  console.write(a())\n  console.write(b())\n}}\n"
+        )
+    };
+    sandbox.write("source/main.ray", &source("a"));
+    let env = [("RAYLINE_SHARD_SIZE", "1")];
+    let built = sandbox.rayline_with(".", &["build", "--self-profile-json"], &env);
+    assert!(built.status.success(), "{}", text(&built));
+    let first = profile(&built);
+    assert!(first["metrics"]["shards"].as_i64().is_some_and(|n| n > 1), "{first}");
+    assert!(first["metrics"]["object_misses"].as_i64().is_some_and(|n| n > 0), "{first}");
+    let binary_output = |output: &std::process::Output| {
+        let run = std::process::Command::new(sandbox.path.join("target/ray/release/demo")).output().expect("run");
+        (output.status.success(), String::from_utf8_lossy(&run.stdout).into_owned())
+    };
+    assert_eq!(binary_output(&built), (true, "a\nb\n".into()));
+
+    sandbox.write("source/main.ray", &source("A"));
+    let edited = sandbox.rayline_with(".", &["build", "--self-profile-json"], &env);
+    assert!(edited.status.success(), "{}", text(&edited));
+    let metrics = &profile(&edited)["metrics"];
+    assert!(metrics["object_hits"].as_i64().is_some_and(|n| n > 0), "{metrics}");
+    assert!(metrics["object_misses"].as_i64().is_some_and(|n| n > 0), "{metrics}");
+    assert_eq!(binary_output(&edited), (true, "A\nb\n".into()));
+}
+
 #[test]
 fn foreign_functions_call_c_and_need_the_ffi_permission() {
     let sandbox = Sandbox::new("workflow-ffi");
