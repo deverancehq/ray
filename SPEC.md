@@ -2,7 +2,7 @@
 
 A language compiled to native binaries and designed for agents. Files end in `.ray`; the toolchain is **Rayline** (written in Rust, using LLVM).
 
-Status: implemented in Rayline 0.9.0. What does not exist yet is listed in [Not in this version](#not-in-this-version).
+Status: implemented in Rayline 0.1.0. What does not exist yet is listed in [Not in this version](#not-in-this-version).
 
 ## Principles
 
