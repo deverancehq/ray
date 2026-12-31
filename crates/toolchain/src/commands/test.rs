@@ -1,6 +1,4 @@
-use crate::driver::{self, Profile};
-use crate::frontend;
-use ray_codegen::Entry;
+use ray_compiler::{compile, open, Entry, Profile};
 use std::process::ExitCode;
 
 pub fn run(args: &[String]) -> Result<ExitCode, String> {
@@ -10,10 +8,10 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         Some(_) => return Err("`--only` needs the name of a test".into()),
         None => None,
     };
-    let target = frontend::open(super::file_argument(&args)?.as_deref())?;
-    let binary = driver::output_path(&target, "test");
-    if !driver::compile(&target, Entry::Tests, Profile::Debug, &binary, only.as_deref())? {
+    let target = open(super::file_argument(&args)?.as_deref())?;
+    let binary = super::output_path(&target, "test");
+    if !compile(&target, Entry::Tests, Profile::Debug, &binary, only.as_deref())? {
         return Ok(ExitCode::FAILURE);
     }
-    driver::execute(&binary, &[])
+    super::execute(&binary, &[])
 }

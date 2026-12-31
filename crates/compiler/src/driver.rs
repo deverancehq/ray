@@ -1,7 +1,7 @@
 //! Checked program to native binary through clang.
 use crate::frontend::{self, Target};
 use ray_codegen::Entry;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 #[derive(Clone, Copy)]
@@ -53,7 +53,7 @@ pub fn compile(
         Profile::Debug => (&["-O0"], &["-O2"]),
         Profile::Release => (&["-O3", "-flto"], &["-O3", "-flto"]),
     };
-    // For Rayline's own tests: catches memory errors in generated programs.
+    // For the tests: catches memory errors in generated programs.
     let sanitize: &[&str] = match std::env::var_os("RAYLINE_SANITIZE") {
         Some(_) => &["-fsanitize=address", "-g"],
         None => &[],
@@ -85,16 +85,4 @@ pub fn compile(
         ));
     }
     Ok(true)
-}
-
-pub fn output_path(target: &Target, kind: &str) -> PathBuf {
-    target.root.join("target/ray").join(kind).join(&target.name)
-}
-
-/// Runs a built binary and forwards its exit status.
-pub fn execute(binary: &Path, args: &[String]) -> Result<std::process::ExitCode, String> {
-    let binary = binary.canonicalize().map_err(|e| format!("{}: {e}", binary.display()))?;
-    let status = Command::new(&binary).args(args).status().map_err(|e| format!("{}: {e}", binary.display()))?;
-    let code = status.code().unwrap_or(134);
-    Ok(std::process::ExitCode::from(code as u8))
 }

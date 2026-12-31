@@ -21,7 +21,7 @@ The language reference is in [SPEC.md](SPEC.md) and the architecture in [docs/ar
 Needs Linux, `clang` and Rust. `git` for dependencies and `libcurl` for `http` and OpenSSL for `crypto` and TLS.
 
 ```bash
-cargo install --locked --path crates/rayline
+cargo install --locked --path crates/toolchain
 ```
 
 ## Use

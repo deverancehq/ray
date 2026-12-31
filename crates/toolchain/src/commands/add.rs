@@ -1,4 +1,4 @@
-use crate::frontend;
+use ray_compiler as compiler;
 use rayline_project::{add, manifest::Manifest, resolve};
 use std::collections::BTreeSet;
 use std::process::ExitCode;
@@ -16,7 +16,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     }
     let [spec] = specs.as_slice() else { return Err("usage: rayline add repo@version [--allow permission]".into()) };
     let spec = add::parse_spec(spec)?;
-    let directory = frontend::project()?;
+    let directory = compiler::project()?;
     let manifest = Manifest::read(&directory.join(rayline_project::MANIFEST))?;
     if manifest.dependencies.contains_key(&spec.name) {
         return Err(format!("`{}` is already a dependency", spec.name));

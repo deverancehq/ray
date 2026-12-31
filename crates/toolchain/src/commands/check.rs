@@ -1,4 +1,4 @@
-use crate::frontend;
+use ray_compiler as compiler;
 use ray_source::{render_json, Diagnostic};
 use rayline_project::Incremental;
 use std::collections::{BTreeMap, HashSet};
@@ -16,10 +16,10 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let rest: Vec<String> = args.iter().filter(|a| !flags.contains(&a.as_str())).cloned().collect();
     let file = super::file_argument(&rest)?;
     for round in 0.. {
-        let mut target = frontend::open(file.as_deref())?;
+        let mut target = compiler::open(file.as_deref())?;
         // Only projects keep a cache; a lone file is always checked whole.
         let cache = (file.is_none() && !full).then(|| Incremental::plan(&target.root, &mut target.loaded));
-        let (_, diagnostics) = frontend::check(&target.loaded);
+        let (_, diagnostics) = compiler::check(&target.loaded);
         if let Some(cache) = &cache {
             cache.save(&failed_modules(&target, &diagnostics));
         }
@@ -40,7 +40,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
                 println!("no errors");
             }
         } else {
-            frontend::report(&target.loaded.map, &diagnostics);
+            compiler::report(&target.loaded.map, &diagnostics);
         }
         return Ok(if diagnostics.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE });
     }
@@ -48,7 +48,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
 }
 
 /// Modules with diagnostics. One outside any module file spoils them all.
-fn failed_modules(target: &frontend::Target, diagnostics: &[Diagnostic]) -> HashSet<usize> {
+fn failed_modules(target: &compiler::Target, diagnostics: &[Diagnostic]) -> HashSet<usize> {
     let modules = &target.loaded.input.modules;
     let mut failed = HashSet::new();
     for diagnostic in diagnostics {
@@ -63,7 +63,7 @@ fn failed_modules(target: &frontend::Target, diagnostics: &[Diagnostic]) -> Hash
 }
 
 /// Applies the non-overlapping fixes of files that exist on disk.
-fn apply(target: &frontend::Target, diagnostics: &[Diagnostic]) -> Result<bool, String> {
+fn apply(target: &compiler::Target, diagnostics: &[Diagnostic]) -> Result<bool, String> {
     let mut files: BTreeMap<u32, Vec<(u32, u32, &str)>> = BTreeMap::new();
     for fix in diagnostics.iter().filter_map(|d| d.fix.as_ref()).filter(|f| f.safe) {
         files.entry(fix.span.file).or_default().push((fix.span.start, fix.span.end, &fix.replacement));

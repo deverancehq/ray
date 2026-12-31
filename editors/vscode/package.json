@@ -5,7 +5,7 @@
   "version": "0.9.0",
   "publisher": "dotm4x",
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/dotm4x/ray.git", "directory": "editors/vscode" },
+  "repository": { "type": "git", "url": "https://github.com/deverancehq/ray.git", "directory": "editors/vscode" },
   "engines": { "vscode": "^1.90.0" },
   "categories": ["Programming Languages", "Formatters", "Linters"],
   "main": "./extension.js",

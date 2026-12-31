@@ -1,6 +1,4 @@
-use crate::driver::{self, Profile};
-use crate::frontend;
-use ray_codegen::Entry;
+use ray_compiler::{compile, open, Entry, Profile};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -14,9 +12,9 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         output = Some(PathBuf::from(args.remove(at + 1)));
         args.remove(at);
     }
-    let target = frontend::open(super::file_argument(&args)?.as_deref())?;
-    let binary = output.unwrap_or_else(|| driver::output_path(&target, "release"));
-    if !driver::compile(&target, Entry::Main, Profile::Release, &binary, None)? {
+    let target = open(super::file_argument(&args)?.as_deref())?;
+    let binary = output.unwrap_or_else(|| super::output_path(&target, "release"));
+    if !compile(&target, Entry::Main, Profile::Release, &binary, None)? {
         return Ok(ExitCode::FAILURE);
     }
     println!("{}", binary.display());

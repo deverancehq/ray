@@ -1,5 +1,5 @@
 //! Signatures and `///` comments, so that nobody has to read a whole file.
-use crate::frontend;
+use ray_compiler as compiler;
 use ray_syntax::ast::{ItemKind, TypeDef};
 use std::process::ExitCode;
 
@@ -9,7 +9,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         [name] => Some(name.as_str()),
         _ => return Err("usage: rayline doc [module or name]".into()),
     };
-    let target = frontend::open(None)?;
+    let target = compiler::open(None)?;
     let map = &target.loaded.map;
     let input = &target.loaded.input;
     let mut found = false;

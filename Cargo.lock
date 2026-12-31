@@ -330,6 +330,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ray-compiler"
+version = "0.9.0"
+dependencies = [
+ "ray-check",
+ "ray-codegen",
+ "ray-hir",
+ "ray-runtime",
+ "ray-source",
+ "rayline-project",
+]
+
+[[package]]
 name = "ray-format"
 version = "0.9.0"
 dependencies = [
@@ -357,25 +369,11 @@ dependencies = [
  "ray-check",
  "ray-format",
  "ray-library",
- "rayline-project",
  "ray-source",
  "ray-syntax",
+ "rayline-project",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "rayline-project"
-version = "0.9.0"
-dependencies = [
- "ray-check",
- "ray-library",
- "ray-source",
- "ray-syntax",
- "serde",
- "sha2",
- "toml",
- "toml_edit",
 ]
 
 [[package]]
@@ -404,16 +402,27 @@ dependencies = [
 name = "rayline"
 version = "0.9.0"
 dependencies = [
- "ray-check",
- "ray-codegen",
+ "ray-compiler",
  "ray-format",
- "ray-hir",
  "ray-lsp",
- "rayline-project",
- "ray-runtime",
  "ray-source",
  "ray-syntax",
+ "rayline-project",
  "serde_json",
+]
+
+[[package]]
+name = "rayline-project"
+version = "0.9.0"
+dependencies = [
+ "ray-check",
+ "ray-library",
+ "ray-source",
+ "ray-syntax",
+ "serde",
+ "sha2",
+ "toml",
+ "toml_edit",
 ]
 
 [[package]]

@@ -17,7 +17,8 @@
 | `runtime` | memory, collections, JSON, HTTP, tasks | the compiler |
 | `project` | manifest, workspaces, packages, hooks | types, LLVM |
 | `lsp` | the editor protocol, on top of the checker | codegen, the runtime |
-| `rayline` | the commands | |
+| `compiler` | checked programs, LLVM IR, clang | commands, projects, editors |
+| `toolchain` | the `rayline` commands, projects, formatting | codegen, LLVM |
 
 ## Contracts
 

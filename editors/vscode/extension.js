@@ -118,7 +118,7 @@ function start(context) {
   );
   return client.start().catch((error) => {
     vscode.window.showErrorMessage(
-      `Could not start rayline (${error.message}). Set "rayline.path" or run \`cargo install --path crates/rayline\`.`,
+      `Could not start rayline (${error.message}). Set "rayline.path" or run \`cargo install --path crates/toolchain\`.`,
     );
   });
 }

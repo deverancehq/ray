@@ -1,3 +1,4 @@
+use ray_compiler as compiler;
 use ray_format::{format, Error};
 use ray_source::SourceMap;
 use std::path::{Path, PathBuf};
@@ -29,7 +30,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
             Err(Error::Syntax(diagnostics)) => {
                 let mut map = SourceMap::default();
                 map.add(file.clone(), source);
-                crate::frontend::report(&map, &diagnostics);
+                compiler::report(&map, &diagnostics);
                 failed = true;
             }
             Err(Error::Unsafe) => {
@@ -46,7 +47,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
 
 /// The sources of the package, or of every member at a workspace root.
 fn project_files() -> Result<Vec<PathBuf>, String> {
-    let root = crate::frontend::project()?;
+    let root = compiler::project()?;
     let manifest = rayline_project::manifest::Manifest::read(&root.join(rayline_project::MANIFEST))?;
     let mut directories = vec![root.join("source")];
     directories.extend(manifest.workspace.iter().flat_map(|w| &w.members).map(|m| root.join(m).join("source")));

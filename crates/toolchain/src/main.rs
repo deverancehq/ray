@@ -1,7 +1,5 @@
 //! Command line entry point.
 mod commands;
-mod driver;
-mod frontend;
 
 use std::process::ExitCode;
 

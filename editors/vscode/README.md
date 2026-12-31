@@ -5,7 +5,7 @@ Errors with fixes, completion, hover, navigation, rename, refactorings, formatti
 ## Install
 
 ```bash
-cargo install --locked --path crates/rayline
+cargo install --locked --path crates/toolchain
 ```
 
 ```bash
@@ -16,4 +16,4 @@ cd editors/vscode && npm install && npm run package && code --install-extension 
 
 ## Develop
 
-`npm test` checks the grammar and the activation. The language itself is tested in `crates/rayline/tests/lsp.rs`.
+`npm test` checks the grammar and the activation. The language itself is tested in `crates/toolchain/tests/lsp.rs`.

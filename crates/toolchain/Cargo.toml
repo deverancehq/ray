@@ -5,13 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ray-compiler.workspace = true
 ray-source.workspace = true
 ray-syntax.workspace = true
 ray-format.workspace = true
 ray-lsp.workspace = true
-ray-hir.workspace = true
-ray-check.workspace = true
-ray-codegen.workspace = true
-ray-runtime.workspace = true
 rayline-project.workspace = true
+
+[dev-dependencies]
 serde_json.workspace = true
