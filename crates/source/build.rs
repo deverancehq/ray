@@ -30,6 +30,10 @@ fn main() {
         if runtime_c.is_dir() {
             collect(&runtime_c, &mut files);
         }
+        let library = path.join("ray");
+        if library.is_dir() {
+            collect(&library, &mut files);
+        }
     }
     files.sort();
     let mut hasher = DefaultHasher::new();

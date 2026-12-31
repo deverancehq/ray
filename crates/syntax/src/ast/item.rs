@@ -4,13 +4,13 @@ use ray_source::Span;
 /// The path of a type that was not written where one goes.
 pub const MISSING: &str = "?";
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Module {
     pub imports: Vec<Import>,
     pub items: Vec<Item>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Import {
     pub path: Vec<String>,
     /// `import a.b { One, two }`: written alone; empty for `import a.b`.
@@ -18,7 +18,7 @@ pub struct Import {
     pub span: Span,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Item {
     pub public: bool,
     /// Text of the `///` lines above the item.
@@ -27,7 +27,7 @@ pub struct Item {
     pub span: Span,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ItemKind {
     /// `name = value` outside every function.
     Constant {
@@ -41,7 +41,7 @@ pub enum ItemKind {
     Test(Function),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TypeDecl {
     pub name: String,
     pub name_span: Span,
@@ -52,7 +52,7 @@ pub struct TypeDecl {
 }
 
 /// One method an interface asks for. `self` is not in `params`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MethodSig {
     /// Text of the `///` lines above it.
     pub doc: Option<String>,
@@ -65,7 +65,7 @@ pub struct MethodSig {
     pub span: Span,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum TypeDef {
     Alias(TypeExpr),
     /// `native type`: a resource only the runtime can look into.
@@ -75,7 +75,7 @@ pub enum TypeDef {
     Interface(Vec<MethodSig>),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Field {
     /// Text of the `///` lines above it.
     pub doc: Option<String>,
@@ -86,7 +86,7 @@ pub struct Field {
     pub default: Option<super::Expr>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Variant {
     pub doc: Option<String>,
     pub name: String,
@@ -94,7 +94,7 @@ pub struct Variant {
     pub span: Span,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TypeExpr {
     pub path: Vec<String>,
     pub args: Vec<TypeExpr>,
@@ -104,14 +104,14 @@ pub struct TypeExpr {
     pub span: Span,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Permission {
     pub name: String,
     pub host: Option<String>,
     pub span: Span,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Param {
     /// Text of the `///` lines above it.
     pub doc: Option<String>,
@@ -125,14 +125,14 @@ pub struct Param {
 }
 
 /// Where a `foreign function` comes from and the C symbol it names.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Foreign {
     pub library: String,
     pub symbol: Option<String>,
 }
 
 /// A function, or a `test` (whose name is its description).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Function {
     pub name: String,
     pub name_span: Span,

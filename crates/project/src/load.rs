@@ -3,8 +3,9 @@ use crate::{read, Graph, Result};
 use ray_check::{Input, ModuleInput, PackageInput, EXAMPLE};
 use ray_library::LIBRARIES;
 use ray_source::{Diagnostics, SourceMap};
-use ray_syntax::ast::{Function, ItemKind, Module};
+use ray_syntax::ast::{Block, Function, ItemKind, Module};
 use ray_syntax::Parsed;
+use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,9 +15,17 @@ pub struct Loaded {
     pub map: SourceMap,
     /// Syntax errors; the checker only runs when there are none.
     pub diagnostics: Diagnostics,
+    /// Modules loaded without function bodies by the check-only path.
+    pub slim: Vec<bool>,
 }
 
-fn sources(directory: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Full,
+    Check,
+}
+
+pub(crate) fn sources(directory: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
     if !directory.is_dir() {
         return Ok(());
     }
@@ -39,7 +48,21 @@ pub fn load(graph: &Graph) -> Result<Loaded> {
 }
 
 pub fn load_with(graph: &Graph, overlay: &Overlay) -> Result<Loaded> {
-    let mut loaded = Loaded {
+    let mut loaded = empty_loaded();
+    load_project(graph, overlay, &mut loaded, Mode::Full)?;
+    Ok(loaded)
+}
+
+/// Parses a project for `check`, loading cached stripped ASTs for modules
+/// whose source and inferred face have not changed since a previous run.
+pub fn load_check(graph: &Graph) -> Result<Loaded> {
+    let mut loaded = empty_loaded();
+    load_project(graph, &Overlay::default(), &mut loaded, Mode::Check)?;
+    Ok(loaded)
+}
+
+fn empty_loaded() -> Loaded {
+    Loaded {
         input: Input {
             packages: Vec::new(),
             modules: Vec::new(),
@@ -49,30 +72,114 @@ pub fn load_with(graph: &Graph, overlay: &Overlay) -> Result<Loaded> {
         },
         map: SourceMap::default(),
         diagnostics: Vec::new(),
-    };
-    for (index, package) in graph.packages.iter().enumerate() {
-        loaded.input.packages.push(PackageInput {
-            name: package.name.clone(),
-            dependencies: package.dependencies.clone(),
-            allow: package.allow.clone(),
-            tests: package.developed,
+        slim: Vec::new(),
+    }
+}
+
+struct Task {
+    package: usize,
+    path: Vec<String>,
+    file: u32,
+    identity: String,
+}
+
+type ParallelModule = (usize, (Module, Diagnostics, bool));
+
+fn jobs(count: usize) -> usize {
+    let configured = std::env::var("RAYLINE_JOBS").ok().and_then(|value| value.parse::<usize>().ok());
+    let default = std::thread::available_parallelism().map_or(1, |n| n.get());
+    configured.unwrap_or(default).clamp(1, 32).min(count.max(1))
+}
+
+fn load_project(graph: &Graph, overlay: &Overlay, loaded: &mut Loaded, mode: Mode) -> Result<()> {
+    let cache = parse_cache_directory(&graph.root);
+    let previous =
+        if mode == Mode::Check { crate::incremental::previous_contents(&graph.root) } else { HashMap::new() };
+    if !overlay.is_empty() {
+        for (index, package) in graph.packages.iter().enumerate() {
+            loaded.input.packages.push(PackageInput {
+                name: package.name.clone(),
+                dependencies: package.dependencies.clone(),
+                allow: package.allow.clone(),
+                tests: package.developed,
+            });
+            let root = package.directory.join("source");
+            let mut files = Vec::new();
+            sources(&root, &mut files)?;
+            files.extend(overlay.keys().filter(|f| f.starts_with(&root) && !f.exists()).cloned());
+            files.sort();
+            for file in files {
+                let relative = file.strip_prefix(&root).map_err(|e| e.to_string())?.with_extension("");
+                let path: Vec<String> =
+                    relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+                add_module(loaded, index, path, file, overlay, Some(&cache), mode, &previous)?;
+            }
+        }
+    } else {
+        let mut tasks = Vec::new();
+        for (index, package) in graph.packages.iter().enumerate() {
+            loaded.input.packages.push(PackageInput {
+                name: package.name.clone(),
+                dependencies: package.dependencies.clone(),
+                allow: package.allow.clone(),
+                tests: package.developed,
+            });
+            let root = package.directory.join("source");
+            let mut files = Vec::new();
+            sources(&root, &mut files)?;
+            files.sort();
+            for file in files {
+                let text = read(&file)?;
+                let shown = std::env::current_dir()
+                    .ok()
+                    .and_then(|cwd| file.strip_prefix(&cwd).ok().map(Path::to_path_buf))
+                    .unwrap_or_else(|| file.clone());
+                let id = loaded.map.add(shown, text);
+                let relative = file.strip_prefix(&root).map_err(|e| e.to_string())?.with_extension("");
+                let path: Vec<String> =
+                    relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+                let package_name = &loaded.input.packages[index].name;
+                let identity = format!("{package_name}/{}", path.join("."));
+                tasks.push(Task { package: index, path, file: id, identity });
+            }
+        }
+        let workers = jobs(tasks.len());
+        let results: std::sync::Mutex<Vec<ParallelModule>> = std::sync::Mutex::new(Vec::with_capacity(tasks.len()));
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| loop {
+                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(task) = tasks.get(index) else { break };
+                    let source = &loaded.map.file(task.file).text;
+                    let parsed = parse_module(task.file, source, Some(&cache), &task.identity, mode, &previous);
+                    if let Ok(mut done) = results.lock() {
+                        done.push((index, parsed));
+                    }
+                });
+            }
         });
-        let root = package.directory.join("source");
-        let mut files = Vec::new();
-        sources(&root, &mut files)?;
-        files.extend(overlay.keys().filter(|f| f.starts_with(&root) && !f.exists()).cloned());
-        files.sort();
-        for file in files {
-            let relative = file.strip_prefix(&root).map_err(|e| e.to_string())?.with_extension("");
-            let path = relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-            add_module(&mut loaded, index, path, file, overlay)?;
+        let mut results = results.into_inner().map_err(|_| "load lock poisoned".to_string())?;
+        results.sort_by_key(|(index, _)| *index);
+        for (index, (mut ast, diagnostics, slim)) in results {
+            let task = &tasks[index];
+            loaded.diagnostics.extend(diagnostics);
+            let shown = loaded.map.file(task.file).path.clone();
+            examples(loaded, &shown, &mut ast);
+            loaded.input.modules.push(ModuleInput {
+                package: task.package,
+                path: task.path.clone(),
+                file: task.file,
+                ast,
+            });
+            loaded.slim.push(slim);
         }
     }
     if loaded.input.modules.is_empty() {
         return Err("there are no `.ray` files in `source/`".into());
     }
-    standard_library(&mut loaded);
-    Ok(loaded)
+    standard_library(loaded, Some(&cache));
+    Ok(())
 }
 
 /// A single file without a manifest.
@@ -81,19 +188,15 @@ pub fn load_file(file: &Path) -> Result<Loaded> {
 }
 
 pub fn load_file_with(file: &Path, overlay: &Overlay) -> Result<Loaded> {
-    let mut loaded = Loaded {
-        input: Input {
-            packages: vec![PackageInput { name: "main".into(), dependencies: Vec::new(), allow: None, tests: true }],
-            modules: Vec::new(),
-            prelude: None,
-            library_package: None,
-            unchanged: Default::default(),
-        },
-        map: SourceMap::default(),
-        diagnostics: Vec::new(),
-    };
-    add_module(&mut loaded, 0, vec!["main".into()], file.to_path_buf(), overlay)?;
-    standard_library(&mut loaded);
+    let mut loaded = empty_loaded();
+    loaded.input.packages.push(PackageInput {
+        name: "main".into(),
+        dependencies: Vec::new(),
+        allow: None,
+        tests: true,
+    });
+    add_module(&mut loaded, 0, vec!["main".into()], file.to_path_buf(), overlay, None, Mode::Full, &HashMap::new())?;
+    standard_library(&mut loaded, None);
     Ok(loaded)
 }
 
@@ -114,7 +217,7 @@ fn parse(id: u32, source: &str) -> Parsed {
 }
 
 /// The libraries written in Ray.
-fn standard_library(loaded: &mut Loaded) {
+fn standard_library(loaded: &mut Loaded, cache: Option<&Path>) {
     let package = loaded.input.packages.len();
     loaded.input.packages.push(PackageInput {
         name: "ray".into(),
@@ -126,14 +229,26 @@ fn standard_library(loaded: &mut Loaded) {
     loaded.input.prelude = Some(loaded.input.modules.len());
     for (name, source) in LIBRARIES {
         let id = loaded.map.add(format!("ray/{name}.ray").into(), source.to_string());
-        let parsed = parse(id, source);
-        loaded.diagnostics.extend(parsed.diagnostics);
-        let module = ModuleInput { package, path: vec![name.to_string()], file: id, ast: parsed.module };
+        let identity = format!("ray/{name}");
+        let (module, diagnostics, _) = parse_module(id, source, cache, &identity, Mode::Full, &HashMap::new());
+        loaded.diagnostics.extend(diagnostics);
+        let module = ModuleInput { package, path: vec![name.to_string()], file: id, ast: module };
         loaded.input.modules.push(module);
+        loaded.slim.push(false);
     }
 }
 
-fn add_module(loaded: &mut Loaded, package: usize, path: Vec<String>, file: PathBuf, overlay: &Overlay) -> Result<()> {
+#[allow(clippy::too_many_arguments)]
+fn add_module(
+    loaded: &mut Loaded,
+    package: usize,
+    path: Vec<String>,
+    file: PathBuf,
+    overlay: &Overlay,
+    cache: Option<&Path>,
+    mode: Mode,
+    previous: &HashMap<String, String>,
+) -> Result<()> {
     let text = match overlay.get(&file) {
         Some(text) => text.clone(),
         None => read(&file)?,
@@ -144,12 +259,153 @@ fn add_module(loaded: &mut Loaded, package: usize, path: Vec<String>, file: Path
         .and_then(|cwd| file.strip_prefix(cwd).ok().map(Path::to_path_buf))
         .unwrap_or_else(|| file.clone());
     let id = loaded.map.add(shown.clone(), text);
-    let parsed = parse(id, &loaded.map.file(id).text);
-    loaded.diagnostics.extend(parsed.diagnostics);
-    let mut ast = parsed.module;
+    let cache = cache.filter(|_| !overlay.contains_key(&file));
+    let package_name = loaded.input.packages[package].name.clone();
+    let identity = format!("{package_name}/{}", path.join("."));
+    let text = &loaded.map.file(id).text;
+    let (mut ast, diagnostics, slim) = parse_module(id, text, cache, &identity, mode, previous);
+    loaded.diagnostics.extend(diagnostics);
     examples(loaded, &shown, &mut ast);
     loaded.input.modules.push(ModuleInput { package, path, file: id, ast });
+    loaded.slim.push(slim);
     Ok(())
+}
+
+const PARSE_CACHE_VERSION: &[u8] = b"rayline-parse-cache-v1";
+const SLIM_CACHE_VERSION: &[u8] = b"rayline-parse-cache-v1-slim";
+
+fn parse_cache_directory(root: &Path) -> PathBuf {
+    root.join("target/ray/parse-cache")
+}
+
+fn versioned_key(version: &[u8], file: u32, source: &str) -> String {
+    let mut hash = Sha256::new();
+    hash.update(version);
+    hash.update((ray_source::BUILD_ID.len() as u64).to_le_bytes());
+    hash.update(ray_source::BUILD_ID.as_bytes());
+    hash.update(file.to_le_bytes());
+    hash.update((source.len() as u64).to_le_bytes());
+    hash.update(source.as_bytes());
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn parse_cache_path(directory: &Path, identity: &str, extension: &str) -> PathBuf {
+    let mut hash = Sha256::new();
+    hash.update(PARSE_CACHE_VERSION);
+    hash.update(identity.as_bytes());
+    let name: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    directory.join(format!("{name}.{extension}"))
+}
+
+fn read_cached(path: &Path, key: &str) -> Option<Module> {
+    let bytes = std::fs::read(path).ok()?;
+    let (stored, module) = bincode::deserialize::<(String, Module)>(&bytes).ok()?;
+    (stored == key).then_some(module)
+}
+
+fn write_cached(path: &Path, key: &str, module: &Module) {
+    let Some(directory) = path.parent() else { return };
+    if std::fs::create_dir_all(directory).is_err() {
+        return;
+    }
+    let Ok(bytes) = bincode::serialize(&(key, module)) else { return };
+    let temporary = path.with_extension(format!("tmp.{}", std::process::id()));
+    if std::fs::write(&temporary, bytes).is_ok() && std::fs::rename(&temporary, path).is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+}
+
+/// A module with non-generic function bodies and test bodies removed.
+fn strip_bodies(module: &Module) -> Module {
+    let items = module
+        .items
+        .iter()
+        .map(|item| {
+            let mut item = item.clone();
+            let remove = match &item.kind {
+                ItemKind::Function(f) => f.type_params.is_empty() && !f.native && f.foreign.is_none(),
+                ItemKind::Test(_) => true,
+                _ => false,
+            };
+            if remove {
+                match &mut item.kind {
+                    ItemKind::Function(f) => {
+                        f.body = Block { stmts: Vec::new(), span: f.body.span };
+                    }
+                    ItemKind::Test(f) => {
+                        f.body = Block { stmts: Vec::new(), span: f.body.span };
+                    }
+                    _ => {}
+                }
+            }
+            item
+        })
+        .collect();
+    Module { imports: module.imports.clone(), items }
+}
+
+fn parse_module(
+    file: u32,
+    source: &str,
+    cache: Option<&Path>,
+    identity: &str,
+    mode: Mode,
+    previous: &HashMap<String, String>,
+) -> (Module, Diagnostics, bool) {
+    let key = versioned_key(PARSE_CACHE_VERSION, file, source);
+    let slim_key = versioned_key(SLIM_CACHE_VERSION, file, source);
+    let full_path = cache.map(|directory| parse_cache_path(directory, identity, "ast"));
+    let slim_path = cache.map(|directory| parse_cache_path(directory, identity, "slim"));
+    if mode == Mode::Check {
+        let content = crate::incremental::content_hash(source);
+        let unchanged = previous.get(identity).is_some_and(|old| *old == content);
+        if unchanged {
+            if let Some(path) = &slim_path {
+                if let Some(module) = read_cached(path, &slim_key) {
+                    return (module, Vec::new(), true);
+                }
+            }
+            if let Some(path) = &full_path {
+                if let Some(module) = read_cached(path, &key) {
+                    let slim = strip_bodies(&module);
+                    if let Some(slim_file) = &slim_path {
+                        write_cached(slim_file, &slim_key, &slim);
+                    }
+                    return (slim, Vec::new(), true);
+                }
+            }
+        }
+        if let Some(path) = &full_path {
+            if let Some(module) = read_cached(path, &key) {
+                if let Some(slim_file) = &slim_path {
+                    let slim = strip_bodies(&module);
+                    write_cached(slim_file, &slim_key, &slim);
+                }
+                return (module, Vec::new(), false);
+            }
+        }
+        let parsed = parse(file, source);
+        if parsed.diagnostics.is_empty() {
+            if let Some(slim_file) = &slim_path {
+                let slim = strip_bodies(&parsed.module);
+                write_cached(slim_file, &slim_key, &slim);
+            }
+        }
+        let slim = unchanged && parsed.diagnostics.is_empty();
+        return (parsed.module, parsed.diagnostics, slim);
+    }
+    if let Some(path) = &full_path {
+        if let Some(module) = read_cached(path, &key) {
+            return (module, Vec::new(), false);
+        }
+    }
+    let parsed = parse(file, source);
+    if parsed.diagnostics.is_empty() {
+        if let Some(path) = &full_path {
+            write_cached(path, &key, &parsed.module);
+        }
+    }
+    (parsed.module, parsed.diagnostics, false)
 }
 
 /// Turns the ``` blocks of documentation comments into tests that only get checked.
