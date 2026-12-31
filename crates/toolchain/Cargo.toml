@@ -3,6 +3,8 @@ name = "rayline"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
 
 [dependencies]
 ray-compiler.workspace = true
@@ -10,7 +12,5 @@ ray-source.workspace = true
 ray-syntax.workspace = true
 ray-format.workspace = true
 ray-lsp.workspace = true
-rayline-project.workspace = true
-
-[dev-dependencies]
+ray-project.workspace = true
 serde_json.workspace = true

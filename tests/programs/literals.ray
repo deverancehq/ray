@@ -1,44 +1,46 @@
+import console
+
 type Bad = Refused(reason: Text)
 
 type Scores = Map<Text, Integer>
 
 function main() uses console {
   ages = { "ann": 31, "bob": 25 }
-  print(ages)
+  console.write(ages)
   mutable empty: Map<Integer, List<Text>> = {}
   empty[1] = ["a"]
-  print(empty)
+  console.write(empty)
   wide = {
     "x": { "y": 1 },
     "z": {},
   }
-  print(wide)
+  console.write(wide)
 
   mutable items = ["a", "b"]
   match items.pop() {
-    last: Text => print("popped {last}")
-    none => print("empty")
+    last: Text => console.write("popped {last}")
+    none => console.write("empty")
   }
   _ = items.pop()
-  print(items.pop())
-  print(items)
+  console.write(items.pop())
+  console.write(items)
   items.push("c")
   items.push("d")
   items.pop()
-  print("{items}")
-  print(items.pop())
-  print(items)
+  console.write("{items}")
+  console.write(items.pop())
+  console.write(items)
 
   mutable nested = [[1, 2], [3]]
-  print(nested[0].pop())
-  print(nested)
+  console.write(nested[0].pop())
+  console.write(nested)
   match together() {
-    text: Text => print(text)
-    _: Bad => print("propagated")
+    text: Text => console.write(text)
+    _: Bad => console.write("propagated")
   }
   match fallible() {
-    _: Text => print("ok")
-    _: Bad => print("bad")
+    _: Text => console.write("ok")
+    _: Bad => console.write("bad")
   }
 }
 

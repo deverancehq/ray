@@ -358,12 +358,8 @@ pub fn complete(workspace: &mut Workspace, params: CompletionParams) -> Result<V
     Ok(items)
 }
 
-const POSTFIX: &[(&str, &str)] = &[
-    ("match", "match $E {\n  $0\n}"),
-    ("if", "if $E {\n  $0\n}"),
-    ("for", "for ${1:item} in $E {\n  $0\n}"),
-    ("print", "print($E)"),
-];
+const POSTFIX: &[(&str, &str)] =
+    &[("match", "match $E {\n  $0\n}"), ("if", "if $E {\n  $0\n}"), ("for", "for ${1:item} in $E {\n  $0\n}")];
 
 /// `value.match` becomes `match value {}`; `dot` is where the `.` is.
 fn postfix(source: &str, line_start: usize, dot: usize) -> Vec<CompletionItem> {
@@ -407,7 +403,7 @@ mod tests {
     fn closes_what_a_line_opened() {
         let closers = |line: &str| unclosed(line).into_iter().rev().collect::<String>();
         assert_eq!(closers("find(users: List<Us"), ">)");
-        assert_eq!(closers("print(\"a {b.c("), ")}\")");
+        assert_eq!(closers("console.write(\"a {b.c("), ")}\")");
         assert_eq!(closers("if a < b {"), "");
         assert_eq!(closers("x = \"\\{ (\" + [1"), "]");
     }

@@ -26,14 +26,22 @@ impl Sandbox {
 
     /// Runs `rayline` with the leak detector and AddressSanitizer on.
     pub fn rayline(&self, directory: &str, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_rayline"))
+        self.rayline_with(directory, args, &[])
+    }
+
+    /// Like `rayline`, with extra environment variables from fixtures.
+    pub fn rayline_with(&self, directory: &str, args: &[&str], envs: &[(&str, &str)]) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rayline"));
+        command
             .args(args)
             .current_dir(self.path.join(directory))
             .env("RAYLINE_CACHE", self.path.join("cache"))
             .env("RAYLINE_SANITIZE", "1")
-            .env("RAY_LEAKCHECK", "1")
-            .output()
-            .expect("run rayline")
+            .env("RAY_LEAKCHECK", "1");
+        for (key, value) in envs {
+            command.env(key, value);
+        }
+        command.output().expect("run rayline")
     }
 }
 

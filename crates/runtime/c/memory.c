@@ -113,6 +113,17 @@ bool ray_heap(const RayType *t) { return t->kind >= K_TEXT; }
  * need no atomic operations, which are far slower than plain ones. */
 bool ray_threaded;
 
+static int cost_on;
+static long long cost_copies;
+
+void ray_cost_enable(void) { cost_on = 1; }
+
+void ray_cost_report(void) {
+    if (cost_on) fprintf(stderr, "copies: %lld\n", __atomic_load_n(&cost_copies, __ATOMIC_RELAXED));
+}
+
+__attribute__((destructor)) static void report_costs(void) { ray_cost_report(); }
+
 /* Written only by the first thread creator: later ones must not race readers. */
 void ray_start_threads(void) {
     if (!ray_threaded) ray_threaded = true;
@@ -123,6 +134,7 @@ static bool immortal(Val v) { return __atomic_load_n(PTR(int64_t, v), __ATOMIC_R
 
 void ray_retain(Val v) {
     if (!v || immortal(v)) return;
+    if (cost_on) __atomic_add_fetch(&cost_copies, 1, __ATOMIC_RELAXED);
     if (ray_threaded) __atomic_add_fetch(PTR(int64_t, v), 1, __ATOMIC_RELAXED);
     else ++*PTR(int64_t, v);
 }

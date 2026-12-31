@@ -53,6 +53,10 @@ impl Diagnostic {
         }
     }
 
+    pub fn warning(code: &'static str, span: Span, message: impl Into<String>) -> Self {
+        Self { severity: Severity::Warning, ..Self::error(code, span, message) }
+    }
+
     pub fn label(mut self, text: impl Into<String>) -> Self {
         self.label = Some(text.into());
         self

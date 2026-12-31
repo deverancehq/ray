@@ -51,6 +51,8 @@ pub fn check_all(env: &mut Env) {
                     if generic.is_none() {
                         native(env, id, f, signature);
                     }
+                } else if f.foreign.is_some() {
+                    foreign(env, id, f, signature);
                 } else if !unchanged {
                     function(env, index, id, f, signature);
                 }
@@ -196,6 +198,36 @@ fn native(env: &mut Env, id: usize, f: &ast::Function, signature: Signature) {
     function.body = ray_hir::Block { stmts: vec![ray_hir::Stmt::Return(Some(result))], locals: Vec::new() };
 }
 
+/// A foreign function: its body passes the parameters to the C symbol.
+fn foreign(env: &mut Env, id: usize, f: &ast::Function, signature: Signature) {
+    let Some(foreign) = signature.foreign.clone() else { return };
+    let locals: Vec<ray_hir::Local> = signature
+        .params
+        .iter()
+        .map(|(name, ty)| ray_hir::Local {
+            name: name.clone(),
+            ty: ty.clone(),
+            mutable: false,
+            pinned: false,
+            reference: false,
+        })
+        .collect();
+    let span = f.name_span;
+    let node = |kind, ty| Expr { kind, ty, fails: None, span };
+    let args: Vec<Expr> = locals
+        .iter()
+        .enumerate()
+        .map(|(id, local)| node(ExprKind::Local { id, moved: false }, local.ty.clone()))
+        .collect();
+    let call = node(ExprKind::Foreign { symbol: foreign.symbol, args }, signature.ret.clone());
+    let function = &mut env.program.functions[id];
+    function.params = (0..locals.len()).collect();
+    function.locals = locals;
+    function.ret = signature.ret;
+    function.fails = None;
+    function.body = ray_hir::Block { stmts: vec![ray_hir::Stmt::Return(Some(call))], locals: Vec::new() };
+}
+
 fn entry_point(env: &mut Env, id: usize, f: &ast::Function) {
     if !f.params.is_empty() || f.ret.is_some() || !f.type_params.is_empty() {
         env.report(
@@ -208,6 +240,7 @@ fn entry_point(env: &mut Env, id: usize, f: &ast::Function) {
 
 fn function(env: &mut Env, module: usize, id: usize, f: &ast::Function, signature: Signature) {
     let mut ctx = FnContext::new(env, module, signature.ret.clone(), signature.fails.clone(), signature.uses, f);
+    ctx.function = Some(id);
     for ((_, ty), p) in signature.params.iter().zip(&f.params) {
         // Checked here too, so that one never used is still right.
         if let Some(default) = &p.default {

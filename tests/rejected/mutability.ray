@@ -1,6 +1,8 @@
 // expect: mutability
+import console
+
 function main() uses console {
   x = 1
   x = 2
-  print(x)
+  console.write(x)
 }

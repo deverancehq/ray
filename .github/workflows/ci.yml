@@ -56,7 +56,12 @@ jobs:
       - name: Test
         env:
           RAYLINE_TEST_POSTGRES: 5432
+          RAYLINE_SANITIZE: "1"
+          RAY_LEAKCHECK: "1"
         run: cargo test --locked
+
+      - name: Fuzz smoke
+        run: cargo test --locked -p ray-syntax --test fuzz
 
       - name: Check the examples and benchmarks
         run: |

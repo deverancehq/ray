@@ -1,3 +1,4 @@
+import console
 import json
 
 type Style { padding: Integer = 3, color: Text = "black" }
@@ -13,18 +14,18 @@ function main() uses console {
   show("\{\"name\": \"b\", \"tags\": [], \"style\": \{\"padding\": 9}, \"note\": null}")
   show("\{\"tags\": []}")
   match "\{}".json<Box<Integer>>() {
-    box: Box<Integer> => print(box)
-    error: json.Error => print(error.message)
+    box: Box<Integer> => console.write(box)
+    error: json.Error => console.write(error.message)
   }
   match "\{\"kind\": \"Circle\"}".json<Shape>() {
-    shape: Shape => print(shape)
-    error: json.Error => print(error.message)
+    shape: Shape => console.write(shape)
+    error: json.Error => console.write(error.message)
   }
 }
 
 function show(body: Text) uses console {
   match body.json<Item>() {
-    item: Item => print(item)
-    error: json.Error => print(error.message)
+    item: Item => console.write(item)
+    error: json.Error => console.write(error.message)
   }
 }

@@ -5,5 +5,4 @@ interface Shape {
 
 type Square { side: Integer } is Shape
 
-function main() {
-}
+function main() {}

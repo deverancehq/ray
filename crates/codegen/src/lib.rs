@@ -27,9 +27,21 @@ pub enum Entry {
 /// `location` renders a span as `file:line` for runtime messages; with a
 /// `position`, the binary also carries what a debugger needs.
 pub fn emit(program: &Program, entry: Entry, location: &dyn Fn(Span) -> String, position: Option<Position>) -> String {
+    emit_with_cost(program, entry, location, position, false)
+}
+
+/// With `cost`, copies go through the counted runtime retain.
+pub fn emit_with_cost(
+    program: &Program,
+    entry: Entry,
+    location: &dyn Fn(Span) -> String,
+    position: Option<Position>,
+    cost: bool,
+) -> String {
     let mut module = ir::Module::default();
     module.debug = position.map(|_| Default::default());
-    let mut emitter = Emitter { program, module: &mut module, location, position, descriptors: Default::default() };
+    let mut emitter =
+        Emitter { program, module: &mut module, location, position, descriptors: Default::default(), cost };
     for (index, function) in program.functions.iter().enumerate() {
         let is_test = program.tests.iter().any(|t| t.function == index);
         if is_test && entry != Entry::Tests {

@@ -1,3 +1,4 @@
+import console
 import crypto { Error, exchangeKeys, sharedSecret, sign, signingKeys, verify }
 import bytes
 
@@ -5,21 +6,21 @@ function run() fails Error uses console, random {
   pair = try signingKeys()
   message = bytes.of("pay 10")
   signature = try sign(data: message, privateKey: pair.privateKey)
-  print(try verify(data: message, signature: signature, publicKey: pair.publicKey))
-  print(try verify(data: bytes.of("pay 1000"), signature: signature, publicKey: pair.publicKey))
+  console.write(try verify(data: message, signature: signature, publicKey: pair.publicKey))
+  console.write(try verify(data: bytes.of("pay 1000"), signature: signature, publicKey: pair.publicKey))
   other = try signingKeys()
-  print(try verify(data: message, signature: signature, publicKey: other.publicKey))
+  console.write(try verify(data: message, signature: signature, publicKey: other.publicKey))
   alice = try exchangeKeys()
   bob = try exchangeKeys()
   first = try sharedSecret(privateKey: alice.privateKey, publicKey: bob.publicKey)
   second = try sharedSecret(privateKey: bob.privateKey, publicKey: alice.publicKey)
-  print("{first == second} {first.length}")
-  print(try sign(data: message, privateKey: bytes.of("short")))
+  console.write("{first == second} {first.length}")
+  console.write(try sign(data: message, privateKey: bytes.of("short")))
 }
 
 function main() uses console, random {
   match run() {
-    value: Unit => print("done")
-    error: Error => print(error.message)
+    value: Unit => console.write("done")
+    error: Error => console.write(error.message)
   }
 }

@@ -1,5 +1,5 @@
 use ray_compiler as compiler;
-use rayline_project::{add, manifest::Manifest, resolve};
+use ray_project::{add, manifest::Manifest, resolve};
 use std::collections::BTreeSet;
 use std::process::ExitCode;
 
@@ -17,12 +17,12 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let [spec] = specs.as_slice() else { return Err("usage: rayline add repo@version [--allow permission]".into()) };
     let spec = add::parse_spec(spec)?;
     let directory = compiler::project()?;
-    let manifest = Manifest::read(&directory.join(rayline_project::MANIFEST))?;
+    let manifest = Manifest::read(&directory.join(ray_project::MANIFEST))?;
     if manifest.dependencies.contains_key(&spec.name) {
         return Err(format!("`{}` is already a dependency", spec.name));
     }
     let before = add::add(&directory, &spec, &allow)?;
-    let restore = || std::fs::write(directory.join(rayline_project::MANIFEST), &before);
+    let restore = || std::fs::write(directory.join(ray_project::MANIFEST), &before);
     let graph = match resolve(&directory) {
         Ok(graph) => graph,
         Err(error) => {
@@ -45,10 +45,10 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
 }
 
 /// Every permission a public or private function of the package declares.
-fn permissions(graph: &rayline_project::Graph, name: &str) -> Result<BTreeSet<String>, String> {
+fn permissions(graph: &ray_project::Graph, name: &str) -> Result<BTreeSet<String>, String> {
     let index = graph.packages.iter().flat_map(|p| &p.dependencies).find(|(n, _)| n == name).map(|d| d.1);
     let Some(index) = index else { return Ok(BTreeSet::new()) };
-    let loaded = rayline_project::load(graph)?;
+    let loaded = ray_project::load(graph)?;
     let mut found = BTreeSet::new();
     for module in loaded.input.modules.iter().filter(|m| m.package == index) {
         for item in &module.ast.items {

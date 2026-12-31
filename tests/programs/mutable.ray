@@ -1,3 +1,4 @@
+import console
 import channels { Channel, channel }
 
 type World { names: List<Text>, ticks: Integer }
@@ -50,26 +51,26 @@ function main() uses console {
   world.spawn("Enemy")
   before = world
   twice(mutable world)
-  print(world)
-  print(before)
+  console.write(world)
+  console.write(before)
 
   mutable numbers = [1, 2]
   add(mutable numbers, item: 3)
   add(mutable numbers, item: numbers.length)
-  print(numbers)
+  console.write(numbers)
 
   mutable a = 1
   mutable b = 2
   swap(mutable a, mutable b)
-  print("{a} {b}")
+  console.write("{a} {b}")
 
   old = replace(mutable world)
-  print(old.names)
-  print(world)
+  console.write(old.names)
+  console.write(world)
 
   mutable total = 0
   count(mutable total, items: numbers)
-  print(total)
+  console.write(total)
 
   mutable log: List<Text> = []
   jobs: Channel<Text> = channel(3)
@@ -80,7 +81,7 @@ function main() uses console {
     size = length(log)
   }
   log.push("y")
-  print("{size} {log}")
+  console.write("{size} {log}")
 }
 
 function length(log: List<Text>): Integer {

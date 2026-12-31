@@ -64,7 +64,7 @@ fn a_package_from_a_monorepo_is_locked_and_limited() {
     assert!(added.contains("asks for: clock"), "{added}");
     sandbox.write(
         "shop/source/main.ray",
-        "import billing\n\nfunction main() uses console {\n  print(billing.invoice(5))\n}\n",
+        "import billing\nimport console\n\nfunction main() uses console {\n  console.write(billing.invoice(5))\n}\n",
     );
 
     let refused = sandbox.rayline("shop", &["check"]);
@@ -102,7 +102,8 @@ fn http_decodes_typed_json_and_respects_the_host() {
     let sandbox = Sandbox::new("http");
     let port = serve(r#"{"name":"Ana \u00f1","age":30,"extra":[1],"shape":{"r":2,"kind":"Circle"}}"#);
     let source = format!(
-        r#"import http
+        r#"import console
+import http
 import json
 
 type Shape = Circle(r: Integer) | Square(side: Integer)
@@ -113,15 +114,15 @@ function show(url: Text) uses network("127.0.0.1"), console {{
   match http.get(url) {{
     response: http.Response => {{
       match response.json<Person>() {{
-        person: Person => print(person)
-        error: json.Error => print(error.message)
+        person: Person => console.write(person)
+        error: json.Error => console.write(error.message)
       }}
       match response.json<Short>() {{
-        short: Short => print(short)
-        error: json.Error => print(error.message)
+        short: Short => console.write(short)
+        error: json.Error => console.write(error.message)
       }}
     }}
-    error: http.Error => print(error.message)
+    error: http.Error => console.write(error.message)
   }}
 }}
 
@@ -162,7 +163,8 @@ fn an_http_server_answers_and_rejects_bad_framing() {
     let sandbox = Sandbox::new("server");
     let port = std::net::TcpListener::bind("127.0.0.1:0").expect("port").local_addr().expect("address").port();
     let source = format!(
-        r#"import http
+        r#"import console
+import http
 
 function handle(request: http.Request): http.Reply {{
   if request.path == "/boom" {{
@@ -174,8 +176,8 @@ function handle(request: http.Request): http.Reply {{
 
 function main() uses console, listen {{
   match http.serve(address: "127.0.0.1", port: {port}, handler: handle) {{
-    _ => print("stopped")
-    error: http.Error => print(error.message)
+    _ => console.write("stopped")
+    error: http.Error => console.write(error.message)
   }}
 }}
 "#
@@ -212,7 +214,7 @@ fn check_only_rechecks_what_a_change_reaches() {
     sandbox.write("inc/source/other.ray", "public function two(): Integer {\n  return 2\n}\n");
     sandbox.write(
         "inc/source/main.ray",
-        "import source.values\n\nfunction main() uses console {\n  print(values.answer() + 1)\n}\n",
+        "import console\nimport source.values\n\nfunction main() uses console {\n  console.write(values.answer() + 1)\n}\n",
     );
     assert_eq!(ok(&sandbox, "inc", &["check"]), "no errors\n");
     assert_eq!(ok(&sandbox, "inc", &["check"]), "no errors (3 of 3 modules unchanged)\n");
@@ -244,7 +246,8 @@ fn a_tcp_connection_closes_when_it_is_dropped() {
         stream.read(&mut buffer).expect("the connection is closed")
     });
     let source = format!(
-        r#"import bytes
+        r#"import console
+import bytes
 import net
 
 function exchange(): Text fails net.Error uses network {{
@@ -259,8 +262,8 @@ function exchange(): Text fails net.Error uses network {{
 
 function main() uses console, network, clock {{
   match exchange() {{
-    reply: Text => print(reply)
-    error: net.Error => print(error.message)
+    reply: Text => console.write(reply)
+    error: net.Error => console.write(error.message)
   }}
   // The server must see the hang up before the program ends.
   time.sleep(300)
@@ -277,8 +280,10 @@ fn the_old_app_prefix_is_rewritten() {
     let sandbox = Sandbox::new("old-prefix");
     sandbox.write("rayline.toml", "[package]\nname = \"old\"\n");
     sandbox.write("source/values.ray", "public function answer(): Integer {\n  return 42\n}\n");
-    sandbox
-        .write("source/main.ray", "import app.values\n\nfunction main() uses console {\n  print(values.answer())\n}\n");
+    sandbox.write(
+        "source/main.ray",
+        "import app.values\nimport console\n\nfunction main() uses console {\n  console.write(values.answer())\n}\n",
+    );
     let fixed = sandbox.rayline(".", &["check", "--fix"]);
     let main = std::fs::read_to_string(sandbox.path.join("source/main.ray")).expect("main");
     assert!(main.starts_with("import source.values\n"), "{main}\n{fixed:?}");
@@ -294,8 +299,8 @@ fn names_can_be_imported_one_by_one() {
     sandbox.write("source/users.ray", USERS);
     sandbox.write(
         "source/main.ray",
-        "import source.users { User, Role, Admin, LIMIT, greet }\n\nfunction main() uses console {\n  \
-         role: Role = Admin\n  print(\"{greet(User(name: \"Ana\"))} {LIMIT} {role == Admin}\")\n}\n",
+        "import source.users { User, Role, Admin, LIMIT, greet }\nimport console\n\nfunction main() uses console {\n  \
+         role: Role = Admin\n  console.write(\"{greet(User(name: \"Ana\"))} {LIMIT} {role == Admin}\")\n}\n",
     );
     let run = sandbox.rayline(".", &["run"]);
     assert!(text(&run).contains("hi Ana 3 true"), "{}", text(&run));
@@ -306,7 +311,7 @@ fn names_can_be_imported_one_by_one() {
         assert!(found.contains(expected), "{expected}: {found}");
     }
 
-    sandbox.write("source/main.ray", "import source.users { LIMIT, greet, User }\n\nfunction main() uses console {\n  print(greet(User(name: \"x\")))\n}\n");
+    sandbox.write("source/main.ray", "import source.users { LIMIT, greet, User }\nimport console\n\nfunction main() uses console {\n  console.write(greet(User(name: \"x\")))\n}\n");
     sandbox.rayline(".", &["check", "--fix"]);
     let main = std::fs::read_to_string(sandbox.path.join("source/main.ray")).expect("main");
     assert!(main.starts_with("import source.users { greet, User }\n"), "{main}");
@@ -349,14 +354,14 @@ fn tls_is_served_and_checked_on_both_sides() {
     sandbox.write(
         "client.ray",
         &format!(
-            "import net {{ Connection, Error, secure }}\nimport bytes\n\n\
+            "import console\nimport net {{ Connection, Error, secure }}\nimport bytes\n\n\
              function ask(connection: Connection) fails Error uses console {{\n  \
              try connection.send(bytes.of(\"GET /tls HTTP/1.1\\r\\nConnection: close\\r\\n\\r\\n\"))\n  \
-             answer = try connection.receive(4096)\n  print(bytes.toText(answer))\n}}\n\n\
+             answer = try connection.receive(4096)\n  console.write(bytes.toText(answer))\n}}\n\n\
              function main() uses console, network(\"localhost\") {{\n  \
              match secure(host: \"localhost\", port: {port}, timeout: 5000) {{\n    \
-             connection: Connection => match ask(connection) {{\n      value: Unit => {{}}\n      error: Error => print(error.message)\n    }}\n    \
-             error: Error => print(error.message)\n  }}\n}}\n"
+             connection: Connection => match ask(connection) {{\n      value: Unit => {{}}\n      error: Error => console.write(error.message)\n    }}\n    \
+             error: Error => console.write(error.message)\n  }}\n}}\n"
         ),
     );
     ok(&sandbox, ".", &["build", "server.ray", "-o", "server"]);
@@ -387,7 +392,8 @@ fn postgres_round_trips_values() {
     sandbox.write(
         "p.ray",
         &format!(
-            r#"import postgres {{ Error, connect }}
+            r#"import console
+import postgres {{ Error, connect }}
 
 type Row {{ id: Integer, name: Text, amount: Decimal, note: Text? }}
 
@@ -397,13 +403,13 @@ function run(password: Text) fails Error uses console, network("127.0.0.1") {{
   _ = try db.executeWith("insert into t values (:id, :name, :amount, :note)", Row(id: 1, name: "a'b", amount: 9.5, note: none))
   rows: List<Row> = try db.query("select * from t")
   total: List<Float> = try db.query("select sum(amount) from t")
-  print("{{rows}} {{total}}")
+  console.write("{{rows}} {{total}}")
 }}
 
 function attempt(password: Text) uses console, network("127.0.0.1") {{
   match run(password) {{
-    value: Unit => print("done")
-    error: Error => print(error.message)
+    value: Unit => console.write("done")
+    error: Error => console.write(error.message)
   }}
 }}
 
@@ -426,7 +432,7 @@ fn a_limited_permission_reaches_only_what_it_names() {
     sandbox.write("app/data/kept.txt", "kept");
     sandbox.write(
         "app/main.ray",
-        "import files\nimport process\n\nfunction main() uses console, process, files(\"data\") {\n  path = process.arguments().get(0) or \"data/kept.txt\"\n  read(path)\n}\n\nfunction read(path: Text) uses console, files(\"data\") {\n  match files.read(path) {\n    content: Text => print(content)\n    error: files.Error => print(error.message)\n  }\n}\n",
+        "import files\nimport console\nimport process\n\nfunction main() uses console, process, files(\"data\") {\n  path = process.arguments().get(0) or \"data/kept.txt\"\n  read(path)\n}\n\nfunction read(path: Text) uses console, files(\"data\") {\n  match files.read(path) {\n    content: Text => console.write(content)\n    error: files.Error => console.write(error.message)\n  }\n}\n",
     );
     assert!(ok(&sandbox, "app", &["run", "main.ray"]).contains("kept"));
     for outside in ["secret.txt", "data/../secret.txt"] {
@@ -472,7 +478,8 @@ fn a_web_socket_talks_both_ways_and_rejects_bad_frames() {
     let sandbox = Sandbox::new("websocket");
     let port = std::net::TcpListener::bind("127.0.0.1:0").expect("port").local_addr().expect("address").port();
     let source = format!(
-        r#"import http
+        r#"import console
+import http
 import process
 import websockets
 
@@ -506,14 +513,14 @@ function talk(address: Text): Text fails websockets.Error uses network {{
 function main() uses console, listen, network, process {{
   if process.arguments().length > 0 {{
     match talk("ws://127.0.0.1:{port}/") {{
-      length: Text => print(length)
-      error: websockets.Error => print(error.message)
+      length: Text => console.write(length)
+      error: websockets.Error => console.write(error.message)
     }}
     return
   }}
   match http.serve(address: "127.0.0.1", port: {port}, handler: handle) {{
-    _ => print("stopped")
-    error: http.Error => print(error.message)
+    _ => console.write("stopped")
+    error: http.Error => console.write(error.message)
   }}
 }}
 "#

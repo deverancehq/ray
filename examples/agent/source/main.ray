@@ -1,0 +1,15 @@
+import console
+
+type Task { id: Integer, title: Text }
+
+function summarise(task: Task): Text {
+  return "#{task.id} {task.title}"
+}
+
+function main() uses console {
+  console.write(summarise(Task(id: 1, title: "ship")))
+}
+
+test "summarises a task" {
+  expect summarise(Task(id: 2, title: "test")) == "#2 test"
+}

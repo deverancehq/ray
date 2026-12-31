@@ -1,3 +1,4 @@
+import console
 import files
 import process
 import source.ast { Module }
@@ -18,7 +19,7 @@ function main() uses console, files, process {
           show(source)
         }
       }
-      error: files.Error => print(error.message)
+      error: files.Error => console.write(error.message)
     }
   }
 }
@@ -28,14 +29,14 @@ function show(source: Text) uses console {
     lexed: Lexed => {
       for token in lexed.tokens {
         newline = if token.newline { "^" } else { "-" }
-        print("{token.start} {token.end} {newline} {describe(token.kind)}")
+        console.write("{token.start} {token.end} {newline} {describe(token.kind)}")
       }
       for comment in lexed.comments {
         alone = if comment.alone { "^" } else { "-" }
-        print("comment {comment.start} {comment.end} {alone} {visible(comment.text)}")
+        console.write("comment {comment.start} {comment.end} {alone} {visible(comment.text)}")
       }
     }
-    error: Failure => print("error {error.at} {error.message}")
+    error: Failure => console.write("error {error.at} {error.message}")
   }
 }
 
@@ -67,9 +68,9 @@ function showTree(source: Text) uses console {
   match parse(source) {
     module: Module => {
       for line in dump(module) {
-        print(line)
+        console.write(line)
       }
     }
-    error: Failure => print("error {error.at} {error.message}")
+    error: Failure => console.write("error {error.at} {error.message}")
   }
 }

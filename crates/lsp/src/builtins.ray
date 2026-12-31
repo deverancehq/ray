@@ -24,8 +24,6 @@ type Unit
 /// A type with no values.
 type Never
 
-/// Writes a line to the terminal.
-function print(value) uses console
 /// The integers from `start` up to, not including, `end`.
 function range(start: Integer, end: Integer): List<Integer>
 
@@ -45,6 +43,8 @@ permission process
 permission clock
 /// Getting random values.
 permission random
+/// Calling foreign C functions; this bypasses Ray's memory safety.
+permission ffi
 
 /// How many characters it has.
 Text.length: Integer

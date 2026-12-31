@@ -67,7 +67,8 @@ pub fn render_human(map: &SourceMap, diagnostics: &[Diagnostic], colour: bool) -
 
 fn render(out: &mut String, map: &SourceMap, d: &Diagnostic, style: &Style) {
     let title = format!("{}[{}]", severity(d), d.code);
-    let _ = writeln!(out, "{}{}", style.red(&title), style.bold(&format!(": {}", d.message)));
+    let painted = if d.severity == Severity::Warning { style.paint("1;33", &title) } else { style.red(&title) };
+    let _ = writeln!(out, "{}{}", painted, style.bold(&format!(": {}", d.message)));
 
     let mut lines: BTreeMap<usize, Vec<Underline>> = BTreeMap::new();
     let (line, primary) = underline(map, d.span, d.label.as_deref().unwrap_or(""), true);

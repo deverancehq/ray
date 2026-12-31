@@ -1,3 +1,4 @@
+import console
 import channels { Channel, channel }
 
 function produce(jobs: Channel<Text>) {
@@ -12,7 +13,7 @@ function consume(jobs: Channel<Text>) uses console {
     if job == "job 2" {
       continue
     }
-    print(job)
+    console.write(job)
   }
 }
 
@@ -31,17 +32,17 @@ function main() uses console {
   scores["bo"] = [2, 3]
   for name, values in scores {
     scores.remove("bo")
-    print("{name} {values}")
+    console.write("{name} {values}")
   }
-  print(scores.length)
+  console.write(scores.length)
 
   ages: Map<Text, Integer> = { "ana": 30, "bo": 41 }
-  print(firstOver(ages, minimum: 35))
+  console.write(firstOver(ages, minimum: 35))
   for name, age in ages {
     if age > 0 {
       break
     }
-    print(name)
+    console.write(name)
   }
 
   jobs: Channel<Text> = channel(2)

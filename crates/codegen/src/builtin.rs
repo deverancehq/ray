@@ -2,8 +2,18 @@
 use crate::function::Lowering;
 use ray_hir::{Builtin, Expr, Type};
 
+fn ffi_return(ty: &Type) -> &'static str {
+    match ty {
+        Type::Unit => "void",
+        Type::Float => "double",
+        Type::Text => "ptr",
+        Type::Optional(inner) if **inner == Type::Text => "ptr",
+        _ => "i64",
+    }
+}
+
 impl Lowering<'_, '_> {
-    /// A method of a built-in type, or `print`, `range` and the conversions.
+    /// A method of a built-in type, or `range` and the conversions.
     pub fn builtin(&mut self, e: &Expr, builtin: Builtin, args: &[Expr], error: Option<&str>) -> String {
         use Builtin as B;
         let v = self.arguments(args);
@@ -15,10 +25,6 @@ impl Lowering<'_, '_> {
         let first = args.first().map(|a| a.ty.clone()).unwrap_or(Type::Unit);
         let error = error.map(|e| ("ptr", e));
         let out = match builtin {
-            B::Print => {
-                self.call_void("ray_print", &a);
-                "0".into()
-            }
             B::TextLength => self.call("ray_text_length", &a),
             B::TextContains => self.call("ray_text_contains", &a),
             B::TextStartsWith => self.call("ray_text_starts_with", &a),
@@ -112,6 +118,65 @@ impl Lowering<'_, '_> {
         let out = self.call(symbol, &full);
         self.release_values(&values, args);
         out
+    }
+
+    /// Calls a C symbol through the small FFI ABI.
+    pub fn foreign(&mut self, symbol: &str, args: &[Expr], ret: &Type) -> String {
+        let values = self.arguments(args);
+        let mut c_args = Vec::new();
+        let mut c_strings = Vec::new();
+        let mut types = Vec::new();
+        for (value, arg) in values.iter().zip(args) {
+            match &arg.ty {
+                Type::Integer | Type::Boolean => {
+                    types.push("i64".to_string());
+                    c_args.push(format!("i64 {value}"));
+                }
+                Type::Float => {
+                    types.push("double".to_string());
+                    let as_float = self.body.value(format!("bitcast i64 {value} to double"));
+                    c_args.push(format!("double {as_float}"));
+                }
+                Type::Text => {
+                    types.push("ptr".to_string());
+                    self.emitter.module.declare("declare ptr @ray_ffi_text(i64)".into());
+                    let text = self.body.value(format!("call ptr @ray_ffi_text(i64 {value})"));
+                    c_args.push(format!("ptr {text}"));
+                    c_strings.push(text);
+                }
+                _ => unreachable!("the checker rejected this type across FFI"),
+            }
+        }
+        let declared = format!("declare {} @{symbol}({})", ffi_return(ret), types.join(", "));
+        self.emitter.module.declare(declared);
+        let call_args = c_args.join(", ");
+        let result = match ret {
+            Type::Unit => {
+                self.body.line(format!("call void @{symbol}({call_args})"));
+                "0".into()
+            }
+            Type::Float => {
+                let bits = self.body.value(format!("call double @{symbol}({call_args})"));
+                self.body.value(format!("bitcast double {bits} to i64"))
+            }
+            Type::Text => {
+                let pointer = self.body.value(format!("call ptr @{symbol}({call_args})"));
+                self.call("ray_ffi_read_text", &[("ptr", &pointer)])
+            }
+            Type::Optional(inner) if **inner == Type::Text => {
+                let pointer = self.body.value(format!("call ptr @{symbol}({call_args})"));
+                self.call("ray_ffi_read_optional_text", &[("ptr", &pointer)])
+            }
+            _ => self.body.value(format!("call i64 @{symbol}({call_args})")),
+        };
+        if !c_strings.is_empty() {
+            self.emitter.module.declare("declare void @ray_ffi_free(ptr)".into());
+            for text in &c_strings {
+                self.body.line(format!("call void @ray_ffi_free(ptr {text})"));
+            }
+        }
+        self.release_values(&values, args);
+        result
     }
 
     /// A runtime call that also needs the descriptor of its first argument.

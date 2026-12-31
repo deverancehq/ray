@@ -1,7 +1,7 @@
 //! The documents the editor has open, and the last analysis of each project.
 use crate::analysis::Analysis;
 use lsp_types::Url;
-use rayline_project::Overlay;
+use ray_project::Overlay;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;

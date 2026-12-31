@@ -25,6 +25,8 @@ function main() fails files.Error
 
 The order is always: parameters, `: Result`, `fails Error`, `uses permission, permission`. A function without a result omits `: Result`. `return` is explicit. There are only `import`, `type`, `function` and `test` at the top level. Comments are `//`.
 
+Keywords may name functions, fields and members after a dot: `function fail(...)` and `console.fail(...)` are names, while `fail Variant` keeps its meaning as a statement.
+
 ## Values
 
 ```ray
@@ -76,8 +78,8 @@ A value that may be missing is `User?` and its absence is `none`. Check it with 
 
 ```ray
 match find(id) {
-  user: User => print(user.email)
-  none       => print("not there")
+  user: User => console.write(user.email)
+  none       => console.write("not there")
 }
 ```
 
@@ -148,7 +150,7 @@ words: Collection<Text> = Buffer(items: ["a"])
 item = Item(name: "pen", price: 1.50)  // every field, by name when two share a type
 shape = Circle(radius: 2)
 tree = Leaf                            // a variant without fields has no parentheses
-print(item.name)
+console.write(item.name)
 cheaper = item.with(price: 1.00)       // a copy where those fields change
 ```
 
@@ -165,13 +167,13 @@ Patterns take variant fields by position, with any name; `_` ignores one.
 
 ```ray
 match shape {
-  Circle(radius) => print(radius)
-  Rectangle(width, _) => print(width)
+  Circle(radius) => console.write(radius)
+  Rectangle(width, _) => console.write(width)
   _ => {}
 }
 match value {
-  number: Integer => print(number)     // binds the value of a `T?` or of a success
-  none => print("missing")
+  number: Integer => console.write(number)     // binds the value of a `T?` or of a success
+  none => console.write("missing")
 }
 ```
 
@@ -223,9 +225,9 @@ data = try files.read(path) or fail Missing(path: path)  // convert, ignoring th
 
 ```ray
 match load("42") {
-  user: User      => print(user.email)
-  NotFound(id)    => print("not found: {id}")
-  Network(status) => print("HTTP {status}")
+  user: User      => console.write(user.email)
+  NotFound(id)    => console.write("not found: {id}")
+  Network(status) => console.write("HTTP {status}")
 }
 ```
 
@@ -233,8 +235,8 @@ A `match` on a fallible call handles its success and its errors, without `try`. 
 
 ```ray
 match files.read("notes.txt") {
-  text: Text => print(text)
-  error: files.Error => print(error.message)
+  text: Text => console.write(text)
+  error: files.Error => console.write(error.message)
 }
 ```
 
@@ -322,13 +324,29 @@ Type arguments are inferred. A generic function is checked once, where `T` suppo
 
 `uses` declares what a function may touch. Without `uses`, nothing.
 
-The list is fixed: `console`, `files`, `network` (outgoing), `listen` (accepting connections), `environment`, `process`, `clock`, `random`.
+The list is fixed: `console`, `files`, `network` (outgoing), `listen` (accepting connections), `environment`, `process`, `clock`, `random`, `ffi`.
 
 - A caller must declare the permissions of what it calls.
 - `files("data")` limits to a file or a directory and all below it, relative to where the program runs; `process("git")` to one program, written exactly. What is written in the call is checked at compile time, the rest when it runs, after following links and `..`; a refusal stops the program.
 - A limited program is not a sandbox: what it runs can do anything it is able to.
 - `network("host")` is checked at compile time when the URL is known, and at run time when it is dynamic.
-- There is no FFI: nothing can bypass permissions.
+- `ffi` permits calls to C libraries. FFI bypasses Ray's memory safety and dependencies need `ffi` in their `allow` list.
+
+## Foreign functions
+
+A `foreign function` declares a C symbol; callers need `uses ffi`.
+
+```ray
+foreign function strlen(text: Text): Integer from "c"
+foreign function strerror(code: Integer): Text from "c" as "strerror"
+```
+
+- `from` names a system library (`"c"`, `"m"`, ...), or a path to a shared or static library (`"./libfoo.so"`).
+- `as` optionally overrides the C symbol name; otherwise the Ray name is used.
+- Parameters may be `Integer` (`int64_t`), `Float` (`double`), `Boolean` (`int64_t`) and `Text` (`const char *`). Results may be `Unit` (`void`), `Integer`, `Float`, `Boolean`, `Text` or `Text?` (`NULL` is `none`).
+- Text parameters are copied to NUL-terminated UTF-8 for the call and freed after it; returned strings are copied but not freed by Ray.
+- Foreign functions cannot be generic, mutable, or fail; handle errors with return values.
+- Opaque pointers can be passed as `Integer`; library functions are not sandboxed.
 
 ## Memory
 
@@ -431,11 +449,17 @@ test "adds" {
 
 ## Toolchain
 
-One binary: `rayline new | add | check | test | run | build | format | doc | explain | hooks | lsp`. `test --only <name>` runs one test.
+One binary: `rayline new | add | check | audit | test | run | build | format | doc | explain | hooks | lsp`. `test --only <name>` runs one test.
+
+`audit [--json]` reports declared and required permissions, dynamic permission targets and differences with package allowances. `check --strict` adds warnings for unused parameters and `_`-named locals. `build --explain-cost` prints the static copy plan and `run --cost` reports the number of copies measured at run time.
+
+For deterministic tests, `RAY_CLOCK` fixes `time.now()`, `RAY_RANDOM_SEED` seeds random values, `RAY_HTTP_FIXTURES` serves tab-separated `METHOD URL STATUS BODY` responses, and `RAY_PARALLEL_LIMIT` bounds concurrent workers (32 by default).
 
 `run` and `test` build with debug information: `gdb` and `lldb` stop at lines of `.ray` files, step through them, show the call stack and print locals (numbers, booleans and texts; other values as addresses). `build` leaves it out.
 
-`check` does not use LLVM and accepts `--json` and `--fix`. There is no separate linter.
+`check` does not use LLVM and accepts `--json`, `--fix`, `--full` and `--strict`. There is no separate linter.
+
+`check`, `audit`, `test`, `build` and `run` accept `--json` and print one JSON object with `ok` and `diagnostics`, even on failure. `test` adds per-test `status` and `message`, `build` adds `output`, and `run` adds `exitCode`, `stdout` and `stderr`.
 
 A diagnostic points at every line involved, says why the rule exists, and draws the change that solves it. `--fix` applies only changes that are certainly right; guesses such as "did you mean" are shown and never applied. `--json` carries the same, with `safe` on each fix. `rayline explain <code>` gives the rule behind a kind of error.
 
@@ -448,7 +472,7 @@ In a project, `check` is incremental: a module is rechecked when its source or t
 - Errors as you type, with quick fixes, "fix all" and organised imports.
 - Hover with documentation and a link to the type, signature help, hints for inferred types, argument names and what a long block closes.
 - Definition, type definition, references, highlights, symbols, call hierarchy. What the language itself gives leads to a file that describes it.
-- Completion of names, members, types, `match` cases, imports (adding them when needed), permissions and `value.match`, `.if`, `.for`, `.print`.
+- Completion of names, members, types, `match` cases, imports (adding them when needed), permissions and `value.match`, `.if`, `.for`.
 - Rename, refused when it would break the program; moving a file updates its imports.
 - Extract into variable, constant or function; inline a variable; move a declaration to its own file; add a type, the missing arguments or a function that does not exist yet.
 - Semantic highlighting, folding, growing the selection, lenses to run a test, formatting.
@@ -482,7 +506,9 @@ Conversions: `Text(x)`, `Integer(x)`, `Decimal(x)`, `Float(x)`. A nominal type i
 
 ## Standard library
 
-Without import: `print(value)` (permission `console`), which shows any value, and `range(start, end)`, without `end`.
+Without import: `range(start, end)`, without `end`. `console` is a library imported like any other: `import console`.
+
+`console.write(value)` writes a line on standard output, `console.warn(value)` writes a line on standard error after `warning: `, and `console.fail(value)` writes a line on standard error after `error: ` and continues executing. `console.readLine()` reads one line of standard input and returns `Text?`. They all need permission `console` and show any value as text.
 
 A `Decimal` shows without trailing zeros (`3.00` is `3`, `0.30` is `0.3`). A list shows as `[1, 2]`.
 
@@ -533,6 +559,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 
 | Library | Functions | Permission |
 |---|---|---|
+| `console` | `write(value)`, `warn(value)`, `fail(value)`, `readLine(): Text?` | `console` |
 | `files` | `read`, `readBytes`, `write(path:, content:)`, `writeBytes`, `append`, `copy(from:, to:)`, `exists`, `isDirectory`, `list`, `createDirectory`, `remove` | `files` |
 | `paths` | `join(first:, second:)`, `name`, `parent`, `extension`, `isAbsolute` | |
 | `http` | `get(url)`, `post(url:, body:)`, `request(method:, url:, body:, headers:, timeout:)` | `network` |
@@ -560,8 +587,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `random` | `integer(minimum:, maximum:)`, `float`, `boolean`, `choose`, `shuffle` | `random` |
 | `environment` | `get(name)` | `environment` |
 | `process` | `run(program:, arguments:)`, `arguments`, `exit` | `process` |
-| `process` | `readLine`, `printError` | `console` |
-| `log` | `info`, `warning`, `error`, to standard error | `console` |
+| `log` | `info` on standard output; `warning` and `error` on standard error | `console` |
 
 A call that returns nothing and can fail is written `try files.write(...)` on its own line. Errors are records of their library (`files.Error { path, message }`, `http.Error { status, message }`, `net.Error`, `json.Error`, `process.Error`, `time.Error`); naming one needs its import. `crypto` and TLS use the system's OpenSSL; `http` uses libcurl.
 
@@ -592,8 +618,8 @@ start: time.Instant = time.now()
 deadline = start.add(time.hours(2))
 written = time.format(deadline)              // 2026-12-28T11:30:00Z
 match time.parse("2026-12-28T09:30:00+01:00") {
-  moment: time.Instant => print(time.format(moment))
-  none => print("not a date")
+  moment: time.Instant => console.write(time.format(moment))
+  none => console.write("not a date")
 }
 ```
 
@@ -615,8 +641,8 @@ The timeout is in milliseconds. A response has `status`, `body` and `headers` (n
 
 ```ray
 match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.reply(status: 200, body: request.path)) {
-  _ => print("stopped")
-  error: http.Error => print(error.message)
+  _ => console.write("stopped")
+  error: http.Error => console.write(error.message)
 }
 ```
 
@@ -649,7 +675,7 @@ message = (try socket.receive()) or return     // `none` once either side has cl
 connection = try net.connect(host: "localhost", port: 6379, timeout: 1000)
 try connection.send(bytes.of("PING\r\n"))
 reply = try connection.receive(64)
-print(reply.toText())
+console.write(reply.toText())
 ```
 
 A `net.Connection` closes by itself when nothing holds it; `close()` closes it earlier. `net.secure` encrypts with TLS and checks the certificate. Opening a connection needs `network` for that host; whoever receives a connection can use it.
@@ -665,7 +691,7 @@ function largest<T: Ordered>(values: List<T>): T? { ... }
 
 ## Not in this version
 
-FFI, database connection pools, certificates of your own for a PostgreSQL server.
+Database connection pools, certificates of your own for a PostgreSQL server.
 
 ## Known limits
 
@@ -674,4 +700,4 @@ FFI, database connection pools, certificates of your own for a PostgreSQL server
 - `toUpperCase` and `toLowerCase` only change ASCII letters.
 - Recursion that is too deep ends the program with a message.
 - Source nested more than 500 levels is rejected.
-- Limited `files` is checked just before the file is opened: another process could swap a link in between.
+- Limited `files` reuses the descriptor opened by the permission check for existing paths. Creating a new path still validates its existing parent just before the call, so another process could swap that parent in between.

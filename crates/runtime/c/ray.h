@@ -118,14 +118,25 @@ Val ray_buffer_text(Buffer *b);
 /* report.c */
 /* Where a panic of this thread goes back to, instead of ending the program. */
 extern _Thread_local jmp_buf *ray_recovery;
+/* A generated function frame: owned slots released if this thread panics. */
+typedef struct RayFrame RayFrame;
+void ray_frame_enter(RayFrame *frame, int64_t count, Val **slots, const RayType **types);
+void ray_frame_leave(void);
 _Noreturn void ray_panic(const char *message, const char *at);
 /* Set `*error` to the `Error { message }` of a library, and return 0. */
 Val ray_error(const char *message, Val *error);
 /* The same for `http.Error { status, message }`, with no status. */
 Val ray_status_error(const char *message, Val *error);
+_Noreturn void ray_permission_denied(const char *permission, const char *what, const char *value, const char *at);
 
 /* system.c */
 void ray_guard_stack(void);
+void ray_cost_enable(void);
+void ray_cost_report(void);
+void *ray_ffi_text(Val text);
+void ray_ffi_free(void *text);
+Val ray_ffi_read_text(const char *text);
+Val ray_ffi_read_optional_text(const char *text);
 
 /* task.c */
 bool ray_cancelled(void);

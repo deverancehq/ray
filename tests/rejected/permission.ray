@@ -1,4 +1,6 @@
 // expect: permission
+import console
+
 function main() {
-  print("a")
+  console.write("a")
 }

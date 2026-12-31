@@ -11,8 +11,8 @@ A function that can fail says so with `fails Type`. Whoever calls it chooses:
     user = try load(id)                      // propagate to the caller
     user = try load(id) or fail Missing      // turn it into your own error
     match load(id) {                         // handle it here
-      user: User => print(user.name)
-      NotFound(id) => print(\"no {id}\")
+      user: User => console.write(user.name)
+      NotFound(id) => console.write(\"no {id}\")
     }",
     ),
     (
@@ -24,8 +24,22 @@ A function that can fail says so with `fails Type`. Whoever calls it chooses:
     }
 
 The permissions are console, files, network, listen, environment, process,
-clock and random. A caller declares the permissions of what it calls, so the
-signature of `main` shows all a program can do.",
+clock, random and ffi. A caller declares the permissions of what it calls, so
+the signature of `main` shows all a program can do.",
+    ),
+    (
+        "ffi",
+        "Foreign functions name a C library and a C symbol.
+
+    foreign function strlen(text: Text): Integer from \"c\"
+
+    function length(text: Text): Integer uses ffi {
+      return strlen(text)
+    }
+
+Foreign parameters are Integer, Float, Boolean and Text; results may also be
+Unit or Text?. Every call needs the `ffi` permission, which bypasses Ray's
+memory safety; accept it only for libraries you trust.",
     ),
     (
         "mutability",
@@ -70,8 +84,8 @@ Numbers do not mix by themselves (`Decimal(count)`), a `T?` is opened with
         "A `match` covers every case.
 
     match shape {
-      Circle(radius) => print(radius)
-      _ => print(\"other\")
+      Circle(radius) => console.write(radius)
+      _ => console.write(\"other\")
     }
 
 Adding a variant to a union then shows every place that must handle it.",
@@ -80,8 +94,9 @@ Adding a variant to a union then shows every place that must handle it.",
         "syntax",
         "There is one way to write each thing.
 
-No `;`, `let`, `class`, `+=`, `===` or `await`. Blocks always use `{}`. The
-reference of the language is SPEC.md.",
+No `;`, `let`, `class`, `+=`, `===` or `await`. Blocks always use `{}`.
+Keywords can name functions and members after a dot (`console.fail`), while
+`fail Variant` keeps its meaning. The reference of the language is SPEC.md.",
     ),
     (
         "parallel",

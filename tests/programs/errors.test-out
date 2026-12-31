@@ -1,8 +1,8 @@
 ok     an unknown user
 ok     email
 FAIL   fails on purpose
-       errors.ray:64: `expect` failed
+       errors.ray:66: `expect` failed
 FAIL   unhandled error
-       errors.ray:68: unhandled error: Broken(reason: "broken 2", code: 7)
+       errors.ray:70: unhandled error: Broken(reason: "broken 2", code: 7)
 
 2 passed, 2 failed

@@ -1,4 +1,6 @@
 // expect: name
+import console
+
 function main() uses console {
-  print(null)
+  console.write(null)
 }

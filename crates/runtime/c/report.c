@@ -1,26 +1,68 @@
 /* Panics, unhandled errors and test results. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "ray.h"
 
 _Thread_local jmp_buf *ray_recovery;
 
+struct RayFrame {
+    RayFrame *prev;
+    int64_t count;
+    Val **slots;
+    const RayType **types;
+};
+_Thread_local RayFrame *ray_frames;
+
+void ray_frame_enter(RayFrame *frame, int64_t count, Val **slots, const RayType **types) {
+    frame->prev = ray_frames;
+    frame->count = count;
+    frame->slots = slots;
+    frame->types = types;
+    ray_frames = frame;
+}
+
+void ray_frame_leave(void) {
+    if (ray_frames) ray_frames = ray_frames->prev;
+}
+
+/* Releases every owned slot still live above a panic recovery point. */
+static void unwind_frames(void) {
+    while (ray_frames) {
+        RayFrame *frame = ray_frames;
+        ray_frames = frame->prev;
+        for (int64_t i = 0; i < frame->count; i++) {
+            Val *slot = frame->slots[i];
+            if (slot && *slot) {
+                Val value = *slot;
+                *slot = 0;
+                ray_release(value, frame->types[i]);
+            }
+        }
+    }
+}
+
 _Noreturn void ray_panic(const char *message, const char *at) {
     fflush(stdout);
     fprintf(stderr, "panic: %s%s%s\n", message, *at ? " at " : "", at);
+    unwind_frames();
     if (ray_recovery) longjmp(*ray_recovery, 1);
     _Exit(101);
+}
+
+_Noreturn void ray_permission_denied(const char *permission, const char *what, const char *value, const char *at) {
+    fflush(stdout);
+    fprintf(stderr, "error[permission]: no permission to %s `%.400s`\n", what, value);
+    fprintf(stderr, " --> %s\n", *at ? at : "run time");
+    fprintf(stderr, "  = note: the caller only granted `%s` with a fixed target\n", permission);
+    fprintf(stderr, "  = help: widen the `uses %s(...)` permission in the calling signature\n", permission);
+    _Exit(102);
 }
 
 static void print_value(FILE *out, Val v, const RayType *t) {
     Val text = ray_show(v, t);
     fwrite(PTR(Text, text)->data, 1, (size_t)PTR(Text, text)->len, out);
     ray_release(text, &ray_type_text);
-}
-
-void ray_print(Val text) {
-    fwrite(PTR(Text, text)->data, 1, (size_t)PTR(Text, text)->len, stdout);
-    fputc('\n', stdout);
 }
 
 void ray_unhandled(Val error, const RayType *t) {
@@ -35,10 +77,37 @@ void ray_unhandled(Val error, const RayType *t) {
 static int passed, failed;
 static bool current_failed;
 static const char *current;
+static char *failure_text;
+static size_t failure_len, failure_cap;
+
+static const char *test_report_file(void) { return getenv("RAY_TEST_REPORT"); }
+static bool test_json(void) { return test_report_file() != 0; }
+
+static void add_failure(const char *at, const char *text, size_t length) {
+    size_t need = strlen(at) + 2 + length + 2;
+    if (failure_len + need + 1 > failure_cap) {
+        size_t cap = failure_cap ? failure_cap * 2 : 256;
+        while (cap < failure_len + need + 1) cap *= 2;
+        char *next = realloc(failure_text, cap);
+        if (!next) return;
+        failure_text = next;
+        failure_cap = cap;
+    }
+    if (failure_len) failure_text[failure_len++] = '\n';
+    memcpy(failure_text + failure_len, at, strlen(at));
+    failure_len += strlen(at);
+    failure_text[failure_len++] = ':';
+    failure_text[failure_len++] = ' ';
+    memcpy(failure_text + failure_len, text, length);
+    failure_len += length;
+    failure_text[failure_len] = 0;
+}
 
 void ray_test_begin(const char *name) {
     current = name;
     current_failed = false;
+    failure_len = 0;
+    if (failure_text) failure_text[0] = 0;
 }
 
 static void fail_header(const char *at) {
@@ -49,11 +118,28 @@ static void fail_header(const char *at) {
 }
 
 void ray_test_fail(const char *message, const char *at) {
+    if (test_json()) {
+        current_failed = true;
+        add_failure(at, message, strlen(message));
+        return;
+    }
     fail_header(at);
     printf("%s\n", message);
 }
 
 void ray_test_error(Val error, const RayType *t, const char *at) {
+    if (test_json()) {
+        current_failed = true;
+        Val text = ray_show(error, t);
+        Buffer message = {0};
+        ray_buffer_str(&message, "unhandled error: ");
+        ray_buffer_add(&message, PTR(Text, text)->data, (size_t)PTR(Text, text)->len);
+        add_failure(at, message.data ? message.data : "unhandled error", message.len);
+        ray_free(message.data);
+        ray_release(text, &ray_type_text);
+        ray_release(error, t);
+        return;
+    }
     fail_header(at);
     fputs("unhandled error: ", stdout);
     print_value(stdout, error, t);
@@ -63,12 +149,31 @@ void ray_test_error(Val error, const RayType *t, const char *at) {
 
 void ray_test_end(void);
 
+static void write_json_string(FILE *out, const char *text, size_t length) {
+    fputc('"', out);
+    for (size_t i = 0; i < length; i++) {
+        unsigned char c = (unsigned char)text[i];
+        if (c == '"' || c == '\\') fprintf(out, "\\%c", c);
+        else if (c == '\n') fputs("\\n", out);
+        else if (c == '\r') fputs("\\r", out);
+        else if (c == '\t') fputs("\\t", out);
+        else if (c < 0x20) fprintf(out, "\\u%04x", c);
+        else fputc(c, out);
+    }
+    fputc('"', out);
+}
+
 void ray_test_run(const char *name, int64_t (*run)(void)) {
     ray_test_begin(name);
     jmp_buf back;
     if (setjmp(back)) {
-        fail_header("test");
-        puts("panicked");
+        if (test_json()) {
+            current_failed = true;
+            add_failure("test", "panicked", 8);
+        } else {
+            fail_header("test");
+            puts("panicked");
+        }
     } else {
         ray_recovery = &back;
         run();
@@ -79,11 +184,27 @@ void ray_test_run(const char *name, int64_t (*run)(void)) {
 
 void ray_test_end(void) {
     if (current_failed) failed++;
-    else { passed++; printf("ok     %s\n", current); }
+    else passed++;
+    const char *path = test_report_file();
+    if (path) {
+        FILE *out = fopen(path, "a");
+        if (out) {
+            fputs("{\"name\":", out);
+            write_json_string(out, current ? current : "", current ? strlen(current) : 0);
+            fprintf(out, ",\"status\":\"%s\",\"message\":", current_failed ? "failed" : "passed");
+            write_json_string(out, failure_text ? failure_text : "", failure_len);
+            fputs("}\n", out);
+            fclose(out);
+        }
+    } else if (current_failed) {
+        /* The human report was already written while the test ran. */
+    } else {
+        printf("ok     %s\n", current);
+    }
 }
 
 int ray_test_summary(void) {
-    printf("\n%d passed, %d failed\n", passed, failed);
+    if (!test_report_file()) printf("\n%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }
 

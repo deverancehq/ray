@@ -1,4 +1,5 @@
+import console
 function main() uses console {
   x: Integer? = 1
-  print(x ?? 0)
+  console.write(x ?? 0)
 }

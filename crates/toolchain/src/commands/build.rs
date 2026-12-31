@@ -1,9 +1,13 @@
 use ray_compiler::{compile, open, Entry, Profile};
+use serde_json::json;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut args = args.to_vec();
+    let explain = args.iter().any(|a| a == "--explain-cost");
+    let json = args.iter().any(|a| a == "--json");
+    args.retain(|a| a != "--explain-cost" && a != "--json");
     let mut output = None;
     if let Some(at) = args.iter().position(|a| a == "-o") {
         if at + 1 >= args.len() {
@@ -14,8 +18,44 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     }
     let target = open(super::file_argument(&args)?.as_deref())?;
     let binary = output.unwrap_or_else(|| super::output_path(&target, "release"));
+    if json {
+        let (program, diagnostics) = ray_compiler::check_with(&target.loaded, false);
+        if program.is_none() || super::has_errors(&diagnostics) {
+            super::emit_json(json!({
+                "ok": false,
+                "diagnostics": super::diagnostics_json(&target.loaded.map, &diagnostics),
+                "output": null,
+            }));
+            return Ok(ExitCode::FAILURE);
+        }
+        match compile(&target, Entry::Main, Profile::Release, &binary, None) {
+            Ok(true) => {}
+            Ok(false) => {
+                super::emit_json(json!({ "ok": false, "diagnostics": [], "output": null }));
+                return Ok(ExitCode::FAILURE);
+            }
+            Err(message) => {
+                super::emit_json(json!({ "ok": false, "diagnostics": [], "output": null, "error": message }));
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+        let plan = if explain { ray_compiler::explain_cost(&target) } else { None };
+        super::emit_json(json!({
+            "ok": true,
+            "diagnostics": [],
+            "output": binary.display().to_string(),
+            "copyPlan": plan,
+        }));
+        return Ok(ExitCode::SUCCESS);
+    }
     if !compile(&target, Entry::Main, Profile::Release, &binary, None)? {
         return Ok(ExitCode::FAILURE);
+    }
+    if explain {
+        let Some(plan) = ray_compiler::explain_cost(&target) else {
+            return Ok(ExitCode::FAILURE);
+        };
+        print!("{plan}");
     }
     println!("{}", binary.display());
     Ok(ExitCode::SUCCESS)

@@ -1,17 +1,18 @@
+import console
 import sqlite { Error, open }
 
 function main() uses console, files {
   match run() {
-    total: Integer => print(total)
-    error: Error => print("failed: {error.message}")
+    total: Integer => console.write(total)
+    error: Error => console.write("failed: {error.message}")
   }
-  print("a1b22c".matches("\\d+"))
-  print("a1b22c".allMatches("\\d+"))
-  print("key=value".firstMatch("(\\w+)=(\\w+)"))
-  print("nothing".firstMatch("\\d"))
-  print("ana bob".replaceMatches(pattern: "(\\w+)", replacement: "<$1>"))
-  print("ñandú".allMatches("."))
-  print("ab".allMatches("x*").length)
+  console.write("a1b22c".matches("\\d+"))
+  console.write("a1b22c".allMatches("\\d+"))
+  console.write("key=value".firstMatch("(\\w+)=(\\w+)"))
+  console.write("nothing".firstMatch("\\d"))
+  console.write("ana bob".replaceMatches(pattern: "(\\w+)", replacement: "<$1>"))
+  console.write("ñandú".allMatches("."))
+  console.write("ab".allMatches("x*").length)
 }
 
 function run(): Integer fails Error uses files, console {
@@ -26,8 +27,8 @@ function run(): Integer fails Error uses files, console {
     _ = try database.execute("insert into nowhere values (3)")
     return 2
   }) {
-    value: Integer => print(value)
-    error: Error => print(error.message)
+    value: Integer => console.write(value)
+    error: Error => console.write(error.message)
   }
   rows: List<Integer> = try database.query("select count(*) from t")
   return first * 10 + rows[0]

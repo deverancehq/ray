@@ -1,8 +1,10 @@
+import console
+
 function main() uses console {
   name = "a"
   other = "b"
-  print("hi " + name)
-  print(name + "!")
-  print("a" + "b")
-  print(name + other)
+  console.write("hi " + name)
+  console.write(name + "!")
+  console.write("a" + "b")
+  console.write(name + other)
 }

@@ -1,3 +1,4 @@
+import console
 function main() uses console {
-  print("a"
+  console.write("a"
 }

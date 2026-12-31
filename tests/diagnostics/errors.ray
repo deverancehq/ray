@@ -11,4 +11,3 @@ function read(path: Text): Text uses files {
 function size(path: Text): Integer {
   return read(path)
 }
-

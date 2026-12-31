@@ -1,3 +1,5 @@
+import console
+
 /// Anything with a surface.
 interface Shape {
   /// The surface it covers.
@@ -40,7 +42,7 @@ function load(memory: Memory, key: Text): Text fails LoadError uses console {
   if key == "" {
     fail Missing(key: key)
   }
-  print("loading {key}")
+  console.write("loading {key}")
   return memory.value
 }
 
@@ -68,12 +70,12 @@ function read(loader: Loader, key: Text): Text uses console {
 
 function main() uses console {
   shapes: List<Shape> = [Square(side: 3), Line(length: 4), Dot]
-  print("total {total(shapes)}")
+  console.write("total {total(shapes)}")
   for shape in shapes {
-    print(shape.label("a"))
+    console.write(shape.label("a"))
   }
   big = largest(Square(side: 1), Square(side: 2))
-  print("{big.side}")
-  print(read(Memory(value: "hello"), "k"))
-  print(read(Memory(value: "hello"), ""))
+  console.write("{big.side}")
+  console.write(read(Memory(value: "hello"), "k"))
+  console.write(read(Memory(value: "hello"), ""))
 }

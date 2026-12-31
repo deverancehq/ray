@@ -1,9 +1,9 @@
 error[syntax]: expected `)`
- --> unclosed.ray:3:1
+ --> unclosed.ray:4:1
   |
-2 |   print("a"
-  |        - opened here
-3 | }
+3 |   console.write("a"
+  |                - opened here
+4 | }
   | ^
 
 1 error

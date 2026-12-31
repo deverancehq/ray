@@ -1,21 +1,28 @@
 error[type]: expected `Boolean`, found `Integer`
- --> conditions.ray:3:6
+ --> conditions.ray:5:6
   |
-3 |   if x {
+5 |   if x {
   |      ^
   = note: only a `Boolean` is true or false
   = help: compare it: `!= 0`
   |
-3 |   if x != 0 {
+5 |   if x != 0 {
   |       +++++
 
-error[type]: expected `Integer`, found `Decimal`
- --> conditions.ray:4:15
+error[type]: cannot infer the type parameter `T`
+ --> conditions.ray:6:5
   |
-4 |     print(1 + 2.5)
-  |               ^^^
+6 |     console.write(1 + 2.5)
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+  = help: annotate the variable that receives the result
+
+error[type]: expected `Integer`, found `Decimal`
+ --> conditions.ray:6:23
+  |
+6 |     console.write(1 + 2.5)
+  |                       ^^^
   = note: numbers never convert by themselves
   = help: make the other side `Decimal` with `Decimal(...)`; `Integer(...)` here would drop the decimals
 
-2 errors
+3 errors
 for more about an error: `rayline explain type`

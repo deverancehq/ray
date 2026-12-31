@@ -1,3 +1,4 @@
+import console
 import time
 
 type Oops = Bad(value: Integer)
@@ -18,22 +19,22 @@ function check(n: Integer): Text fails Oops uses clock {
 function main() uses clock, console {
   start = time.now()
   labels = range(0, 100).parallelMap(slow)
-  print("{labels.length} {labels[0]} {labels[99]}")
-  print(time.now() - start < 2000)
+  console.write("{labels.length} {labels[0]} {labels[99]}")
+  console.write(time.now() - start < 2000)
 
   for _ in range(0, 3) {
     match range(0, 200).parallelMap((n: Integer) => try check(n)) {
-      all: List<Text> => print(all.length)
-      Bad(value) => print("bad {value}")
+      all: List<Text> => console.write(all.length)
+      Bad(value) => console.write("bad {value}")
     }
   }
   match [1, 2].parallelMap((n: Integer) => try check(n)) {
-    all: List<Text> => print(all)
-    Bad(value) => print(value)
+    all: List<Text> => console.write(all)
+    Bad(value) => console.write(value)
   }
   prefix = "p"
   nested = [1, 2, 3].parallelMap(n => [n, n].parallelMap(m => "{prefix}{m}"))
-  print(nested)
+  console.write(nested)
   empty: List<Integer> = []
-  print(empty.parallelMap(n => n))
+  console.write(empty.parallelMap(n => n))
 }

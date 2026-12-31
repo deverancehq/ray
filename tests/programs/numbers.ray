@@ -1,10 +1,12 @@
+import console
+
 function main() uses console {
   price: Decimal = 2.5
   ratio: Float = 7.9
-  print("{5.toString()}{price.toString()}{true.toString()}")
-  print(3.toDecimal() + price)
-  print(ratio.toInteger() + price.toInteger())
-  print(3.toFloat().squareRoot())
-  print("{(0 - 4).absolute().toString()} {7.clamp(lowest: 0, highest: 5)}")
-  print(2.minimum(9))
+  console.write("{5.toString()}{price.toString()}{true.toString()}")
+  console.write(3.toDecimal() + price)
+  console.write(ratio.toInteger() + price.toInteger())
+  console.write(3.toFloat().squareRoot())
+  console.write("{(0 - 4).absolute().toString()} {7.clamp(lowest: 0, highest: 5)}")
+  console.write(2.minimum(9))
 }

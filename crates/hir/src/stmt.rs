@@ -155,4 +155,6 @@ pub struct Program {
     pub main: Option<usize>,
     /// (type, variant, field) to the function that makes its default.
     pub defaults: std::collections::HashMap<(usize, usize, usize), usize>,
+    /// C libraries named by `foreign function` declarations.
+    pub links: Vec<String>,
 }

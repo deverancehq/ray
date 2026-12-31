@@ -1,41 +1,41 @@
 error[type]: `+` does not work on `Text`
- --> plus.ray:4:9
+ --> plus.ray:6:17
   |
-4 |   print("hi " + name)
-  |         ^^^^^^^^^^^^
+6 |   console.write("hi " + name)
+  |                 ^^^^^^^^^^^^
   = help: join texts with interpolation: "{a}{b}"
   |
-4 |   print("hi {name}")
-  |             ~~~~~~~
+6 |   console.write("hi {name}")
+  |                     ~~~~~~~
 
 error[type]: `+` does not work on `Text`
- --> plus.ray:5:9
+ --> plus.ray:7:17
   |
-5 |   print(name + "!")
-  |         ^^^^^^^^^^
+7 |   console.write(name + "!")
+  |                 ^^^^^^^^^^
   = help: join texts with interpolation: "{a}{b}"
   |
-5 |   print("{name}!")
-  |         ~~~~~~~
+7 |   console.write("{name}!")
+  |                 ~~~~~~~
 
 error[type]: `+` does not work on `Text`
- --> plus.ray:6:9
+ --> plus.ray:8:17
   |
-6 |   print("a" + "b")
-  |         ^^^^^^^^^
+8 |   console.write("a" + "b")
+  |                 ^^^^^^^^^
   = help: join texts with interpolation: "{a}{b}"
   |
-6 |   print("ab")
+8 |   console.write("ab")
 
 error[type]: `+` does not work on `Text`
- --> plus.ray:7:9
+ --> plus.ray:9:17
   |
-7 |   print(name + other)
-  |         ^^^^^^^^^^^^
+9 |   console.write(name + other)
+  |                 ^^^^^^^^^^^^
   = help: join texts with interpolation: "{a}{b}"
   |
-7 |   print("{name}{other}")
-  |         ~~~~~~~~~~~~~~~
+9 |   console.write("{name}{other}")
+  |                 ~~~~~~~~~~~~~~~
 
 4 errors; `rayline check --fix` solves 4
 for more about an error: `rayline explain type`

@@ -113,7 +113,7 @@ impl Parser<'_> {
             self.deeper()?;
             let start = expr.span;
             let kind = if self.eat(".") {
-                let (name, name_span) = match self.ident("a field or method") {
+                let (name, name_span) = match self.name("a field or method") {
                     Ok(named) => named,
                     Err(error) if self.newline_before() || [")", ",", "]", "}"].iter().any(|p| self.is(p)) => {
                         self.errors.push(error);

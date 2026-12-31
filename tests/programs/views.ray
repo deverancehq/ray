@@ -1,3 +1,5 @@
+import console
+
 type Style { padding: Integer = 0, color: Text = "black" }
 
 type Node = Text_(content: Text, style: Style = Style()) | Column(children: List<Node>, gap: Integer = 0) | Spacer
@@ -42,19 +44,19 @@ function view(items: List<Text>, show: Boolean): Node {
 }
 
 function main() uses console {
-  print(render(view(["a", "b"], show: true)))
-  print(render(view([], show: false)))
+  console.write(render(view(["a", "b"], show: true)))
+  console.write(render(view([], show: false)))
   show = false
   numbers = [1, if show { 2 }, for n in range(3, 6) { n * 2 }, 9]
-  print(numbers)
+  console.write(numbers)
   size = if numbers.length > 2 { "big" } else if numbers.length > 0 { "small" } else { "none" }
-  print(size)
+  console.write(size)
   panel = Panel() {
     "one"
     count = 2
     "two {count}"
-    print("building")
+    console.write("building")
   }
-  print(panel)
-  print(Style())
+  console.write(panel)
+  console.write(Style())
 }

@@ -47,7 +47,12 @@ impl Lowering<'_, '_> {
             let at = body.value(format!("getelementptr i64, ptr {env}, i64 {}", i + 3));
             let v = body.value(format!("load i64, ptr {at}"));
             if self.emitter.heap(ty) {
-                body.line(format!("call void @retain(i64 {v})"));
+                if self.emitter.cost {
+                    self.emitter.module.declare("declare void @ray_retain(i64)".into());
+                    body.line(format!("call void @ray_retain(i64 {v})"));
+                } else {
+                    body.line(format!("call void @retain(i64 {v})"));
+                }
             }
             args.push(format!("i64 {v}"));
         }

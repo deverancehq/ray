@@ -44,6 +44,7 @@ pub struct Saved {
 }
 
 pub struct FnContext<'e, 'a> {
+    pub function: Option<usize>,
     pub yielding: Option<Yield>,
     /// Type expected of the expression being checked, to build generic values.
     pub hint: Option<Type>,
@@ -78,6 +79,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
     /// A context outside every function, to check constants.
     pub fn bare(env: &'e mut Env<'a>, module: usize) -> Self {
         FnContext {
+            function: None,
             yielding: None,
             hint: None,
             callee: None,
@@ -125,6 +127,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
         f: &ast::Function,
     ) -> Self {
         FnContext {
+            function: None,
             yielding: None,
             hint: None,
             callee: None,
@@ -171,7 +174,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
         let scope = &self.env.scopes[self.module];
         let globals = scope.functions.keys().chain(scope.variants.keys()).chain(scope.types.keys()).cloned();
         let imports = self.env.imports[self.module].keys().cloned();
-        let builtins = ["print", "range", "true", "false", "none"].map(String::from);
+        let builtins = ["range", "true", "false", "none"].map(String::from);
         locals.chain(globals).chain(imports).chain(builtins).collect()
     }
 
@@ -348,8 +351,14 @@ impl<'e, 'a> FnContext<'e, 'a> {
         self.frame.usage[id].written = true;
     }
 
+    /// Records a target that is only known when the program runs.
+    pub fn dynamic(&mut self, permission: &str, span: Span) {
+        self.env.record_dynamic(self.function, permission, span);
+    }
+
     /// Reports once per function each permission that is used but not declared.
     pub fn require(&mut self, need: Perm, span: Span) {
+        self.env.record_used(self.function, &need);
         if perms::covers(&self.uses, &need) || self.missing.contains(&need) {
             return;
         }
@@ -379,6 +388,28 @@ impl<'e, 'a> FnContext<'e, 'a> {
 
     fn report_unused(&mut self, locals: Vec<Local>, usage: &[Usage]) -> Vec<Local> {
         for (local, usage) in locals.iter().zip(usage) {
+            if self.env.strict
+                && !usage.read
+                && !local.name.starts_with('_')
+                && !usage.must_use
+                && usage.span != Span::default()
+            {
+                self.env.report(
+                    Diagnostic::warning("unused", usage.span, format!("`{}` is never used", local.name))
+                        .label("unused parameter or binding")
+                        .help("use it, or start its name with `_`"),
+                );
+            } else if self.env.strict
+                && !usage.read
+                && local.name.starts_with('_')
+                && local.name != "_"
+                && usage.span != Span::default()
+            {
+                self.env.report(
+                    Diagnostic::warning("unused", usage.span, format!("`{}` is never used", local.name))
+                        .help("remove it or use it"),
+                );
+            }
             // `_name` says it is kept on purpose.
             if usage.must_use && !usage.read && !local.name.starts_with('_') {
                 let mut d = Diagnostic::error("unused", usage.span, format!("`{}` is never used", local.name))

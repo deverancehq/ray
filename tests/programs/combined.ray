@@ -1,3 +1,4 @@
+import console
 import time
 
 type Failure = Empty | Negative(value: Integer)
@@ -35,17 +36,17 @@ function twice<T>(value: T, change: (T) => T): T {
 function main() uses clock, console {
   suffix = "!"
   cache = Cache(values: {}, load: key => "{key}{suffix}")
-  print(get(cache: cache, key: "k"))
+  console.write(get(cache: cache, key: "k"))
   steps: List<(Integer) => Integer> = [n => n + 1, n => n * 10]
-  print(steps.reduce(initial: 1, combine: (total, step) => step(total)))
+  console.write(steps.reduce(initial: 1, combine: (total, step) => step(total)))
   for words in [["a", "ccc", "bb"], []] {
     match largest(words, size: w => w.length) {
-      word: Text => print(word)
-      Empty => print("empty")
-      Negative(value) => print(value)
+      word: Text => console.write(word)
+      Empty => console.write("empty")
+      Negative(value) => console.write(value)
     }
   }
-  print(twice(value: "x", change: s => "{s}{suffix}"))
+  console.write(twice(value: "x", change: s => "{s}{suffix}"))
   numbers = [1, 2, 3]
   parallel {
     a = numbers.map(n => {
@@ -57,11 +58,11 @@ function main() uses clock, console {
       _ => numbers.map(m => "{m + n}")
     })
   }
-  print(a)
-  print(b)
+  console.write(a)
+  console.write(b)
   x = match numbers.find(n => n > 5) {
     found: Integer => found
     none => -1
   }
-  print(x)
+  console.write(x)
 }

@@ -1,7 +1,7 @@
 error[syntax]: Ray has no `condition ? a : b`
- --> ternary.ray:2:12
+ --> ternary.ray:3:12
   |
-2 |   x = true ? 1 : 2
+3 |   x = true ? 1 : 2
   |            ^
   = help: `match` is a value: `match condition { true => a` / `_ => b }`
 

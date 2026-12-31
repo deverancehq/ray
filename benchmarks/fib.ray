@@ -1,3 +1,4 @@
+import console
 import process
 
 function fib(n: Integer): Integer {
@@ -19,5 +20,5 @@ function input(): Integer uses process {
 }
 
 function main() uses console, process {
-  print(fib(input()))
+  console.write(fib(input()))
 }

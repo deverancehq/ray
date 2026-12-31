@@ -1,6 +1,8 @@
+import console
+
 type User { name: Text }
 
 function main() uses console {
-  user = {name: "a"}
-  print(user)
+  user = { name: "a" }
+  console.write(user)
 }

@@ -156,6 +156,13 @@ impl Body {
         name
     }
 
+    /// Raw stack bytes, aligned for a runtime structure such as a frame.
+    pub fn stack(&mut self, bytes: usize) -> String {
+        let name = self.fresh("frame");
+        let _ = writeln!(self.allocas, "  {name} = alloca [{bytes} x i8], align 8");
+        name
+    }
+
     pub fn line(&mut self, text: impl AsRef<str>) {
         for line in text.as_ref().split('\n') {
             let instruction = self.located(line);

@@ -1,0 +1,23 @@
+/// Writes `value` as a line on standard output.
+public function write<T>(value: T) uses console {
+  writeText(Text(value))
+}
+
+/// Writes `value` as a line on standard error, after `warning: `.
+public function warn<T>(value: T) uses console {
+  warnText(Text(value))
+}
+
+/// Writes `value` as a line on standard error, after `error: `, and continues.
+public function fail<T>(value: T) uses console {
+  failText(Text(value))
+}
+
+/// One line of standard input without its ending; `none` at the end.
+public native function readLine(): Text? uses console
+
+native function writeText(text: Text) uses console
+
+native function warnText(text: Text) uses console
+
+native function failText(text: Text) uses console

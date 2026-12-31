@@ -3,13 +3,15 @@ name = "ray-lsp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
 
 [dependencies]
 ray-source.workspace = true
 ray-syntax.workspace = true
 ray-format.workspace = true
 ray-check.workspace = true
-rayline-project.workspace = true
+ray-project.workspace = true
 ray-library.workspace = true
 lsp-server.workspace = true
 lsp-types.workspace = true

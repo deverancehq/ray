@@ -184,6 +184,20 @@ function identifier(mutable parser: Parser): Named fails Failure {
   }
 }
 
+function member(mutable parser: Parser): Named fails Failure {
+  match parser.current().kind {
+    Name(word) => {
+      token = advance(mutable parser)
+      return Named(name: word, span: Span(start: token.start, end: token.end))
+    }
+    Reserved(word) => {
+      token = advance(mutable parser)
+      return Named(name: word, span: Span(start: token.start, end: token.end))
+    }
+    _ => fail parser.broken("expected a name")
+  }
+}
+
 function from(parser: Parser, start: Integer): Span {
   return Span(start: start, end: parser.lastEnd)
 }
@@ -247,7 +261,7 @@ function importLine(mutable parser: Parser): Import fails Failure {
   mutable names: List<Named> = []
   if not parser.newline() and parser.eat("\{") {
     while listed(mutable parser, close: "\}") {
-      names.push(try parser.identifier())
+      names.push(try parser.member())
       if not try separated(mutable parser, close: "\}") {
         break
       }
@@ -401,7 +415,7 @@ function typeDeclaration(mutable parser: Parser): TypeDeclaration fails Failure 
 function fields(mutable parser: Parser, close: Text): List<Field> fails Failure {
   mutable all: List<Field> = []
   while listed(mutable parser, close: close) {
-    name = try parser.identifier()
+    name = try parser.member()
     try parser.demand(":")
     annotation = try typeName(mutable parser)
     fallback: Expression? = if parser.eat("=") { try expression(mutable parser) } else { none }
@@ -415,7 +429,7 @@ function fields(mutable parser: Parser, close: Text): List<Field> fails Failure 
 }
 
 function variant(mutable parser: Parser): Variant fails Failure {
-  name = try parser.identifier()
+  name = try parser.member()
   mutable inner: List<Field> = []
   if not parser.newline() and parser.eat("(") {
     inner = try fields(mutable parser, close: ")")
@@ -438,7 +452,7 @@ function interfaceDeclaration(mutable parser: Parser): TypeDeclaration fails Fai
 function method(mutable parser: Parser): Method fails Failure {
   begin = parser.start()
   doc = parser.documentation(begin)
-  name = try parser.identifier()
+  name = try parser.member()
   try parser.demand("(")
   if not isName(parser.current().kind, word: "self") {
     fail parser.broken("the first parameter of a method is `self`")
@@ -515,7 +529,7 @@ function parameters(mutable parser: Parser): List<Param> fails Failure {
 }
 
 function functionDeclaration(mutable parser: Parser, native_: Boolean): FunctionDeclaration fails Failure {
-  name = try parser.identifier()
+  name = try parser.member()
   mutable bounds: List<Bound> = []
   mutable generics: List<Named> = []
   if parser.eat("<") {
@@ -579,7 +593,7 @@ function typeName(mutable parser: Parser): TypeName fails Failure {
   first = try parser.identifier()
   mutable path = [first.name]
   while parser.eat(".") {
-    part = try parser.identifier()
+    part = try parser.member()
     path.push(part.name)
   }
   mutable inner: List<TypeName> = []
@@ -745,7 +759,7 @@ function patternOf(mutable parser: Parser): Pattern fails Failure {
       } else {
         mutable path = [name.name]
         while parser.eat(".") {
-          part = try parser.identifier()
+          part = try parser.member()
           path.push(part.name)
         }
         mutable bindings: List<Named> = []
@@ -887,7 +901,7 @@ function members(mutable parser: Parser, first: Expression): Expression fails Fa
     begin = value.span.start
     mutable kind: Form = NothingForm
     if parser.eat(".") {
-      name = try parser.identifier()
+      name = try parser.member()
       kind = FieldForm(base: value, name: name.name)
     } else if parser.peekIs("(") and not parser.newline() {
       _ = advance(mutable parser)

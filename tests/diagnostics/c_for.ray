@@ -1,5 +1,6 @@
+import console
 function main() uses console {
   for i = 0; i < 3; i++ {
-    print(i)
+    console.write(i)
   }
 }

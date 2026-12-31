@@ -23,7 +23,7 @@ impl Parser<'_> {
         }
         let mut path = vec![self.ident("a type")?.0];
         while self.eat(".") {
-            match self.ident("a type") {
+            match self.name("a type") {
                 Ok(name) => path.push(name.0),
                 Err(error) => {
                     self.errors.push(error);

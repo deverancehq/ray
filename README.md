@@ -3,8 +3,10 @@
 A language compiled to native binaries and designed for agents. Toolchain: **Rayline**.
 
 ```ray
+import console
+
 function main() uses console {
-  print("hello")
+  console.write("hello")
 }
 ```
 
@@ -12,9 +14,10 @@ function main() uses console {
 - No `null`, exceptions, classes or memory annotations.
 - Generics, anonymous functions, `match` as a value, constants and methods.
 - Libraries written in Ray: files, HTTP client and server, TCP with TLS, JSON, time, cryptography and more.
+- C FFI behind the `ffi` permission (`foreign function ... from "c"`).
 - Every compiler error says how to fix it, also as JSON.
 
-The language reference is in [SPEC.md](SPEC.md) and the architecture in [docs/architecture.md](docs/architecture.md).
+The language reference is in [SPEC.md](SPEC.md), the architecture in [docs/architecture.md](docs/architecture.md) and the agent workflow in [docs/agents.md](docs/agents.md).
 
 ## Install
 
@@ -48,4 +51,5 @@ cargo test
 
 The programs in `tests/programs` are compiled and run with AddressSanitizer and a leak detector; those in `tests/rejected` must fail with the code on their first line.
 
-Useful variables: `RAYLINE_CACHE`, `RAYLINE_SANITIZE`, `RAY_LEAKCHECK`.
+Useful variables: `RAYLINE_CACHE`, `RAYLINE_SANITIZE`, `RAY_LEAKCHECK`, `RAY_CLOCK`,
+`RAY_RANDOM_SEED`, `RAY_HTTP_FIXTURES`, `RAY_PARALLEL_LIMIT`.

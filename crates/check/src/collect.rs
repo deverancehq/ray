@@ -1,5 +1,5 @@
 //! First pass: imports, type declarations and function signatures.
-use crate::env::{Bound, Env, ModuleRef, Native, Perm, Signature, Symbol};
+use crate::env::{Bound, Env, Foreign, ModuleRef, Native, Perm, Signature, Symbol};
 use crate::{generics, perms, types, Input, OWN_PREFIX};
 use ray_hir::{Field, Function, Type, TypeDef, TypeKind, Variant};
 use ray_source::{Diagnostic, Span};
@@ -433,9 +433,45 @@ fn require_library(env: &mut Env, module: usize, span: Span) {
     }
 }
 
+/// Types that cross the C ABI of `foreign function` unchanged in layout.
+fn foreign_compatible(ty: &Type, returns: bool) -> bool {
+    match ty {
+        Type::Unit => returns,
+        Type::Integer | Type::Float | Type::Boolean | Type::Text => true,
+        Type::Optional(inner) => returns && matches!(**inner, Type::Text),
+        _ => false,
+    }
+}
+
+fn valid_symbol(symbol: &str) -> bool {
+    let mut chars = symbol.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a ast::Function) {
     if f.native {
         require_library(env, module, f.name_span);
+    }
+    if f.foreign.is_some() {
+        if !f.type_params.is_empty() {
+            env.report(
+                Diagnostic::error("ffi", f.name_span, "foreign functions cannot be generic")
+                    .help("write one declaration for each concrete type"),
+            );
+        }
+        if f.fails.is_some() {
+            env.report(
+                Diagnostic::error("ffi", f.name_span, "foreign functions cannot fail")
+                    .help("return `Text?` or an integer status and handle it in Ray"),
+            );
+        }
+        if f.params.iter().any(|p| p.mutable) {
+            env.report(
+                Diagnostic::error("ffi", f.name_span, "foreign parameters cannot be mutable")
+                    .help("copy the value into a `mutable` local first"),
+            );
+        }
     }
     for (name, span) in &f.type_params {
         capitalised(env, name, *span);
@@ -464,7 +500,8 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         }
     }
     generics::bind(env, &f.type_params, &generic.iter().map(|p| Type::Named(*p)).collect::<Vec<_>>());
-    let params = f.params.iter().map(|p| (p.name.clone(), types::resolve(env, module, &p.ty))).collect();
+    let params: Vec<(String, Type)> =
+        f.params.iter().map(|p| (p.name.clone(), types::resolve(env, module, &p.ty))).collect();
     let ret = f.ret.as_ref().map_or(Type::Unit, |t| types::resolve(env, module, t));
     let fails = f.fails.as_ref().map(|t| {
         let ty = types::resolve(env, module, t);
@@ -477,7 +514,7 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         }
         ty
     });
-    let uses: Vec<Perm> = perms::declared(env, &f.uses);
+    let mut uses: Vec<Perm> = perms::declared(env, &f.uses);
     let package = env.input.modules[module].package;
     env.type_params.clear();
     let id = env.signatures.len();
@@ -485,6 +522,48 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
     if !generic.is_empty() {
         env.generics.insert(id, crate::env::Generic { params: generic, module, ast: f });
     }
+    let foreign = f.foreign.as_ref().map(|spec| {
+        if spec.library.trim().is_empty() || spec.library.chars().any(char::is_whitespace) {
+            env.report(
+                Diagnostic::error("ffi", f.name_span, "the library name is empty or has spaces")
+                    .help("use `from \"c\"`, `from \"m\"` or a path to a shared library"),
+            );
+        }
+        let symbol = spec.symbol.clone().unwrap_or_else(|| f.name.clone());
+        if !valid_symbol(&symbol) {
+            env.report(
+                Diagnostic::error("ffi", f.name_span, format!("`{symbol}` is not a C symbol"))
+                    .help("write the C name with letters, digits and underscores after `as`"),
+            );
+        }
+        if !uses.iter().any(|p| p.name == "ffi") {
+            uses.push(Perm { name: "ffi".into(), host: None });
+        }
+        if !env.program.links.contains(&spec.library) {
+            env.program.links.push(spec.library.clone());
+        }
+        // The C ABI only carries the fixed-width primitive types below.
+        for (param, (_, ty)) in f.params.iter().zip(params.iter()) {
+            if !foreign_compatible(ty, false) {
+                env.report(
+                    Diagnostic::error(
+                        "ffi",
+                        param.ty.span,
+                        format!("`{}` cannot cross the foreign boundary", env.type_name(ty)),
+                    )
+                    .help("foreign parameters are Integer, Float, Boolean or Text"),
+                );
+            }
+        }
+        if !foreign_compatible(&ret, true) {
+            let at = f.ret.as_ref().map_or(f.name_span, |t| t.span);
+            env.report(
+                Diagnostic::error("ffi", at, format!("`{}` cannot be returned from foreign code", env.type_name(&ret)))
+                    .help("foreign results are Unit, Integer, Float, Boolean, Text or Text?"),
+            );
+        }
+        Foreign { symbol }
+    });
     let native = f.native.then(|| {
         let path = env.input.modules[module].path.join("_");
         let reaches = uses.iter().any(|p| p.name == "network");
@@ -496,7 +575,7 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
     if f.params.iter().any(|p| p.default.is_some()) {
         env.defaults.insert(env.signatures.len(), (module, f));
     }
-    env.signatures.push(Signature { params, mutable, ret, fails, uses, package, native, param_spans });
+    env.signatures.push(Signature { params, mutable, ret, fails, uses, package, native, foreign, param_spans });
     env.program.functions.push(Function {
         name: f.name.clone(),
         params: Vec::new(),
@@ -507,7 +586,7 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         span: f.name_span,
     });
     let symbol = Symbol { item: id, public };
-    let reserved = ["print", "range", "Text", "Integer", "Decimal", "Float", "Map"].contains(&f.name.as_str());
+    let reserved = ["range", "Text", "Integer", "Decimal", "Float", "Map"].contains(&f.name.as_str());
     let mut repeated = false;
     match env.scopes[module].functions.get(&f.name).map(|s| (s.item, s.public)) {
         Some((first, public)) if can_overload(env, module, first, id) => {

@@ -55,12 +55,17 @@ pub fn objects(cache: &Path, flags: &[&str]) -> Result<Vec<PathBuf>, String> {
     }
     let io = |e: std::io::Error| format!("could not prepare the runtime in {}: {e}", directory.display());
     std::fs::create_dir_all(&directory).map_err(io)?;
+    let write = |path: &Path, content: &str| -> Result<(), String> {
+        let partial = path.with_extension(format!("tmp.{}", std::process::id()));
+        std::fs::write(&partial, content).map_err(io)?;
+        std::fs::rename(&partial, path).map_err(io)
+    };
     for (name, header) in HEADERS {
-        std::fs::write(directory.join(name), header).map_err(io)?;
+        write(&directory.join(name), header)?;
     }
     for ((name, source), object) in SOURCES.iter().zip(&objects) {
         let path = directory.join(name);
-        std::fs::write(&path, source).map_err(io)?;
+        write(&path, source)?;
         // Renamed into place so that concurrent builds never see half an object.
         let partial = object.with_extension(format!("o.{}", std::process::id()));
         let output = Command::new("clang")

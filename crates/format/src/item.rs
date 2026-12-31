@@ -195,6 +195,8 @@ impl Printer<'_> {
     fn function(&mut self, f: &Function) {
         if f.native {
             self.push("native ");
+        } else if f.foreign.is_some() {
+            self.push("foreign ");
         }
         self.push(&format!("function {}", f.name));
         if !f.type_params.is_empty() {
@@ -236,14 +238,15 @@ impl Printer<'_> {
             self.type_expr(fails);
         }
         let length: usize = f.uses.iter().map(|p| self.slice(p.span).len() + 2).sum();
+        let has_body = !f.native && f.foreign.is_none();
         if f.uses.is_empty() {
-            if !f.native {
+            if has_body {
                 self.push(" ");
             }
         } else if self.column() + length + " uses {".len() <= LINE {
             self.push(" ");
             self.uses(&f.uses);
-            if !f.native {
+            if has_body {
                 self.push(" ");
             }
         } else {
@@ -251,11 +254,17 @@ impl Printer<'_> {
             self.newline();
             self.uses(&f.uses);
             self.indent -= 1;
-            if !f.native {
+            if has_body {
                 self.newline();
             }
         }
-        if !f.native {
+        if let Some(foreign) = &f.foreign {
+            self.push(&format!(" from \"{}\"", foreign.library));
+            if let Some(symbol) = &foreign.symbol {
+                self.push(&format!(" as \"{symbol}\""));
+            }
+        }
+        if has_body {
             self.block(&f.body);
         }
     }

@@ -256,7 +256,6 @@ impl FnContext<'_, '_> {
                 d.note("Ray has no `null`").help("use `none` and a `T?` type").suggest(span, "none")
             }
             "this" | "self" => d.help("there are no objects: pass the value as a parameter"),
-            "console" => d.help("write `print(value)`"),
             _ => {
                 let known = self.known_names();
                 let d = d.help("declare it first with `name = value`");

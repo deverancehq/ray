@@ -10,6 +10,8 @@ pub struct Emitter<'a> {
     pub location: &'a dyn Fn(Span) -> String,
     pub position: Option<crate::debug::Position<'a>>,
     pub descriptors: HashMap<Type, String>,
+    /// Count copies at run time through `ray_retain`.
+    pub cost: bool,
 }
 
 /// What to do with an error that leaves the function.
@@ -53,6 +55,8 @@ pub struct Lowering<'e, 'a> {
     pub loops: Vec<Loop>,
     /// The debug scope of this function.
     pub scope: Option<usize>,
+    /// Whether this frame registered its owned slots for panic cleanup.
+    has_frame: bool,
 }
 
 impl Emitter<'_> {
@@ -72,8 +76,10 @@ impl Emitter<'_> {
         if mode == Mode::Normal && function.fails.is_some() {
             header.push("ptr %error".into());
         }
+        lowering.enter_frame();
         lowering.block(&function.body);
         lowering.release_all();
+        lowering.leave_frame();
         let attached = scope.map_or_else(String::new, |s| format!(" !dbg !{s}"));
         let text = lowering.body.finish(&format!("internal i64 @ray.{index}({}){attached}", header.join(", ")));
         self.module.add_function(&text);
@@ -82,6 +88,10 @@ impl Emitter<'_> {
     pub fn main(&mut self) {
         let mut code = String::from("  call void @ray_init(i32 %argc, ptr %argv)\n");
         self.module.declare("declare void @ray_init(i32, ptr)".into());
+        if self.cost {
+            code.push_str("  call void @ray_cost_enable()\n");
+            self.module.declare("declare void @ray_cost_enable()".into());
+        }
         if let Some(main) = self.program.main {
             match self.program.functions[main].fails.clone() {
                 Some(fails) => {
@@ -99,6 +109,10 @@ impl Emitter<'_> {
 
     pub fn test_main(&mut self) {
         let mut code = String::from("  call void @ray_init(i32 %argc, ptr %argv)\n");
+        if self.cost {
+            code.push_str("  call void @ray_cost_enable()\n");
+            self.module.declare("declare void @ray_cost_enable()".into());
+        }
         for d in [
             "declare void @ray_init(i32, ptr)",
             "declare void @ray_test_run(ptr, ptr)",
@@ -145,6 +159,39 @@ impl<'e, 'a> Lowering<'e, 'a> {
             temps: Vec::new(),
             loops: Vec::new(),
             scope: None,
+            has_frame: false,
+        }
+    }
+
+    /// Registers the owned slots of this function so a panic releases them.
+    pub fn enter_frame(&mut self) {
+        let mut entries = Vec::new();
+        for (id, local) in self.source.locals.iter().enumerate() {
+            if self.locals[id].is_empty() || !self.emitter.heap(&local.ty) {
+                continue;
+            }
+            let descriptor = self.emitter.descriptor(&local.ty);
+            entries.push((self.locals[id].clone(), descriptor));
+        }
+        if entries.is_empty() {
+            return;
+        }
+        let slots: Vec<String> = entries.iter().map(|e| e.0.clone()).collect();
+        let types: Vec<String> = entries.iter().map(|e| e.1.clone()).collect();
+        let slot_array = self.array("ptr", &slots);
+        let type_array = self.array("ptr", &types);
+        let frame = self.body.stack(32);
+        self.emitter.module.declare("declare void @ray_frame_enter(ptr, i64, ptr, ptr)".into());
+        self.call_void(
+            "ray_frame_enter",
+            &[("ptr", &frame), ("i64", &entries.len().to_string()), ("ptr", &slot_array), ("ptr", &type_array)],
+        );
+        self.has_frame = true;
+    }
+
+    pub fn leave_frame(&mut self) {
+        if self.has_frame {
+            self.call_void("ray_frame_leave", &[]);
         }
     }
 
@@ -216,7 +263,11 @@ impl<'e, 'a> Lowering<'e, 'a> {
 
     pub fn retain(&mut self, value: &str, ty: &Type) {
         if self.emitter.heap(ty) {
-            self.body.line(format!("call void @retain(i64 {value})"));
+            if self.emitter.cost {
+                self.call_void("ray_retain", &[("i64", value)]);
+            } else {
+                self.body.line(format!("call void @retain(i64 {value})"));
+            }
         }
     }
 
@@ -272,6 +323,7 @@ impl<'e, 'a> Lowering<'e, 'a> {
             self.release(&value, &ty);
         }
         self.release_all();
+        self.leave_frame();
         self.body.terminate(&format!("ret i64 {result}"));
     }
 

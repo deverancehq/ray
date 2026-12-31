@@ -1,6 +1,6 @@
 use ray_compiler as compiler;
+use ray_project::Incremental;
 use ray_source::{render_json, Diagnostic};
-use rayline_project::Incremental;
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -12,14 +12,15 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let json = args.iter().any(|a| a == "--json");
     let fix = args.iter().any(|a| a == "--fix");
     let full = args.iter().any(|a| a == "--full");
-    let flags = ["--json", "--fix", "--full"];
+    let strict = args.iter().any(|a| a == "--strict");
+    let flags = ["--json", "--fix", "--full", "--strict"];
     let rest: Vec<String> = args.iter().filter(|a| !flags.contains(&a.as_str())).cloned().collect();
     let file = super::file_argument(&rest)?;
     for round in 0.. {
         let mut target = compiler::open(file.as_deref())?;
         // Only projects keep a cache; a lone file is always checked whole.
-        let cache = (file.is_none() && !full).then(|| Incremental::plan(&target.root, &mut target.loaded));
-        let (_, diagnostics) = compiler::check(&target.loaded);
+        let cache = (file.is_none() && !full && !strict).then(|| Incremental::plan(&target.root, &mut target.loaded));
+        let (_, diagnostics) = compiler::check_with(&target.loaded, strict);
         if let Some(cache) = &cache {
             cache.save(&failed_modules(&target, &diagnostics));
         }
@@ -29,8 +30,14 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         if fix && round < ROUNDS && apply(&target, &diagnostics)? {
             continue;
         }
+        let errors = diagnostics.iter().filter(|d| d.severity == ray_source::Severity::Error).count();
         if json {
-            println!("{}", render_json(&target.loaded.map, &diagnostics));
+            let items: serde_json::Value = serde_json::from_str(&render_json(&target.loaded.map, &diagnostics))
+                .unwrap_or_else(|_| serde_json::json!([]));
+            super::emit_json(serde_json::json!({
+                "ok": errors == 0,
+                "diagnostics": items,
+            }));
         } else if diagnostics.is_empty() {
             if skipped > 0 {
                 let input = &target.loaded.input;
@@ -42,7 +49,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         } else {
             compiler::report(&target.loaded.map, &diagnostics);
         }
-        return Ok(if diagnostics.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE });
+        return Ok(if errors == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE });
     }
     Ok(ExitCode::FAILURE)
 }

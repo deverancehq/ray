@@ -1,5 +1,8 @@
 // expect: type
+import console
+
 type A = Text
+
 type B = Text
 
 function f(a: A): A {
@@ -8,5 +11,5 @@ function f(a: A): A {
 
 function main() uses console {
   b: B = "x"
-  print(f(b))
+  console.write(f(b))
 }

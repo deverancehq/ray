@@ -298,6 +298,7 @@ impl FnContext<'_, '_> {
                 ExprKind::Call { .. }
                     | ExprKind::Builtin { .. }
                     | ExprKind::Native { .. }
+                    | ExprKind::Foreign { .. }
                     | ExprKind::Apply { .. }
                     | ExprKind::Try { .. }
                     | ExprKind::None

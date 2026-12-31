@@ -7,7 +7,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     }
     let directory = project()?;
     let rayline = std::env::current_exe().map_err(|e| e.to_string())?;
-    let installed = rayline_project::hooks::install(&directory, &rayline)?;
+    let installed = ray_project::hooks::install(&directory, &rayline)?;
     println!("installed: {}", installed.join(", "));
     Ok(ExitCode::SUCCESS)
 }

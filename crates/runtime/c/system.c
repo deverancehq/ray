@@ -6,6 +6,7 @@
 #include <limits.h>
 #include <malloc.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -63,37 +64,115 @@ static int resolve(const char *path, char out[PATH_MAX]) {
     return 1;
 }
 
-static _Noreturn void refuse(const char *what, const char *value, const char *at) {
-    char message[512];
-    snprintf(message, sizeof message, "no permission to %s `%.400s`", what, value);
-    ray_panic(message, at);
+static _Noreturn void refuse(const char *permission, const char *what, const char *value, const char *at) {
+    ray_permission_denied(permission, what, value, at);
+}
+
+static bool path_within(const char *wanted, const char *allowed) {
+    char pattern[PATH_MAX], root[PATH_MAX];
+    size_t length = strlen(allowed);
+    if (length >= PATH_MAX) return false;
+    strcpy(pattern, allowed);
+    if (length >= 3 && !strcmp(pattern + length - 3, "/**")) pattern[length - 3] = 0;
+    if (!resolve(pattern, root)) return false;
+    size_t n = strlen(root);
+    return !strncmp(wanted, root, n) && (!wanted[n] || wanted[n] == '/' || root[n - 1] == '/');
+}
+
+/* The fd opened by the permission check is reused by the actual operation, so
+ * a symlink swapped between the two cannot escape the allowed path. */
+typedef struct {
+    char *path;
+    int fd;
+    char *resolved;
+} GuardedFd;
+#define GUARDED_MAX 16
+static _Thread_local GuardedFd guarded[GUARDED_MAX];
+static _Thread_local int guarded_count;
+
+static void cache_guarded(const char *path, int fd, const char *resolved) {
+    for (int i = 0; i < guarded_count; i++) {
+        if (!strcmp(guarded[i].path, path)) {
+            if (guarded[i].fd >= 0) close(guarded[i].fd);
+            free(guarded[i].path);
+            free(guarded[i].resolved);
+            guarded[i].fd = fd;
+            guarded[i].path = strdup(path);
+            guarded[i].resolved = strdup(resolved);
+            return;
+        }
+    }
+    if (guarded_count == GUARDED_MAX) {
+        if (guarded[0].fd >= 0) close(guarded[0].fd);
+        free(guarded[0].path);
+        free(guarded[0].resolved);
+        guarded_count--;
+        memmove(guarded, guarded + 1, (size_t)guarded_count * sizeof *guarded);
+    }
+    guarded[guarded_count++] = (GuardedFd){ strdup(path), fd, strdup(resolved) };
+}
+
+/* -1 when nothing was guarded; -2 with only a resolved path; otherwise an fd. */
+static int take_guarded(const char *path, char *proc, size_t proc_size, char *resolved, size_t resolved_size) {
+    for (int i = 0; i < guarded_count; i++) {
+        if (strcmp(guarded[i].path, path)) continue;
+        int fd = guarded[i].fd;
+        if (fd >= 0) snprintf(proc, proc_size, "/proc/self/fd/%d", fd);
+        snprintf(resolved, resolved_size, "%s", guarded[i].resolved);
+        free(guarded[i].path);
+        free(guarded[i].resolved);
+        guarded[i] = guarded[--guarded_count];
+        return fd >= 0 ? fd : -2;
+    }
+    return -1;
+}
+
+static const char *use_path(Val path, int *held, char *buffer, size_t size) {
+    char resolved[PATH_MAX];
+    int g = take_guarded(path_of(path), buffer, size, resolved, sizeof resolved);
+    *held = g >= 0 ? g : -1;
+    if (g >= 0) return buffer;          /* /proc/self/fd/N */
+    if (g == -2) return path_of(path);  /* fall back, but already checked */
+    return path_of(path);
 }
 
 void ray_guard_path(Val path, const char **allowed, long count, const char *at) {
-    char wanted[PATH_MAX], root[PATH_MAX], pattern[PATH_MAX];
-    if (resolve(path_of(path), wanted)) {
-        for (long i = 0; i < count; i++) {
-            size_t length = strlen(allowed[i]);
-            if (length >= PATH_MAX) continue;
-            strcpy(pattern, allowed[i]);
-            if (length >= 3 && !strcmp(pattern + length - 3, "/**")) pattern[length - 3] = 0;
-            if (!resolve(pattern, root)) continue;
-            size_t n = strlen(root);
-            if (!strncmp(wanted, root, n) && (!wanted[n] || wanted[n] == '/' || root[n - 1] == '/')) return;
+    const char *written = path_of(path);
+    char resolved[PATH_MAX], proc[64];
+    int fd = open(written, O_PATH | O_CLOEXEC);
+    bool ok = false;
+    if (fd >= 0) {
+        snprintf(proc, sizeof proc, "/proc/self/fd/%d", fd);
+        ssize_t n = readlink(proc, resolved, sizeof resolved - 1);
+        if (n > 0) {
+            resolved[n] = 0;
+            for (long i = 0; i < count && !ok; i++)
+                if (path_within(resolved, allowed[i])) ok = true;
         }
+    } else if (resolve(written, resolved)) {
+        for (long i = 0; i < count && !ok; i++)
+            if (path_within(resolved, allowed[i])) ok = true;
     }
-    refuse("use the file", BYTES(path), at);
+    if (!ok) {
+        if (fd >= 0) close(fd);
+        refuse("files", "use the file", BYTES(path), at);
+    }
+    cache_guarded(written, fd, resolved);
 }
 
 void ray_guard_program(Val program, const char **allowed, long count, const char *at) {
     for (long i = 0; i < count; i++)
         if (!strcmp(path_of(program), allowed[i])) return;
-    refuse("run", BYTES(program), at);
+    refuse("process", "run", BYTES(program), at);
 }
 
 Val ray_files_read(Val path, Val *error) {
     if (ray_cancelled()) return file_error(path, CANCELLED, error);
-    FILE *f = fopen(path_of(path), "rb");
+    char buffer[64];
+    int held;
+    const char *opened = use_path(path, &held, buffer, sizeof buffer);
+    FILE *f = fopen(opened, "rb");
+    if (held >= 0) close(held);
     if (!f) return file_error(path, strerror(errno), error);
     Buffer b = {0};
     char chunk[65536];
@@ -111,7 +190,11 @@ Val ray_files_read(Val path, Val *error) {
 
 Val ray_files_write(Val path, Val content, Val *error) {
     if (ray_cancelled()) return file_error(path, CANCELLED, error);
-    FILE *f = fopen(path_of(path), "wb");
+    char buffer[64];
+    int held;
+    const char *opened = use_path(path, &held, buffer, sizeof buffer);
+    FILE *f = fopen(opened, "wb");
+    if (held >= 0) close(held);
     if (!f) return file_error(path, strerror(errno), error);
     size_t len = (size_t)PTR(Text, content)->len;
     size_t written = fwrite(BYTES(content), 1, len, f);
@@ -120,19 +203,36 @@ Val ray_files_write(Val path, Val content, Val *error) {
 }
 
 int64_t ray_files_exists(Val path) {
+    char buffer[64];
+    char resolved[PATH_MAX];
+    int g = take_guarded(path_of(path), buffer, sizeof buffer, resolved, sizeof resolved);
     struct stat s;
-    return stat(path_of(path), &s) == 0;
+    int ok;
+    if (g >= 0) { ok = fstat(g, &s) == 0; close(g); }
+    else if (g == -2) ok = stat(resolved, &s) == 0;
+    else ok = stat(path_of(path), &s) == 0;
+    return ok;
 }
 
 Val ray_files_remove(Val path, Val *error) {
-    if (remove(path_of(path))) return file_error(path, strerror(errno), error);
+    char buffer[64];
+    char resolved[PATH_MAX];
+    int g = take_guarded(path_of(path), buffer, sizeof buffer, resolved, sizeof resolved);
+    const char *target = g >= 0 || g == -2 ? resolved : path_of(path);
+    int code = remove(target);
+    if (g >= 0) close(g);
+    if (code) return file_error(path, strerror(errno), error);
     return 0;
 }
 
 static int compare_names(const void *a, const void *b) { return strcmp(BYTES(*(const Val *)a), BYTES(*(const Val *)b)); }
 
 Val ray_files_list(Val path, Val *error) {
-    DIR *d = opendir(path_of(path));
+    char buffer[64];
+    int held;
+    const char *opened = use_path(path, &held, buffer, sizeof buffer);
+    DIR *d = opendir(opened);
+    if (held >= 0) close(held);
     if (!d) return file_error(path, strerror(errno), error);
     Val out = ray_list_new(0);
     for (struct dirent *entry; (entry = readdir(d));)
@@ -288,9 +388,35 @@ Val ray_process_run(Val program, Val arguments, Val *error) {
 }
 
 int64_t ray_time_now(void) {
+    const char *fixed = getenv("RAY_CLOCK");
+    if (fixed && *fixed) return strtoll(fixed, 0, 10);
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+static pthread_mutex_t fixture_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t fixture_state;
+static int fixture_seeded;
+
+/* Deterministic pseudo-random stream when RAY_RANDOM_SEED is set. */
+static bool fixture_random(uint64_t *out) {
+    const char *seed = getenv("RAY_RANDOM_SEED");
+    if (!seed || !*seed) return false;
+    pthread_mutex_lock(&fixture_lock);
+    if (!fixture_seeded) {
+        fixture_state = strtoull(seed, 0, 10);
+        if (!fixture_state) fixture_state = 0x9E3779B97F4A7C15ull;
+        fixture_seeded = 1;
+    }
+    uint64_t x = fixture_state;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    fixture_state = x;
+    *out = x * 0x2545F4914F6CDD1Dull;
+    pthread_mutex_unlock(&fixture_lock);
+    return true;
 }
 
 /* Sleeps in slices so that a cancelled task wakes up. */
@@ -311,13 +437,14 @@ int64_t ray_random_integer(int64_t minimum, int64_t maximum) {
     uint64_t limit = span ? UINT64_MAX - UINT64_MAX % span : 0;
     uint64_t r;
     do {
-        if (getrandom(&r, sizeof r, 0) != sizeof r) ray_panic("no randomness available", "");
+        if (!fixture_random(&r) && getrandom(&r, sizeof r, 0) != sizeof r)
+            ray_panic("no randomness available", "");
     } while (span && r >= limit);
     return (int64_t)((uint64_t)minimum + (span ? r % span : r));
 }
 
 /* One line of standard input without its ending; `none` at the end. */
-Val ray_process_readLine(void) {
+Val ray_console_readLine(void) {
     fflush(stdout);
     char *line = 0;
     size_t capacity = 0;
@@ -333,18 +460,51 @@ Val ray_process_readLine(void) {
     return out;
 }
 
-Val ray_process_printError(Val message) {
+/* FFI text bridge: copies into C and back so Ray's length-prefixed texts never
+ * leak their layout into foreign code. Returned strings are copied. */
+void *ray_ffi_text(Val text) {
+    const Text *value = PTR(Text, text);
+    char *copy = malloc((size_t)value->len + 1);
+    if (!copy) ray_panic("out of memory", "");
+    memcpy(copy, value->data, (size_t)value->len);
+    copy[value->len] = 0;
+    return copy;
+}
+
+void ray_ffi_free(void *text) { free(text); }
+
+Val ray_ffi_read_text(const char *text) {
+    if (!text) ray_panic("a foreign function returned a null Text", "");
+    return ray_text(text, (int64_t)strlen(text));
+}
+
+Val ray_ffi_read_optional_text(const char *text) {
+    return text ? ray_box(ray_text(text, (int64_t)strlen(text))) : 0;
+}
+
+static Val console_line(FILE *out, const char *prefix, Val text) {
     fflush(stdout);
-    fwrite(BYTES(message), 1, (size_t)PTR(Text, message)->len, stderr);
-    fputc('\n', stderr);
+    if (prefix) fputs(prefix, out);
+    fwrite(BYTES(text), 1, (size_t)PTR(Text, text)->len, out);
+    fputc('\n', out);
     return 0;
 }
+
+Val ray_console_writeText(Val text) { return console_line(stdout, 0, text); }
+
+Val ray_console_warnText(Val text) { return console_line(stderr, "warning: ", text); }
+
+Val ray_console_failText(Val text) { return console_line(stderr, "error: ", text); }
 
 Val ray_files_readBytes(Val path, Val *error) { return ray_files_read(path, error); }
 
 static Val put(Val path, Val content, const char *mode, Val *error) {
     if (ray_cancelled()) return file_error(path, CANCELLED, error);
-    FILE *f = fopen(path_of(path), mode);
+    char buffer[64];
+    int held;
+    const char *opened = use_path(path, &held, buffer, sizeof buffer);
+    FILE *f = fopen(opened, mode);
+    if (held >= 0) close(held);
     if (!f) return file_error(path, strerror(errno), error);
     size_t len = (size_t)PTR(Text, content)->len;
     size_t written = fwrite(BYTES(content), 1, len, f);
@@ -357,12 +517,23 @@ Val ray_files_writeBytes(Val path, Val content, Val *error) { return put(path, c
 Val ray_files_append(Val path, Val content, Val *error) { return put(path, content, "ab", error); }
 
 int64_t ray_files_isDirectory(Val path) {
+    char buffer[64];
+    char resolved[PATH_MAX];
+    int g = take_guarded(path_of(path), buffer, sizeof buffer, resolved, sizeof resolved);
     struct stat s;
-    return stat(path_of(path), &s) == 0 && S_ISDIR(s.st_mode);
+    int ok;
+    if (g >= 0) { ok = fstat(g, &s) == 0; close(g); }
+    else if (g == -2) ok = stat(resolved, &s) == 0;
+    else ok = stat(path_of(path), &s) == 0;
+    return ok && S_ISDIR(s.st_mode);
 }
 
 Val ray_files_createDirectory(Val path, Val *error) {
-    const char *whole = path_of(path);
+    char buffer[64];
+    char resolved[PATH_MAX];
+    int g = take_guarded(path_of(path), buffer, sizeof buffer, resolved, sizeof resolved);
+    const char *whole = g >= 0 || g == -2 ? resolved : path_of(path);
+    if (g >= 0) close(g);
     size_t n = strlen(whole);
     if (!n) return file_error(path, "invalid path", error);
     char *partial = ray_alloc(n + 1);
@@ -384,7 +555,8 @@ Val ray_files_createDirectory(Val path, Val *error) {
 /* 53 random bits: every value a double between 0 and 1 can hold evenly. */
 Val ray_random_float(void) {
     uint64_t r;
-    if (getrandom(&r, sizeof r, 0) != sizeof r) ray_panic("no randomness available", "");
+    if (!fixture_random(&r) && getrandom(&r, sizeof r, 0) != sizeof r)
+        ray_panic("no randomness available", "");
     double d = (double)(r >> 11) * (1.0 / 9007199254740992.0);
     Val bits;
     memcpy(&bits, &d, 8);

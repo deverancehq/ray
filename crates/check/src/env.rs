@@ -56,6 +56,20 @@ pub struct Native {
     pub host: Option<usize>,
 }
 
+/// A C symbol a `foreign function` wraps.
+#[derive(Clone)]
+pub struct Foreign {
+    pub symbol: String,
+}
+
+/// A permission target that is only known when the program runs.
+#[derive(Clone, Debug)]
+pub struct DynamicTarget {
+    pub function: Option<usize>,
+    pub permission: String,
+    pub span: Span,
+}
+
 #[derive(Clone)]
 pub struct Signature {
     pub params: Vec<(String, Type)>,
@@ -65,6 +79,7 @@ pub struct Signature {
     pub fails: Option<Type>,
     pub uses: Vec<Perm>,
     pub native: Option<Native>,
+    pub foreign: Option<Foreign>,
     pub param_spans: Vec<Span>,
     pub package: usize,
 }
@@ -161,6 +176,14 @@ pub struct Env<'a> {
     pub signatures: Vec<Signature>,
     pub program: Program,
     pub diagnostics: Diagnostics,
+    /// `check --strict` reports unused parameters and `_` locals as warnings.
+    pub strict: bool,
+    /// Only `audit` pays for permission-use and dynamic-target tracking.
+    pub collect_audit: bool,
+    /// Permissions each function needs, including those only checked at run time.
+    pub used_permissions: HashMap<usize, Vec<Perm>>,
+    /// Permission targets that could not be known before running.
+    pub dynamic_targets: Vec<DynamicTarget>,
 }
 
 impl<'a> Env<'a> {
@@ -210,7 +233,29 @@ impl<'a> Env<'a> {
             signatures: Vec::new(),
             program: Program::default(),
             diagnostics: Vec::new(),
+            strict: false,
+            collect_audit: false,
+            used_permissions: HashMap::new(),
+            dynamic_targets: Vec::new(),
         }
+    }
+
+    pub fn record_used(&mut self, function: Option<usize>, need: &Perm) {
+        if !self.collect_audit {
+            return;
+        }
+        let Some(id) = function else { return };
+        let list = self.used_permissions.entry(id).or_default();
+        if !list.iter().any(|p| p.name == need.name && p.host == need.host) {
+            list.push(need.clone());
+        }
+    }
+
+    pub fn record_dynamic(&mut self, function: Option<usize>, permission: &str, span: Span) {
+        if !self.collect_audit {
+            return;
+        }
+        self.dynamic_targets.push(DynamicTarget { function, permission: permission.to_string(), span });
     }
 
     pub fn report(&mut self, diagnostic: Diagnostic) {
@@ -316,26 +361,6 @@ impl<'a> Env<'a> {
     }
 
     pub fn type_name(&self, ty: &Type) -> String {
-        match ty {
-            Type::Unit => "Unit".into(),
-            Type::Integer => "Integer".into(),
-            Type::Decimal => "Decimal".into(),
-            Type::Float => "Float".into(),
-            Type::Boolean => "Boolean".into(),
-            Type::Text => "Text".into(),
-            Type::Bytes => "Bytes".into(),
-            Type::List(t) => format!("List<{}>", self.type_name(t)),
-            Type::Map(k, v) if **v == Type::Never => format!("Set<{}>", self.type_name(k)),
-            Type::Map(k, v) => format!("Map<{}, {}>", self.type_name(k), self.type_name(v)),
-            Type::Optional(t) => format!("{}?", self.type_name(t)),
-            Type::Named(id) => self.program.types[*id].name.clone(),
-            Type::Function(params, result, fails) => {
-                let params = params.iter().map(|p| self.type_name(p)).collect::<Vec<_>>().join(", ");
-                let fails = fails.as_ref().map_or_else(String::new, |f| format!(" fails {}", self.type_name(f)));
-                format!("({params}) => {}{fails}", self.type_name(result))
-            }
-            Type::Never => "Never".into(),
-            Type::Unknown => "?".into(),
-        }
+        ray_hir::type_name(&self.program, ty)
     }
 }

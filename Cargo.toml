@@ -6,6 +6,8 @@ members = ["crates/*"]
 version = "0.9.0"
 edition = "2021"
 license = "MIT"
+authors = ["Deverance"]
+repository = "https://github.com/deverancehq/ray"
 
 [workspace.dependencies]
 ray-source = { path = "crates/source" }
@@ -18,7 +20,7 @@ ray-check = { path = "crates/check" }
 ray-codegen = { path = "crates/codegen" }
 ray-compiler = { path = "crates/compiler" }
 ray-runtime = { path = "crates/runtime" }
-rayline-project = { path = "crates/project" }
+ray-project = { path = "crates/project" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"

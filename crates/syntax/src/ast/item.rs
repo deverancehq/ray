@@ -124,6 +124,13 @@ pub struct Param {
     pub mutable: bool,
 }
 
+/// Where a `foreign function` comes from and the C symbol it names.
+#[derive(Clone, Debug)]
+pub struct Foreign {
+    pub library: String,
+    pub symbol: Option<String>,
+}
+
 /// A function, or a `test` (whose name is its description).
 #[derive(Clone, Debug)]
 pub struct Function {
@@ -142,5 +149,7 @@ pub struct Function {
     pub bounds: Vec<(String, String)>,
     /// Declared without a body: the runtime implements it.
     pub native: bool,
+    /// A function implemented by a C library through FFI.
+    pub foreign: Option<Foreign>,
     pub body: Block,
 }

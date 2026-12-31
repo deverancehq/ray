@@ -2,8 +2,8 @@
 use crate::text;
 use lsp_types::{Location, Url};
 use ray_check::index::Index;
+use ray_project::{find_root, load_file_with, load_with, resolve, Loaded, Overlay};
 use ray_source::{Diagnostic, Span};
-use rayline_project::{find_root, load_file_with, load_with, resolve, Loaded, Overlay};
 use std::path::{Path, PathBuf};
 
 pub struct Analysis {
@@ -26,7 +26,7 @@ pub fn library_directory() -> Option<PathBuf> {
 }
 
 fn write_libraries() -> Option<PathBuf> {
-    let base = rayline_project::cache_directory().ok()?;
+    let base = ray_project::cache_directory().ok()?;
     let directory = base.join("libraries").join(env!("CARGO_PKG_VERSION"));
     std::fs::create_dir_all(&directory).ok()?;
     for (name, source) in ray_library::LIBRARIES {

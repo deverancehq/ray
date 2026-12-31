@@ -78,6 +78,7 @@ impl Lowering<'_, '_> {
                 }
                 self.native(symbol, args, describe, hosts.as_deref(), None)
             }
+            ExprKind::Foreign { symbol, args } => self.foreign(symbol, args, &e.ty),
             ExprKind::Record { fields, .. } => {
                 let values = self.arguments(fields);
                 let record = self.call("ray_record", &[("i64", &values.len().to_string())]);

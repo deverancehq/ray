@@ -1,3 +1,5 @@
+import console
+
 type Shape = Circle(radius: Integer) | Square(side: Integer) | Dot
 
 type Oops = Negative(value: Integer)
@@ -36,9 +38,9 @@ function join(left: Text, right: Text): Text {
 }
 
 function main() uses console {
-  print(area(Circle(radius: 2)) + area(Square(side: 3)) + area(Dot))
+  console.write(area(Circle(radius: 2)) + area(Square(side: 3)) + area(Dot))
   for n in [-1, 0, 7] {
-    print(label(n))
+    console.write(label(n))
   }
   mutable total = ""
   for n in range(0, 6) {
@@ -48,5 +50,5 @@ function main() uses console {
       _ => "x{n}"
     })
   }
-  print(total)
+  console.write(total)
 }

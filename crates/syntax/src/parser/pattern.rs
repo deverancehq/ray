@@ -25,7 +25,7 @@ impl Parser<'_> {
             } else {
                 let mut path = vec![name];
                 while self.eat(".") {
-                    path.push(self.ident("a variant")?.0);
+                    path.push(self.name("a variant")?.0);
                 }
                 let bindings = if self.eat("(") { self.list(")", |p| p.ident("a name"))? } else { Vec::new() };
                 PatternKind::Variant { path, bindings }

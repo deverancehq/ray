@@ -1,3 +1,4 @@
+import console
 import json
 
 type Node = Leaf(value: Integer) | Branch(left: Node, right: Node)
@@ -65,25 +66,25 @@ function main() uses console {
   for value in ["good", "bad"] {
     for _ in range(0, 3) {
       match chain(value) {
-        text: Text => print(text)
+        text: Text => console.write(text)
         Boom(label) => {
-          print(label)
+          console.write(label)
           break
         }
       }
     }
   }
-  print(sum(build(10)))
+  console.write(sum(build(10)))
   match first(["", "b"]) {
-    found: Text => print(found)
-    none => print("nada")
+    found: Text => console.write(found)
+    none => console.write("nada")
   }
 
   mutable numbers: List<Integer> = []
   for i in range(0, 200000) {
     numbers = append(numbers, i)
   }
-  print(numbers.length)
+  console.write(numbers.length)
 
   mutable teams: Map<Text, Team> = {}
   teams["a"] = Team(name: "A", members: ["x"], scores: {})
@@ -91,19 +92,19 @@ function main() uses console {
   teams["a"].members.push("y")
   teams["a"].scores["x"] = 10
   teams["a"].name = "{teams["a"].name}+"
-  print(teams["a"])
-  print(before["a"])
-  print(json.encode(teams))
+  console.write(teams["a"])
+  console.write(before["a"])
+  console.write(json.encode(teams))
 
   mutable words = ["a"]
   for word in words {
     words.push("{word}{word}")
   }
-  print(words)
+  console.write(words)
 
   match together() {
-    text: Text => print(text)
-    error: Oops => print(error)
+    text: Text => console.write(text)
+    error: Oops => console.write(error)
   }
 }
 

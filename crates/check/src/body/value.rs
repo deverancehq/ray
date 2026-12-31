@@ -139,7 +139,7 @@ impl FnContext<'_, '_> {
     pub fn element(&mut self, e: &ast::Expr) -> Stmt {
         let Some((result, item)) = self.collecting.take() else { return Stmt::Expr(unknown(e.span)) };
         let value = self.expr_raw(e, item.as_ref());
-        // Something done on the way, as `print` is.
+        // Something done on the way, such as a call to `console.write`.
         if value.ty == Type::Unit {
             self.collecting = Some((result, item));
             return Stmt::Expr(value);

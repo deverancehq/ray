@@ -1,3 +1,4 @@
+import console
 import source.shapes
 import time
 
@@ -39,9 +40,9 @@ function main() uses console, clock {
   ages = {"a": total}
   now = time.now()
   match find(users, UserId("a")) {
-    found: User => print(greet("{found.id.length} {found.home.y}"))
-    Missing(id) => print("{id} {now}")
-    Broken => print("broken {doubled.length} {head} {ages.keys()} {total}")
+    found: User => console.write(greet("{found.id.length} {found.home.y}"))
+    Missing(id) => console.write("{id} {now}")
+    Broken => console.write("broken {doubled.length} {head} {ages.keys()} {total}")
   }
 }
 

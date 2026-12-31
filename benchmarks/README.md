@@ -4,7 +4,12 @@ Pairs of equivalent programs in Ray and Rust. Both check integer overflow, take 
 
 ```bash
 python3 benchmarks/run.py
+python3 benchmarks/run.py --json
 ```
+
+`run.py` measures build time, build peak memory, run time (best and median,
+after one warm-up run) and run peak memory for each pair. `pipeline` is a
+larger allocation/filter/sort/group workload; the rest are focused kernels.
 
 ## Results
 
@@ -19,6 +24,7 @@ Ryzen 5 5600X, Linux, `-O3` on both, best of five. The machine was not idle (loa
 | `text` | appending to a text 40 000 times | 0.001 s | 0.001 s | 1.3x |
 | `map` | 5 million counter updates | 0.073 s | 0.056 s | 1.3x |
 | `closures` | `map`, `filter`, `reduce` | 0.082 s | 0.054 s | 1.5x |
+| `pipeline` | 500k records: filter/map/sort/group | 0.047 s | 0.012 s | 3.9x |
 
 A ratio below 1 means Ray was faster. `text` is too short for its ratio to mean much.
 
@@ -33,7 +39,7 @@ A ratio below 1 means Ray was faster. `text` is too short for its ratio to mean 
 - Functions without captures are constants, not allocations.
 - Freed memory is kept for reuse instead of going back to the system, and each thread holds on to its small objects.
 
-Part of `sort` and `trees` comes from the algorithm and the allocator settings rather than the compiler: Rust's `sort` is a comparison sort, and a Rust program tuned the same way would also speed up.
+Part of `sort` and `trees` comes from the algorithm and the allocator settings rather than the compiler: Rust's `sort` is a comparison sort, and a Rust program tuned the same way would also speed up. `pipeline` is slower because each list operation builds intermediate lists and copies records; `--json` reports best, median, build time, build memory and peak memory for a fuller picture.
 
 ## Where Ray is still behind
 

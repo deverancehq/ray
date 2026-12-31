@@ -7,6 +7,7 @@ pub const LIBRARIES: &[(&str, &str)] = &[
     ("list", include_str!("../ray/list.ray")),
     ("bytes", include_str!("../ray/bytes.ray")),
     ("text", include_str!("../ray/text.ray")),
+    ("console", include_str!("../ray/console.ray")),
     ("math", include_str!("../ray/math.ray")),
     ("bits", include_str!("../ray/bits.ray")),
     ("time", include_str!("../ray/time.ray")),

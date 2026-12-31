@@ -4,7 +4,8 @@ use crate::index::SymbolKind;
 use ray_source::{Diagnostic, Span};
 use ray_syntax::ast::Permission;
 
-pub const NAMES: &[&str] = &["console", "files", "network", "listen", "environment", "process", "clock", "random"];
+pub const NAMES: &[&str] =
+    &["console", "files", "network", "listen", "environment", "process", "clock", "random", "ffi"];
 
 fn explain(permission: &str) -> Option<&'static str> {
     Some(match permission {
@@ -16,6 +17,7 @@ fn explain(permission: &str) -> Option<&'static str> {
         "process" => "Running other programs and ending this one.",
         "clock" => "Reading the time and waiting.",
         "random" => "Getting random values.",
+        "ffi" => "Calling foreign C functions; this bypasses Ray's memory safety.",
         _ => return None,
     })
 }

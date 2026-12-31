@@ -3,6 +3,8 @@ name = "ray-compiler"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
 
 [dependencies]
 ray-source.workspace = true
@@ -10,4 +12,4 @@ ray-hir.workspace = true
 ray-check.workspace = true
 ray-codegen.workspace = true
 ray-runtime.workspace = true
-rayline-project.workspace = true
+ray-project.workspace = true

@@ -1,4 +1,5 @@
 //! Names, types, errors and permissions. Turns syntax into `ray_hir`.
+mod audit;
 mod body;
 mod collect;
 mod env;
@@ -11,6 +12,7 @@ mod perms;
 mod record;
 mod types;
 
+pub use audit::{audit, AuditDynamic, AuditFunction, AuditPackage, AuditReport};
 pub use body::EXAMPLE;
 pub use input::{Input, ModuleInput, PackageInput, OWN_PREFIX};
 pub use perms::NAMES as PERMISSIONS;
@@ -42,28 +44,42 @@ pub fn imports_of(input: &Input) -> Vec<Vec<usize>> {
 
 /// The program is only returned when there are no errors.
 pub fn check(input: &Input) -> (Option<Program>, Diagnostics) {
-    let (program, diagnostics, _) = run(input, None);
+    check_with(input, false)
+}
+
+/// With `strict`, unused parameters and `_` locals are also reported as warnings.
+pub fn check_with(input: &Input, strict: bool) -> (Option<Program>, Diagnostics) {
+    let env = run_env(input, None, strict, false);
+    let (program, diagnostics, _) = finish(env);
     (program, diagnostics)
 }
 
 /// Also records what every name means, for editors.
 pub fn analyse(input: &Input) -> (Diagnostics, index::Index) {
-    let (_, diagnostics, index) = run(input, Some(index::Index::default()));
+    let env = run_env(input, Some(index::Index::default()), false, false);
+    let (_, diagnostics, index) = finish(env);
     (diagnostics, index.unwrap_or_default())
 }
 
-fn run(input: &Input, index: Option<index::Index>) -> (Option<Program>, Diagnostics, Option<index::Index>) {
+fn run_env<'a>(input: &'a Input, index: Option<index::Index>, strict: bool, collect_audit: bool) -> env::Env<'a> {
     let mut env = env::Env::new(input);
     env.index = index;
+    env.strict = strict;
+    env.collect_audit = collect_audit;
     collect::collect(&mut env);
     record::globals(&mut env);
     body::check_all(&mut env);
     imports::check_unused(&mut env);
     perms::check_allow(&mut env);
-    let mut diagnostics = env.diagnostics;
+    env
+}
+
+fn finish(mut env: env::Env<'_>) -> (Option<Program>, Diagnostics, Option<index::Index>) {
+    let mut diagnostics = std::mem::take(&mut env.diagnostics);
     diagnostics.sort_by_key(|d| (d.span.file, d.span.start));
     // Every instance of a generic function would repeat its diagnostics.
     diagnostics.dedup_by_key(|d| (d.span, d.code));
-    let program = diagnostics.is_empty().then_some(env.program);
+    let fatal = diagnostics.iter().any(|d| d.severity == ray_source::Severity::Error);
+    let program = (!fatal).then_some(env.program);
     (program, diagnostics, env.index)
 }

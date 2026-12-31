@@ -65,11 +65,11 @@ fn formatted_programs_stay_formatted() {
 fn arithmetic_and_bounds_abort() {
     let sandbox = Sandbox::new("panics");
     for (body, message) in [
-        ("x = 9223372036854775807\n  print(x + 1)", "overflow at p.ray:3"),
-        ("x = 0\n  print(1 / x)", "division by zero"),
-        ("x = [1]\n  print(x[3])", "index out of range"),
+        ("x = 9223372036854775807\n  console.write(x + 1)", "overflow at p.ray:4"),
+        ("x = 0\n  console.write(1 / x)", "division by zero"),
+        ("x = [1]\n  console.write(x[3])", "index out of range"),
     ] {
-        sandbox.write("p.ray", &format!("function main() uses console {{\n  {body}\n}}\n"));
+        sandbox.write("p.ray", &format!("import console\nfunction main() uses console {{\n  {body}\n}}\n"));
         let output = sandbox.rayline(".", &["run", "p.ray"]);
         assert_eq!(output.status.code(), Some(101), "{}", text(&output));
         assert!(text(&output).contains(message), "{}", text(&output));

@@ -1,3 +1,5 @@
+import console
+
 type UserId = Text
 
 type User { id: UserId, email: Text, nick: Text? }
@@ -24,12 +26,12 @@ function show(id: UserId) uses console {
   match load(id) {
     user: User => {
       match user.nick {
-        nick: Text => print("{nick} {user.email}")
-        none => print(user.email)
+        nick: Text => console.write("{nick} {user.email}")
+        none => console.write(user.email)
       }
     }
-    NotFound(missing) => print("missing {missing}")
-    Broken(reason, _) => print(reason)
+    NotFound(missing) => console.write("missing {missing}")
+    Broken(reason, _) => console.write(reason)
   }
 }
 
@@ -45,8 +47,8 @@ function main() uses console {
   show("3")
   for id in ["1", "9"] {
     match wrapped(UserId(id)) {
-      text: Text => print(text)
-      error: Other => print(error)
+      text: Text => console.write(text)
+      error: Other => console.write(error)
     }
   }
 }

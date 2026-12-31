@@ -53,15 +53,6 @@ impl<'a> FnContext<'_, 'a> {
         };
         match &callee.kind {
             ast::ExprKind::Name(name) if self.find(name).is_none() => self.named_call(name, args, expected, span),
-            ast::ExprKind::Field { base, name, .. } if self.is_console(base, name) => {
-                self.env.report(
-                    Diagnostic::error("name", callee.span, "Ray has no `console`")
-                        .label("written as `print`")
-                        .help("write `print(value)`")
-                        .fix(callee.span, "print"),
-                );
-                unknown(span)
-            }
             ast::ExprKind::Field { base, name, name_span } => match self.module_prefix(base) {
                 Some((prefix, ModuleRef::User(_))) => {
                     let path = [prefix, name.clone()];
@@ -87,11 +78,6 @@ impl<'a> FnContext<'_, 'a> {
         }
     }
 
-    fn is_console(&mut self, base: &ast::Expr, method: &str) -> bool {
-        matches!(&base.kind, ast::ExprKind::Name(n) if n == "console" && self.find(n).is_none())
-            && matches!(method, "log" | "error" | "warn" | "info")
-    }
-
     /// Built-ins have no declaration, but they still explain themselves.
     fn record_builtin(&mut self, detail: &str, parameters: &[&str], args: &[ast::Arg], span: Span) {
         let Some(at) = self.callee else { return };
@@ -105,31 +91,15 @@ impl<'a> FnContext<'_, 'a> {
     }
 
     fn named_call(&mut self, name: &str, args: &[ast::Arg], expected: Option<&Type>, span: Span) -> Expr {
-        match name {
-            "print" => self.record_builtin("function print(value) uses console", &["value"], args, span),
-            "range" => self.record_builtin(
+        if name == "range" {
+            self.record_builtin(
                 "function range(start: Integer, end: Integer): List<Integer>",
                 &["start: Integer", "end: Integer"],
                 args,
                 span,
-            ),
-            _ => {}
+            );
         }
         match name {
-            "print" => {
-                self.require(Perm { name: "console".into(), host: None }, span);
-                let values = args
-                    .iter()
-                    .map(|a| {
-                        let v = self.expr(&a.value, None);
-                        self.as_text(v)
-                    })
-                    .collect::<Vec<_>>();
-                if values.len() != 1 {
-                    self.error("type", span, "`print` takes one value");
-                }
-                node(ExprKind::Builtin { builtin: Builtin::Print, args: values }, Type::Unit, span)
-            }
             "range" => {
                 let params = [("start".to_string(), Type::Integer), ("end".to_string(), Type::Integer)];
                 let args = self.arguments("range", &params, args, span, false);
@@ -303,7 +273,10 @@ impl<'a> FnContext<'_, 'a> {
             Some(host) => self.require(Perm { name: "network".into(), host: Some(host) }, span),
             // Unknown host: any declared host will do, enforced when it runs.
             None if allowed.is_empty() => self.require(Perm { name: "network".into(), host: None }, span),
-            None => {}
+            None => {
+                self.env.record_used(self.function, &Perm { name: "network".into(), host: None });
+                self.dynamic("network", written.map_or(span, |a| a.value.span));
+            }
         }
         allowed
     }
@@ -771,6 +744,9 @@ impl<'a> FnContext<'_, 'a> {
                 // What is written here is checked now.
                 if let ExprKind::Text(text) = &value.kind {
                     self.require(Perm { name: (*permission).into(), host: Some(text.clone()) }, value.span);
+                } else {
+                    self.env.record_used(self.function, &Perm { name: (*permission).into(), host: None });
+                    self.dynamic(permission, value.span);
                 }
                 let inner = std::mem::replace(value, unknown(span));
                 let ty = inner.ty.clone();

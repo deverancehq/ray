@@ -264,6 +264,7 @@ fn declare_dispatcher(env: &mut Env, interface: usize, index: usize) {
         uses: method.uses.clone(),
         package: env.input.modules[found.module].package,
         native: None,
+        foreign: None,
         param_spans,
     };
     let span = method.name_span;

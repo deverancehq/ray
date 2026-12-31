@@ -48,7 +48,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
 /// The sources of the package, or of every member at a workspace root.
 fn project_files() -> Result<Vec<PathBuf>, String> {
     let root = compiler::project()?;
-    let manifest = rayline_project::manifest::Manifest::read(&root.join(rayline_project::MANIFEST))?;
+    let manifest = ray_project::manifest::Manifest::read(&root.join(ray_project::MANIFEST))?;
     let mut directories = vec![root.join("source")];
     directories.extend(manifest.workspace.iter().flat_map(|w| &w.members).map(|m| root.join(m).join("source")));
     let mut files = Vec::new();

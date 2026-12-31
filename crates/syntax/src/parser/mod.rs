@@ -164,6 +164,29 @@ impl Parser<'_> {
         }
     }
 
+    /// A text literal without interpolation, such as a library name.
+    fn literal_text(&mut self, what: &str) -> Result<String> {
+        match self.peek().clone() {
+            TokenKind::Text(parts) => match parts.as_slice() {
+                [crate::TextPart::Literal(text)] => {
+                    self.advance();
+                    Ok(text.clone())
+                }
+                _ => Err(self.error(format!("{what} must be a text without interpolation"))),
+            },
+            _ => Err(self.error(format!("expected {what} in quotes"))),
+        }
+    }
+
+    /// A name of a function, field, method or member: keywords are allowed.
+    fn name(&mut self, what: &str) -> Result<(String, Span)> {
+        match self.peek().clone() {
+            TokenKind::Ident(name) => Ok((name, self.advance().span)),
+            TokenKind::Keyword(word) => Ok((word.to_string(), self.advance().span)),
+            _ => Err(self.error(format!("expected {what}"))),
+        }
+    }
+
     /// Parses `item (, item)* [,]` up to and including `close`.
     fn list<T>(&mut self, close: &str, mut item: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
         let open = self.previous_span();

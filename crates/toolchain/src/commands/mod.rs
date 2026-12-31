@@ -1,4 +1,5 @@
 pub mod add;
+pub mod audit;
 pub mod build;
 pub mod check;
 pub mod doc;
@@ -9,6 +10,8 @@ pub mod new;
 pub mod run;
 pub mod test;
 
+use ray_source::{Diagnostic, Severity, SourceMap};
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 /// The optional `.ray` file argument.
@@ -23,6 +26,20 @@ fn file_argument(args: &[String]) -> Result<Option<PathBuf>, String> {
 /// Where build outputs go.
 fn output_path(target: &ray_compiler::Target, kind: &str) -> PathBuf {
     target.root.join("target/ray").join(kind).join(&target.name)
+}
+
+/// Diagnostics as JSON values, for the machine-readable commands.
+fn diagnostics_json(map: &SourceMap, diagnostics: &[Diagnostic]) -> Value {
+    serde_json::from_str(&ray_source::render_json(map, diagnostics)).unwrap_or_else(|_| json!([]))
+}
+
+fn has_errors(diagnostics: &[Diagnostic]) -> bool {
+    diagnostics.iter().any(|d| d.severity == Severity::Error)
+}
+
+/// Prints one JSON document, pretty-printed for diffs and agents.
+fn emit_json(value: Value) {
+    println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
 }
 
 /// Runs a built binary and forwards its exit status.

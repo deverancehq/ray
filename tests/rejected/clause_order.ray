@@ -1,6 +1,7 @@
 // expect: syntax
+import console
 type E = | No
 
 function main() uses console fails E {
-  print("x")
+  console.write("x")
 }

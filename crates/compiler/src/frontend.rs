@@ -1,7 +1,7 @@
 //! From a directory or file to a checked program.
 use ray_hir::Program;
+use ray_project::{load, load_file, resolve, Loaded};
 use ray_source::{render_human, Diagnostic, Diagnostics, SourceMap};
-use rayline_project::{load, load_file, resolve, Loaded};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
@@ -27,29 +27,41 @@ pub fn open(file: Option<&Path>) -> Result<Target, String> {
 
 pub fn project() -> Result<PathBuf, String> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-    rayline_project::find_root(&cwd)
-        .ok_or_else(|| "there is no `rayline.toml` here; create one with `rayline new`".into())
+    ray_project::find_root(&cwd).ok_or_else(|| "there is no `rayline.toml` here; create one with `rayline new`".into())
 }
 
 /// Diagnostics on standard error, in colour on a terminal unless `NO_COLOR`.
 pub fn report(map: &SourceMap, diagnostics: &[Diagnostic]) {
     let colour = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
     eprint!("{}", render_human(map, diagnostics, colour));
-    let count = diagnostics.len();
+    let errors = diagnostics.iter().filter(|d| d.severity == ray_source::Severity::Error).count();
+    let warnings = diagnostics.iter().filter(|d| d.severity == ray_source::Severity::Warning).count();
+    let mut parts = Vec::new();
+    if errors > 0 || warnings == 0 {
+        parts.push(format!("{errors} error{}", if errors == 1 { "" } else { "s" }));
+    }
+    if warnings > 0 {
+        parts.push(format!("{warnings} warning{}", if warnings == 1 { "" } else { "s" }));
+    }
     let fixable = diagnostics.iter().filter(|d| d.fix.as_ref().is_some_and(|f| f.safe)).count();
-    let mut summary = format!("{count} error{}", if count == 1 { "" } else { "s" });
+    let mut summary = parts.join(", ");
     if fixable > 0 {
         summary.push_str(&format!("; `rayline check --fix` solves {fixable}"));
     }
-    if let Some(first) = diagnostics.first() {
+    if let Some(first) = diagnostics.iter().find(|d| d.severity == ray_source::Severity::Error) {
         summary.push_str(&format!("\nfor more about an error: `rayline explain {}`", first.code));
     }
     eprintln!("{summary}");
 }
 
 pub fn check(loaded: &Loaded) -> (Option<Program>, Diagnostics) {
+    check_with(loaded, false)
+}
+
+/// With `strict`, unused parameters and `_` locals are warnings.
+pub fn check_with(loaded: &Loaded, strict: bool) -> (Option<Program>, Diagnostics) {
     if !loaded.diagnostics.is_empty() {
         return (None, loaded.diagnostics.clone());
     }
-    ray_check::check(&loaded.input)
+    ray_check::check_with(&loaded.input, strict)
 }

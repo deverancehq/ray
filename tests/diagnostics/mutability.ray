@@ -1,5 +1,7 @@
+import console
+
 function main() uses console {
   total = 0
   total = total + 1
-  print(totl)
+  console.write(totl)
 }

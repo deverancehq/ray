@@ -1,3 +1,5 @@
+import console
+
 type Money = Integer
 
 type Item { name: Text, price: Money }
@@ -30,19 +32,19 @@ function top<T>(stack: Stack<T>): T? {
 }
 
 function main() uses console {
-  print(notFound)
-  print(banner)
+  console.write(notFound)
+  console.write(banner)
   mutable names: List<Text> = []
   for item in catalog {
     names.push(item.name)
   }
-  print(names.join(separator))
-  print(limits["high"] - limits["low"])
+  console.write(names.join(separator))
+  console.write(limits["high"] - limits["low"])
   first = catalog[0]
-  print(first.total(3))
-  print(double.more(1).more(2))
+  console.write(first.total(3))
+  console.write(double.more(1).more(2))
   stack = Stack(items: ["a", "b"])
-  print("{stack.size()} {stack.top()}")
+  console.write("{stack.size()} {stack.top()}")
   add = (n: Integer) => n + notFound
-  print(add(1))
+  console.write(add(1))
 }

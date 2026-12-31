@@ -1,3 +1,5 @@
+import console
+
 type Pair<A, B> { first: A, second: B }
 
 type Tree<T> = Leaf | Node(value: T, left: Tree<T>, right: Tree<T>)
@@ -55,17 +57,17 @@ function count<T>(box: Box<T>): Integer {
 }
 
 function main() uses console {
-  print(map([1, 2, 3], transform: n => "n{n}"))
-  print(map(["a", "bb"], transform: s => s.length))
+  console.write(map([1, 2, 3], transform: n => "n{n}"))
+  console.write(map(["a", "bb"], transform: s => s.length))
   match first(["x"]) {
-    value: Text => print(value)
-    none => print("none")
+    value: Text => console.write(value)
+    none => console.write("none")
   }
   empty: List<Integer> = []
-  print(first(empty))
+  console.write(first(empty))
   pair = Pair(first: 1, second: "one")
-  print(pair)
-  print(swap(pair))
+  console.write(pair)
+  console.write(swap(pair))
   mutable numbers: Tree<Integer> = Leaf
   mutable words: Tree<Text> = Leaf
   for n in [5, 2, 8, 1] {
@@ -74,8 +76,8 @@ function main() uses console {
   for w in ["pear", "apple"] {
     words = insert(tree: words, value: w, less: (a, b) => a < b)
   }
-  print(walk(numbers))
-  print(walk(words))
-  print(count(Box(items: [1.5, 2.5])))
-  print(map([pair, pair], transform: p => swap(p).first))
+  console.write(walk(numbers))
+  console.write(walk(words))
+  console.write(count(Box(items: [1.5, 2.5])))
+  console.write(map([pair, pair], transform: p => swap(p).first))
 }

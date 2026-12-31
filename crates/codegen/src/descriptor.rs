@@ -14,26 +14,12 @@ fn kind(name: &str) -> usize {
 impl Emitter<'_> {
     /// The representation behind nominal wrappers.
     pub fn repr(&self, ty: &Type) -> Type {
-        let mut current = ty.clone();
-        while let Type::Named(id) = current {
-            let TypeKind::Newtype(inner) = &self.program.types[id].kind else { break };
-            current = inner.clone();
-        }
-        current
+        ray_hir::repr(self.program, ty)
     }
 
     /// Whether values are reference counted.
     pub fn heap(&self, ty: &Type) -> bool {
-        matches!(
-            self.repr(ty),
-            Type::Text
-                | Type::Bytes
-                | Type::List(_)
-                | Type::Map(..)
-                | Type::Optional(_)
-                | Type::Named(_)
-                | Type::Function(..)
-        )
+        ray_hir::heap(self.program, ty)
     }
 
     pub fn descriptor(&mut self, ty: &Type) -> String {

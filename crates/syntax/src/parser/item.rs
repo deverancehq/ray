@@ -14,7 +14,7 @@ impl Parser<'_> {
             }
             let mut names = Vec::new();
             if !self.newline_before() && self.eat("{") {
-                names = self.list("}", |p| p.ident("a name of the module"))?;
+                names = self.list("}", |p| p.name("a name of the module"))?;
                 if names.is_empty() {
                     return Err(self.error("write the names to import, or remove the braces"));
                 }
@@ -34,7 +34,9 @@ impl Parser<'_> {
         }
         let native = matches!(self.peek(), TokenKind::Ident(w) if w == "native")
             && matches!(self.peek_at(1), TokenKind::Keyword("type" | "function"));
-        if native {
+        let foreign = matches!(self.peek(), TokenKind::Ident(w) if w == "foreign")
+            && matches!(self.peek_at(1), TokenKind::Keyword("function"));
+        if native || foreign {
             self.advance();
         }
         // Words only here, so that they stay free as names elsewhere.
@@ -50,7 +52,7 @@ impl Parser<'_> {
         } else if self.eat("type") {
             ItemKind::Type(self.type_decl()?)
         } else if self.eat("function") {
-            ItemKind::Function(self.function(native)?)
+            ItemKind::Function(self.function(native, foreign)?)
         } else if self.eat("test") {
             ItemKind::Test(self.test()?)
         } else {
@@ -171,7 +173,7 @@ impl Parser<'_> {
     fn method(&mut self) -> Result<MethodSig> {
         let start = self.span();
         let doc = self.doc_before(start.start);
-        let (name, name_span) = self.ident("the method name")?;
+        let (name, name_span) = self.name("the method name")?;
         self.expect("(")?;
         if !matches!(self.peek(), TokenKind::Ident(w) if w == "self") {
             return Err(self
@@ -202,7 +204,7 @@ impl Parser<'_> {
     }
 
     fn field(&mut self) -> Result<Field> {
-        let (name, span) = self.ident("the field name")?;
+        let (name, span) = self.name("the field name")?;
         let ty = self.annotation();
         let default = if self.eat("=") {
             let value = self.expr();
@@ -264,13 +266,13 @@ impl Parser<'_> {
     }
 
     fn variant(&mut self) -> Result<Variant> {
-        let (name, span) = self.ident("the variant name")?;
+        let (name, span) = self.name("the variant name")?;
         let fields = if !self.newline_before() && self.eat("(") { self.list(")", Self::field)? } else { Vec::new() };
         Ok(Variant { doc: self.doc_before(span.start), name, fields, span })
     }
 
-    fn function(&mut self, native: bool) -> Result<Function> {
-        let (name, name_span) = self.ident("the function name")?;
+    fn function(&mut self, native: bool, foreign: bool) -> Result<Function> {
+        let (name, name_span) = self.name("the function name")?;
         let mut bounds = Vec::new();
         let type_params = if self.eat("<") {
             self.list(">", |p| {
@@ -313,8 +315,26 @@ impl Parser<'_> {
                 .error("`fails` goes before `uses`")
                 .help("write `function name(): Result fails Error uses console`"));
         }
+        let foreign = if foreign {
+            if !matches!(self.peek(), TokenKind::Ident(w) if w == "from") {
+                return Err(self
+                    .error("a `foreign function` names its library")
+                    .help("write `foreign function name(...) from \"c\"`"));
+            }
+            self.advance();
+            let library = self.literal_text("the library name")?;
+            let symbol = if matches!(self.peek(), TokenKind::Ident(w) if w == "as") {
+                self.advance();
+                Some(self.literal_text("the C symbol")?)
+            } else {
+                None
+            };
+            Some(Foreign { library, symbol })
+        } else {
+            None
+        };
         let empty = Block { stmts: Vec::new(), span: self.previous_span() };
-        let body = if native {
+        let body = if native || foreign.is_some() {
             empty
         } else if self.is("{") {
             self.block()?
@@ -335,6 +355,7 @@ impl Parser<'_> {
             signature_end,
             bounds,
             native,
+            foreign,
             body,
         })
     }
@@ -364,6 +385,7 @@ impl Parser<'_> {
             signature_end,
             bounds: Vec::new(),
             native: false,
+            foreign: None,
             body,
         })
     }

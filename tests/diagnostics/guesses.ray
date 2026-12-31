@@ -1,4 +1,7 @@
+import console
+
 type Shape = Circle(radius: Integer) | Square(side: Integer) | Dot
+
 type User { name: Text }
 
 function label(shape: Shape): Text {
@@ -10,6 +13,6 @@ function label(shape: Shape): Text {
 
 function main() uses consol {
   user = User(name: "a")
-  print(user.nmae.lenght)
-  print(label(Dot))
+  console.write(user.nmae.lenght)
+  console.write(label(Dot))
 }

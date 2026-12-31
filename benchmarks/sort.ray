@@ -1,3 +1,4 @@
+import console
 import process
 
 /// Read at run time, so that no optimiser can assume anything about it.
@@ -19,5 +20,5 @@ function main() uses console, process {
     numbers.push(seed)
   }
   sorted = numbers.sort()
-  print("{sorted[0]} {sorted[sorted.length - 1]}")
+  console.write("{sorted[0]} {sorted[sorted.length - 1]}")
 }

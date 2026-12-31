@@ -1,5 +1,7 @@
 // expect: type
+import console
+
 function main() uses console {
   x: Integer? = 1
-  print(x + 1)
+  console.write(x + 1)
 }

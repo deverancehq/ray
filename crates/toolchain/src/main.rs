@@ -6,10 +6,15 @@ use std::process::ExitCode;
 const HELP: &str = "rayline: toolchain for Ray
 
   new <name>                creates a project
-  check [--json] [--fix]    types, errors and permissions of what changed (--full: all)
-  run [file] [-- args]      builds without optimising and runs
-  build [file] [-o path]    builds the optimised binary
-  test [file] [--only name] runs the `test` blocks, or one of them
+  check [--json] [--fix] [--strict] [--full]
+                            types, errors and permissions of what changed
+  audit [--json] [file]     permissions, dynamic targets and differences
+  run [file] [--json] [--cost] [-- args]
+                            builds without optimising and runs
+  build [file] [--json] [-o path] [--explain-cost]
+                            builds the optimised binary
+  test [file] [--json] [--only name]
+                            runs the `test` blocks, or one of them
   format [--check]          formats the code
   doc [name]                signatures and documentation
   explain <code>            why a kind of error exists, with an example
@@ -36,6 +41,7 @@ fn command_line() -> ExitCode {
     let result = match command.as_str() {
         "new" => commands::new::run(rest),
         "check" => commands::check::run(rest),
+        "audit" => commands::audit::run(rest),
         "run" => commands::run::run(rest),
         "build" => commands::build::run(rest),
         "test" => commands::test::run(rest),

@@ -1,3 +1,4 @@
+import console
 import process
 
 type Tree = Leaf | Node(left: Tree, right: Tree)
@@ -33,5 +34,5 @@ function main() uses console, process {
   for _ in range(0, 40) {
     total = total + count(build(depth))
   }
-  print(total)
+  console.write(total)
 }

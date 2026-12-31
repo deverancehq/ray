@@ -5,7 +5,6 @@ use ray_source::Span;
 /// except where a value is stored in a collection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
-    Print,
     TextLength,
     TextContains,
     TextStartsWith,
@@ -100,6 +99,11 @@ pub enum ExprKind {
         describe: Vec<Type>,
         /// For functions that reach a host: the ones allowed, empty for any.
         hosts: Option<Vec<String>>,
+    },
+    /// A C symbol called through `foreign function`.
+    Foreign {
+        symbol: String,
+        args: Vec<Expr>,
     },
     Record {
         ty: TypeId,

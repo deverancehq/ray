@@ -10,9 +10,3 @@ public native function run(program: Text, arguments: List<Text>): Result fails E
 public native function arguments(): List<Text> uses process
 
 public native function exit(status: Integer): Never uses process
-
-/// One line of standard input; `none` at its end.
-public native function readLine(): Text? uses console
-
-/// Writes a line to the standard error output.
-public native function printError(message: Text) uses console

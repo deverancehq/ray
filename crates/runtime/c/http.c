@@ -1,7 +1,9 @@
 /* HTTP through libcurl, loaded when first used so that programs without
  * network do not depend on it. */
+#include <ctype.h>
 #include <dlfcn.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
@@ -95,6 +97,80 @@ typedef struct {
     int64_t timeout; /* milliseconds */
 } Options;
 
+/* The host of a URL, lower-cased, without credentials or port. */
+static bool url_host(const char *url, char out[256]) {
+    const char *scheme = strstr(url, "://");
+    const char *start = scheme ? scheme + 3 : url;
+    const char *end = start + strcspn(start, "/?#");
+    const char *at = 0;
+    for (const char *p = start; p < end; p++)
+        if (*p == '@') at = p;
+    if (at) start = at + 1;
+    if (*start == '[') {
+        const char *close = memchr(start, ']', (size_t)(end - start));
+        if (!close) return false;
+        end = close;
+        start++;
+    } else {
+        const char *colon = memchr(start, ':', (size_t)(end - start));
+        if (colon) end = colon;
+    }
+    size_t n = (size_t)(end - start);
+    if (!n || n >= 256) return false;
+    for (size_t i = 0; i < n; i++) out[i] = (char)tolower((unsigned char)start[i]);
+    out[n] = 0;
+    return true;
+}
+
+static bool fixture_allowed(const char *url, const char *const *hosts, int64_t count) {
+    if (!count) return true;
+    char host[256];
+    if (!url_host(url, host)) return false;
+    for (int64_t i = 0; i < count; i++)
+        if (!strcasecmp(host, hosts[i])) return true;
+    return false;
+}
+
+/* RAY_HTTP_FIXTURES: lines of `METHOD URL STATUS BODY` separated by tabs. */
+static Val fixture_response(const char *url, Options options, Val *error) {
+    const char *file = getenv("RAY_HTTP_FIXTURES");
+    const char *method = options.method ? options.method : (options.body ? "POST" : "GET");
+    FILE *f = fopen(file, "r");
+    if (!f) return ray_status_error("could not read HTTP fixtures", error);
+    char *line = 0;
+    size_t capacity = 0;
+    Val result = 0;
+    while (getline(&line, &capacity, f) >= 0) {
+        size_t n = strlen(line);
+        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
+        if (!n || line[0] == '#') continue;
+        char *first = strchr(line, '\t');
+        if (!first) continue;
+        *first = 0;
+        char *second = strchr(first + 1, '\t');
+        if (!second) continue;
+        *second = 0;
+        char *third = strchr(second + 1, '\t');
+        if (!third) continue;
+        *third = 0;
+        if (strcmp(line, "*") && strcmp(line, method)) continue;
+        if (strcmp(first + 1, "*") && strcmp(first + 1, url)) continue;
+        char *end = 0;
+        long status = strtol(second + 1, &end, 10);
+        if (!end || *end) continue;
+        const char *body = third + 1;
+        result = ray_record(3);
+        PTR(Record, result)->fields[0] = status;
+        PTR(Record, result)->fields[1] = ray_text(body, (int64_t)strlen(body));
+        PTR(Record, result)->fields[2] = ray_map_new(&ray_type_text);
+        break;
+    }
+    free(line);
+    fclose(f);
+    if (result) return result;
+    return ray_status_error("no HTTP fixture matched", error);
+}
+
 /* NULL when a header could smuggle another line into the request. */
 static void *header_list(Val headers, bool *valid) {
     void *list = 0;
@@ -116,10 +192,17 @@ static void *header_list(Val headers, bool *valid) {
 }
 
 static Val request(Val url, Options options, const char *const *hosts, int64_t count, Val *error) {
-    pthread_once(&once, load);
-    if (!ready) return ray_status_error("could not load libcurl.so.4", error);
     const char *address = PTR(Text, url)->data;
     if (strlen(address) != (size_t)PTR(Text, url)->len) return ray_status_error("invalid URL", error);
+    const char *fixtures = getenv("RAY_HTTP_FIXTURES");
+    if (fixtures && *fixtures) {
+        if (ray_cancelled()) return ray_status_error("cancelled: another task failed", error);
+        if (!fixture_allowed(address, hosts, count))
+            return ray_status_error("host not allowed by `uses network(...)`", error);
+        return fixture_response(address, options, error);
+    }
+    pthread_once(&once, load);
+    if (!ready) return ray_status_error("could not load libcurl.so.4", error);
     if (count && !allowed(address, hosts, count)) return ray_status_error("host not allowed by `uses network(...)`", error);
     if (ray_cancelled()) return ray_status_error("cancelled: another task failed", error);
     bool valid;

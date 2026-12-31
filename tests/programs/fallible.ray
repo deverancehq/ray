@@ -1,3 +1,5 @@
+import console
+
 type Oops = Negative(value: Integer) | Odd(value: Integer)
 
 type Step { run: (Integer) => Integer fails Oops }
@@ -21,13 +23,13 @@ function show(numbers: List<Integer>) uses console {
     return x
   }
   match numbers.map((n: Integer) => try half(n)) {
-    halves: List<Integer> => print(halves)
-    Odd(value) => print("odd {value}")
-    Negative(value) => print("negative {value}")
+    halves: List<Integer> => console.write(halves)
+    Odd(value) => console.write("odd {value}")
+    Negative(value) => console.write("negative {value}")
   }
   match numbers.map(half) {
-    halves: List<Integer> => print(halves)
-    _ => print("failed")
+    halves: List<Integer> => console.write(halves)
+    _ => console.write("failed")
   }
   _ = checked
 }
@@ -36,20 +38,20 @@ function main() uses console {
   show([2, 4])
   show([2, 3, 5])
   plain = [1, 2].map(n => n * 2)
-  print(plain)
+  console.write(plain)
   match apply(8, step: Step(run: half)) {
-    result: Integer => print(result)
-    _ => print("failed")
+    result: Integer => console.write(result)
+    _ => console.write("failed")
   }
   match [1, 2, 3].filter((n: Integer) => try half(n * 2) > 1) {
-    kept: List<Integer> => print(kept)
-    _ => print("failed")
+    kept: List<Integer> => console.write(kept)
+    _ => console.write("failed")
   }
   total = [1, 2].reduce(initial: 0, combine: (sum, n) => sum + n)
-  print(total)
+  console.write(total)
   match [3].sortBy((n: Integer) => try half(n)) {
-    sorted: List<Integer> => print(sorted)
-    Odd(value) => print("odd {value}")
-    Negative(value) => print(value)
+    sorted: List<Integer> => console.write(sorted)
+    Odd(value) => console.write("odd {value}")
+    Negative(value) => console.write(value)
   }
 }

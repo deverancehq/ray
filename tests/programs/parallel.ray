@@ -1,3 +1,4 @@
+import console
 import time
 import json
 import files
@@ -29,14 +30,14 @@ function main() uses clock, files, console, process {
     one = slow(name, 200)
     two = slow("y", 200)
   }
-  print("{one}, {two}, {time.now() - start < 390}")
+  console.write("{one}, {two}, {time.now() - start < 390}")
   match both("z") {
-    text: Text => print(text)
-    Gone(path) => print("missing {path}")
+    text: Text => console.write(text)
+    Gone(path) => console.write("missing {path}")
   }
-  print(json.encode([Gone(path: "a\"b")]))
+  console.write(json.encode([Gone(path: "a\"b")]))
   match process.run("echo", ["hello"]) {
-    result: process.Result => print(result.output.trim())
-    error: process.Error => print(error.message)
+    result: process.Result => console.write(result.output.trim())
+    error: process.Error => console.write(error.message)
   }
 }

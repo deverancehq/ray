@@ -98,9 +98,6 @@ impl FnContext<'_, '_> {
             }
         }
         self.offer_importable(&[SymbolKind::Function, SymbolKind::Type, SymbolKind::Constant, SymbolKind::Variant]);
-        let mut print = item("print", SymbolKind::Function, "print(value)  uses console");
-        print.insert = Some("print($1)$0".into());
-        self.env.offer(print);
         let mut range = item("range", SymbolKind::Function, "range(start, end): List<Integer>");
         range.insert = Some("range($1, $2)$0".into());
         self.env.offer(range);

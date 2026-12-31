@@ -1,5 +1,6 @@
-/* `parallel`: one thread per task; the first failure cancels the rest. */
+/* `parallel`: one task at a time per worker; the first failure cancels the rest. */
 #include <pthread.h>
+#include <stdlib.h>
 #include "ray.h"
 
 typedef struct Group {
@@ -18,6 +19,13 @@ typedef struct {
     int64_t index;
 } Task;
 
+typedef struct {
+    Group *group;
+    Task *tasks;
+    int64_t count;
+    int64_t next;
+} Pool;
+
 static _Thread_local Group *current;
 
 /* The threads that can still do something: not those waiting for tasks. */
@@ -30,28 +38,41 @@ bool ray_cancelled(void) {
     return false;
 }
 
+static int64_t parallel_limit(int64_t fallback) {
+    const char *value = getenv("RAY_PARALLEL_LIMIT");
+    if (!value || !*value) return fallback;
+    long long parsed = strtoll(value, 0, 10);
+    if (parsed < 1) return 1;
+    return parsed < fallback ? parsed : fallback;
+}
+
 static void panicked(Group *group) {
     __atomic_store_n(&group->panicked, 1, __ATOMIC_SEQ_CST);
     __atomic_store_n(&group->cancelled, 1, __ATOMIC_RELAXED);
 }
 
-static void *start(void *argument) {
-    Task *task = argument;
-    ray_guard_stack();
+static void *worker(void *argument) {
+    Pool *pool = argument;
     Group *outer = current;
-    current = task->group;
-    jmp_buf back, *recovery = ray_recovery;
-    if (task->group->recovers && setjmp(back)) {
-        panicked(task->group);
-    } else {
-        if (task->group->recovers) ray_recovery = &back;
-        if (task->run(task->env)) {
-            int64_t expected = -1;
-            __atomic_compare_exchange_n(&task->group->first_failure, &expected, task->index, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
-            __atomic_store_n(&task->group->cancelled, 1, __ATOMIC_RELAXED);
+    current = pool->group;
+    for (;;) {
+        int64_t i = __atomic_fetch_add(&pool->next, 1, __ATOMIC_RELAXED);
+        if (i >= pool->count) break;
+        Task *task = &pool->tasks[i];
+        ray_guard_stack();
+        jmp_buf back, *recovery = ray_recovery;
+        if (task->group->recovers && setjmp(back)) {
+            panicked(task->group);
+        } else {
+            if (task->group->recovers) ray_recovery = &back;
+            if (task->run(task->env)) {
+                int64_t expected = -1;
+                __atomic_compare_exchange_n(&task->group->first_failure, &expected, task->index, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+                __atomic_store_n(&task->group->cancelled, 1, __ATOMIC_RELAXED);
+            }
         }
+        ray_recovery = recovery;
     }
-    ray_recovery = recovery;
     current = outer;
     __atomic_sub_fetch(&ray_running, 1, __ATOMIC_SEQ_CST);
     return 0;
@@ -61,22 +82,33 @@ static void *start(void *argument) {
 int64_t ray_parallel(int64_t count, int64_t (**runs)(Val *), Val **envs) {
     ray_start_threads();
     Group group = { .parent = current, .first_failure = -1, .recovers = ray_recovery != 0 };
-    pthread_t *threads = ray_alloc((size_t)count * sizeof *threads);
     Task *tasks = ray_alloc((size_t)count * sizeof *tasks);
-    bool *started = ray_alloc((size_t)count);
-    for (int64_t i = 0; i < count; i++) {
-        tasks[i] = (Task){ &group, runs[i], envs[i], i };
+    for (int64_t i = 0; i < count; i++) tasks[i] = (Task){ &group, runs[i], envs[i], i };
+    Pool pool = { &group, tasks, count, 0 };
+    int64_t limit = parallel_limit(32);
+    int64_t wanted = count < limit ? count : limit;
+    if (wanted < 1) wanted = 1;
+    pthread_t *threads = ray_alloc((size_t)wanted * sizeof *threads);
+    int64_t started = 0;
+    for (int64_t i = 0; i < wanted; i++) {
         __atomic_add_fetch(&ray_running, 1, __ATOMIC_SEQ_CST);
-        started[i] = pthread_create(&threads[i], 0, start, &tasks[i]) == 0;
-        if (!started[i]) start(&tasks[i]); /* out of threads: run it here */
+        if (pthread_create(&threads[i], 0, worker, &pool) == 0) {
+            started++;
+        } else {
+            __atomic_sub_fetch(&ray_running, 1, __ATOMIC_SEQ_CST);
+            break;
+        }
     }
+    // The current thread waits and must not count as runnable meanwhile.
     __atomic_sub_fetch(&ray_running, 1, __ATOMIC_SEQ_CST);
-    for (int64_t i = 0; i < count; i++)
-        if (started[i]) pthread_join(threads[i], 0);
+    if (!started) {
+        __atomic_add_fetch(&ray_running, 1, __ATOMIC_SEQ_CST);
+        worker(&pool);
+    }
+    for (int64_t i = 0; i < started; i++) pthread_join(threads[i], 0);
     __atomic_add_fetch(&ray_running, 1, __ATOMIC_SEQ_CST);
-    ray_free(started);
-    ray_free(tasks);
     ray_free(threads);
+    ray_free(tasks);
     if (group.panicked) ray_panic("a task of this block panicked", "");
     return group.first_failure;
 }
@@ -147,8 +179,9 @@ Val ray_parallel_map(Val items, Val closure, const RayType *item, const RayType 
     __builtin_memset(PTR(List, out)->items, 0, (size_t)list->len * sizeof(Val));
     Map_ map = { { .parent = current, .first_failure = -1, .recovers = ray_recovery != 0 }, list, PTR(List, out)->items, closure, item, failure, fallible, 0, 0 };
     ray_start_threads();
+    int64_t limit = parallel_limit(WORKERS);
     pthread_t threads[WORKERS];
-    int64_t wanted = list->len < WORKERS ? list->len : WORKERS, started = 0;
+    int64_t wanted = list->len < limit ? list->len : limit, started = 0;
     __atomic_add_fetch(&ray_running, (int)wanted - 1, __ATOMIC_SEQ_CST);
     while (started < wanted && pthread_create(&threads[started], 0, work, &map) == 0) started++;
     if (!started) work(&map); /* out of threads: do it here */

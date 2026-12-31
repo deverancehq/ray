@@ -19,7 +19,10 @@ pub fn convert(analysis: &Analysis, d: &ray_source::Diagnostic) -> Diagnostic {
         .collect::<Vec<_>>();
     Diagnostic {
         range: analysis.range(d.span),
-        severity: Some(DiagnosticSeverity::ERROR),
+        severity: Some(match d.severity {
+            ray_source::Severity::Error => DiagnosticSeverity::ERROR,
+            ray_source::Severity::Warning => DiagnosticSeverity::WARNING,
+        }),
         code: Some(NumberOrString::String(d.code.into())),
         source: Some("rayline".into()),
         message,

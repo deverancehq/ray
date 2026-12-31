@@ -278,12 +278,5 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
 
 /// The representation behind nominal wrappers.
 pub fn repr(env: &Env, ty: &Type) -> Type {
-    let mut current = ty.clone();
-    // Bounded: a cyclic alias is reported elsewhere.
-    for _ in 0..32 {
-        let Type::Named(id) = current else { break };
-        let TypeKind::Newtype(inner) = &env.program.types[id].kind else { break };
-        current = inner.clone();
-    }
-    current
+    ray_hir::repr(&env.program, ty)
 }

@@ -1,9 +1,11 @@
 // expect: match
+import console
+
 type E = A | B
 
 function main() uses console {
   x = A
   match x {
-    A => print(1)
+    A => console.write(1)
   }
 }

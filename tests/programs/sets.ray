@@ -1,3 +1,5 @@
+import console
+
 type Point { x: Integer, y: Integer }
 
 type Color = Red | Green | Custom(name: Text)
@@ -7,16 +9,16 @@ function main() uses console {
   seen.add(Point(x: 1, y: 2))
   seen.add(Point(x: 1, y: 2))
   seen.add(Point(x: 3, y: 4))
-  print("{seen.length} {seen.has(Point(x: 3, y: 4))} {seen.has(Point(x: 9, y: 9))}")
+  console.write("{seen.length} {seen.has(Point(x: 3, y: 4))} {seen.has(Point(x: 9, y: 9))}")
   seen.remove(Point(x: 1, y: 2))
-  print(seen)
+  console.write(seen)
 
   mutable names: Map<Color, Integer> = {}
   names[Red] = 1
   names[Custom("teal")] = 2
   names[Custom("teal")] = 3
-  print(names)
-  print("{names.has(Green)} {names[Custom("teal")]}")
+  console.write(names)
+  console.write("{names.has(Green)} {names[Custom("teal")]}")
 
   mutable words: Set<Text> = {}
   for word in "a b a c b".split(" ") {
@@ -25,11 +27,11 @@ function main() uses console {
   before = words
   words.add("d")
   for word in words {
-    print(word)
+    console.write(word)
   }
-  print("{before.length} {words.length} {before == words} {words.items()}")
+  console.write("{before.length} {words.length} {before == words} {words.items()}")
 
   mutable grid: Map<List<Integer>, Boolean> = {}
   grid[[0, 1]] = true
-  print("{grid.has([0, 1])} {grid.keys()}")
+  console.write("{grid.has([0, 1])} {grid.keys()}")
 }

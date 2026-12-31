@@ -1,0 +1,23 @@
+import console
+import process
+
+type Row { id: Integer, group: Integer, value: Integer }
+
+function main() uses console, process {
+  count = match process.arguments().get(0) {
+    text: Text => text.toInteger() or 0
+    none => 0
+  }
+  mutable rows: List<Row> = []
+  for i in range(0, count) {
+    rows.push(Row(id: i, group: i % 64, value: ((i % 1000) * 2654435761) % 1000))
+  }
+  picked = rows.filter(row => row.value % 3 == 0).map(row => Row(id: row.id, group: row.group, value: row.value * 2))
+  sorted = picked.sortBy(row => row.value)
+  mutable sums: Map<Integer, Integer> = {}
+  for row in sorted {
+    sums[row.group] = (sums.get(row.group) or 0) + row.value
+  }
+  total = sums.values().reduce(initial: 0, combine: (a, b) => a + b)
+  console.write("{picked.length} {sorted[0].value} {sorted[sorted.length - 1].value} {total}")
+}

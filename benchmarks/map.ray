@@ -1,3 +1,4 @@
+import console
 import process
 
 /// Read at run time, so that no optimiser can assume anything about it.
@@ -27,5 +28,5 @@ function main() uses console, process {
   for count in counts.values() {
     total = total + count
   }
-  print("{counts.length} {total}")
+  console.write("{counts.length} {total}")
 }

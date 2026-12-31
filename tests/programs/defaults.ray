@@ -1,3 +1,5 @@
+import console
+
 standardPort = 443
 
 type Server { host: Text, port: Integer, secure: Boolean }
@@ -12,17 +14,17 @@ function label(server: Server, prefix: Text = "at "): Text {
 
 function main() uses console {
   server = connect("example.com")
-  print(server)
-  print(connect("a", secure: false))
-  print(connect("b", port: 8080))
-  print(server.label())
-  print(label(server, prefix: "> "))
+  console.write(server)
+  console.write(connect("a", secure: false))
+  console.write(connect("b", port: 8080))
+  console.write(server.label())
+  console.write(label(server, prefix: "> "))
   moved = server.with(port: 80, secure: false)
-  print(moved)
-  print(server)
-  print(server.with().with(host: "other").host)
+  console.write(moved)
+  console.write(server)
+  console.write(server.with().with(host: "other").host)
   mutable numbers: List<Integer> = []
   numbers.push(moved.port)
-  print(numbers)
-  print(connect("c").with(host: "d"))
+  console.write(numbers)
+  console.write(connect("c").with(host: "d"))
 }

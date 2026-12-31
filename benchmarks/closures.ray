@@ -1,3 +1,4 @@
+import console
 import process
 
 /// Read at run time, so that no optimiser can assume anything about it.
@@ -17,5 +18,5 @@ function main() uses console, process {
   for round in range(0, 10) {
     total = total + numbers.map(n => n * 3 + round).filter(n => n % 2 == 0).reduce(initial: 0, combine: (a, b) => a + b)
   }
-  print(total)
+  console.write(total)
 }

@@ -1,8 +1,8 @@
 error[syntax]: Ray has no `??`
- --> nullish.ray:3:11
+ --> nullish.ray:4:19
   |
-3 |   print(x ?? 0)
-  |           ^
+4 |   console.write(x ?? 0)
+  |                   ^
   = help: give the fallback in a `match`: `found: Type => found` and `none => fallback`
 
 1 error

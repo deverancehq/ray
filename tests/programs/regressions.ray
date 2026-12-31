@@ -1,3 +1,4 @@
+import console
 import json
 import sqlite { Error, open }
 
@@ -31,16 +32,16 @@ function removals() uses console {
   }
   seen.add(5)
   seen.remove(998)
-  print("{seen} {seen.length} {seen.has(997)} {seen.has(998)}")
+  console.write("{seen} {seen.length} {seen.has(997)} {seen.has(998)}")
   mutable ages = { "a": 1, "b": 2, "c": 3 }
   ages.remove("b")
-  print("{ages} {ages.keys()} {json.encode(ages)} {ages == {"c": 3, "a": 1}}")
+  console.write("{ages} {ages.keys()} {json.encode(ages)} {ages == {"c": 3, "a": 1}}")
 }
 
 function interfaces() uses console {
   maybe: Shape? = Square(side: 3)
   shape: Shape = Square(side: 4)
-  print("{maybe} {shape} {json.encode(shape)} {measured(shape)}")
+  console.write("{maybe} {shape} {json.encode(shape)} {measured(shape)}")
 }
 
 function database() fails Error uses console, files {
@@ -48,17 +49,17 @@ function database() fails Error uses console, files {
   _ = try db.execute("create table t (x numeric); -- kept")
   _ = try db.executeWith("insert into t values (?)", [19.99])
   amounts: List<Decimal> = try db.query("select x from t")
-  print(amounts)
+  console.write(amounts)
   match db.execute("attach database 'stolen.db' as other") {
-    changed: Integer => print("attached {changed}")
-    error: Error => print(error.message)
+    changed: Integer => console.write("attached {changed}")
+    error: Error => console.write(error.message)
   }
 }
 
 function numbers(text: Text) uses console {
   match text.json<List<Integer>>() {
-    values: List<Integer> => print(values)
-    error: json.Error => print("refused {text}")
+    values: List<Integer> => console.write(values)
+    error: json.Error => console.write("refused {text}")
   }
 }
 
@@ -66,13 +67,13 @@ function main() uses console, files {
   removals()
   interfaces()
   box = Box(items: [1])
-  print(box.add(2))
+  console.write(box.add(2))
   numbers("[1,-2,0]")
   numbers("[007]")
   numbers("[+1]")
   match database() {
-    value: Unit => print("done")
-    error: Error => print(error.message)
+    value: Unit => console.write("done")
+    error: Error => console.write(error.message)
   }
 }
 

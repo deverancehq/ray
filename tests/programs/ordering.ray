@@ -1,18 +1,20 @@
+import console
+
 function main() uses console {
-  print([5, -3, 0, 9223372036854775807, -9223372036854775807, 256, -256].sort())
+  console.write([5, -3, 0, 9223372036854775807, -9223372036854775807, 256, -256].sort())
   ratios: List<Float> = [1.5, -2.5, 0.0, -0.5, 100.0]
-  print(ratios.sort())
+  console.write(ratios.sort())
   prices: List<Decimal> = [2.5, -1.25, 0.000001]
-  print(prices.sort())
-  print(["b", "", "ab", "a"].sort())
-  print(["ccc", "a", "bb", "d"].sortBy(word => word.length))
+  console.write(prices.sort())
+  console.write(["b", "", "ab", "a"].sort())
+  console.write(["ccc", "a", "bb", "d"].sortBy(word => word.length))
   empty: List<Integer> = []
-  print(empty.sort())
+  console.write(empty.sort())
   mutable text = "a"
   copy = text
   for i in range(0, 5) {
     text = "{text}{i}"
   }
   text = "{text}{text}"
-  print("{text} {copy} {text.length}")
+  console.write("{text} {copy} {text.length}")
 }

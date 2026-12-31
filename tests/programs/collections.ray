@@ -1,3 +1,5 @@
+import console
+
 interface Sized {
   size(self): Integer
 }
@@ -56,16 +58,16 @@ function total<S: Sized>(things: List<S>): Integer {
 function main() uses console {
   words: List<Collection<Text>> = [Buffer(items: ["a", "b"]), Pair(first: "c", second: "d")]
   for collection in words {
-    print(last(collection))
+    console.write(last(collection))
   }
   empty: Buffer<Text> = Buffer(items: [])
-  print(last(empty))
+  console.write(last(empty))
   sizes: List<Sized> = [Buffer(items: [1, 2, 3]), Buffer(items: ["x"]), Pair(first: "y", second: "z")]
   for thing in sizes {
-    print(thing.size())
+    console.write(thing.size())
   }
-  print(total([Buffer(items: [true])]))
+  console.write(total([Buffer(items: [true])]))
   numbers: Collection<Integer> = Buffer(items: [7])
-  print(numbers.item(0) or 0)
-  print(sizes)
+  console.write(numbers.item(0) or 0)
+  console.write(sizes)
 }

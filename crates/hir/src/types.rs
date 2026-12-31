@@ -1,3 +1,5 @@
+use super::stmt::Program;
+
 pub type TypeId = usize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -47,4 +49,55 @@ pub enum TypeKind {
 pub struct TypeDef {
     pub name: String,
     pub kind: TypeKind,
+}
+
+/// The representation behind nominal wrappers.
+pub fn repr(program: &Program, ty: &Type) -> Type {
+    let mut current = ty.clone();
+    // Bounded: a cyclic alias is reported elsewhere.
+    for _ in 0..32 {
+        let Type::Named(id) = current else { break };
+        let TypeKind::Newtype(inner) = &program.types[id].kind else { break };
+        current = inner.clone();
+    }
+    current
+}
+
+/// Whether values of this type are reference counted.
+pub fn heap(program: &Program, ty: &Type) -> bool {
+    matches!(
+        repr(program, ty),
+        Type::Text
+            | Type::Bytes
+            | Type::List(_)
+            | Type::Map(..)
+            | Type::Optional(_)
+            | Type::Named(_)
+            | Type::Function(..)
+    )
+}
+
+/// A type as written to people and agents.
+pub fn type_name(program: &Program, ty: &Type) -> String {
+    match ty {
+        Type::Unit => "Unit".into(),
+        Type::Integer => "Integer".into(),
+        Type::Decimal => "Decimal".into(),
+        Type::Float => "Float".into(),
+        Type::Boolean => "Boolean".into(),
+        Type::Text => "Text".into(),
+        Type::Bytes => "Bytes".into(),
+        Type::List(item) => format!("List<{}>", type_name(program, item)),
+        Type::Map(key, value) if **value == Type::Never => format!("Set<{}>", type_name(program, key)),
+        Type::Map(key, value) => format!("Map<{}, {}>", type_name(program, key), type_name(program, value)),
+        Type::Optional(inner) => format!("{}?", type_name(program, inner)),
+        Type::Named(id) => program.types.get(*id).map_or("?".into(), |t| t.name.clone()),
+        Type::Function(params, result, fails) => {
+            let params = params.iter().map(|p| type_name(program, p)).collect::<Vec<_>>().join(", ");
+            let fails = fails.as_ref().map_or_else(String::new, |f| format!(" fails {}", type_name(program, f)));
+            format!("({params}) => {}{fails}", type_name(program, result))
+        }
+        Type::Never => "Never".into(),
+        Type::Unknown => "?".into(),
+    }
 }

@@ -1,3 +1,5 @@
+import console
+
 type Item { name: Text, price: Integer }
 
 function total(items: List<Item>): Integer {
@@ -10,5 +12,5 @@ function total(items: List<Item>): Integer {
 
 function main() uses console {
   items = [Item(name: "tea", price: 3), Item(name: "bread", price: 2)]
-  print("total: {total(items)}")
+  console.write("total: {total(items)}")
 }
