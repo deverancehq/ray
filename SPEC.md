@@ -449,9 +449,11 @@ test "adds" {
 
 ## Toolchain
 
-One binary: `rayline new | add | check | audit | test | run | build | format | doc | explain | hooks | lsp`. `test --only <name>` runs one test.
+One binary: `rayline new | add | check | audit | test | run | build | format | doc | explain | hooks | lsp`. `test` selects affected tests automatically by content cones, `--only <name>` (repeatable) runs selected tests, `--all` and `--all-reaching` run every test, and `--no-cache` disables verdict caching.
 
-`audit [--json]` reports declared and required permissions, dynamic permission targets and differences with package allowances. `check --strict` adds warnings for unused parameters and `_`-named locals. `build --explain-cost` prints the static copy plan and `run --cost` reports the number of copies measured at run time. Builds cache verified artifacts, emit reachable functions only, and compile changed functions per shard through a content-addressed object cache; `--self-profile-json` reports phase timings and `RAYLINE_NO_CACHE=1` bypasses caches.
+`audit [--json]` reports declared and required permissions, dynamic permission targets and differences with package allowances. `check --strict` adds warnings for unused parameters and `_`-named locals. `build --explain-cost` prints the static copy plan and `run --cost` reports the number of copies measured at run time. Builds cache verified artifacts, source fingerprints, full and stripped parsed ASTs, module interfaces and a per-recipe shard manifest, emit reachable functions only, and compile changed functions per shard through a content-addressed IR/object cache; body-only edits reuse unchanged shards and `check` loads stripped ASTs for unchanged modules. `--self-profile-json` reports phase timings and `RAYLINE_NO_CACHE=1` bypasses caches.
+
+Test verdicts live in `target/ray/test-cache`. A test is cacheable only when it declares no `uses` permission and its AST contains no `parallel`; its SHA-256 key covers the test name and ordinal, module identity, the compilation recipe, `ray_source::BUILD_ID` and the full content hash of its module plus every module reachable through imports. Only passes are stored, and verdicts from older content states are kept so reverting an edit is a cache hit; failures are never cached and remove the current verdict. Cached tests are reported as `cached`, all-cached runs do not compile or execute a binary, and impure tests always run. `--only` tests always execute, `--all`/`--all-reaching` ignore cached verdicts but refresh passes unless `--no-cache` or `RAYLINE_NO_CACHE=1` is set. Runtime filtering uses `RAY_TEST_FILTER_FILE` with binary-framed names; cached human output inserts `ok     <name> (cached)` lines and a `cached` summary count while otherwise preserving runtime output.
 
 For deterministic tests, `RAY_CLOCK` fixes `time.now()`, `RAY_RANDOM_SEED` seeds random values, `RAY_HTTP_FIXTURES` serves tab-separated `METHOD URL STATUS BODY` responses, and `RAY_PARALLEL_LIMIT` bounds concurrent workers (32 by default).
 
@@ -459,7 +461,7 @@ For deterministic tests, `RAY_CLOCK` fixes `time.now()`, `RAY_RANDOM_SEED` seeds
 
 `check` does not use LLVM and accepts `--json`, `--fix`, `--full` and `--strict`. There is no separate linter.
 
-`check`, `audit`, `test`, `build` and `run` accept `--json` and print one JSON object with `ok` and `diagnostics`, even on failure. `test` adds per-test `status` and `message`, `build` adds `output`, and `run` adds `exitCode`, `stdout` and `stderr`.
+`check`, `audit`, `test`, `build` and `run` accept `--json` and print one JSON object with `ok` and `diagnostics`, even on failure. `test` adds per-test `status` (`passed`, `failed` or `cached`) and `message`, plus optional `executed`/`cached` counts; `build` adds `output`, and `run` adds `exitCode`, `stdout` and `stderr`.
 
 A diagnostic points at every line involved, says why the rule exists, and draws the change that solves it. `--fix` applies only changes that are certainly right; guesses such as "did you mean" are shown and never applied. `--json` carries the same, with `safe` on each fix. `rayline explain <code>` gives the rule behind a kind of error.
 

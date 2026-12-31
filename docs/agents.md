@@ -27,13 +27,15 @@ use a non-zero exit status.
 { "ok": true, "diagnostics": [] }
 { "ok": false, "diagnostics": [ { "code": "type", "file": "main.ray", "line": 4, "column": 3 } ] }
 { "ok": true, "diagnostics": [], "output": "target/ray/release/app" }
-{ "ok": true, "diagnostics": [], "tests": [ { "name": "adds", "status": "passed", "message": "" } ] }
+{ "ok": true, "diagnostics": [], "tests": [ { "name": "adds", "status": "cached", "message": "" } ] }
 { "ok": true, "diagnostics": [], "exitCode": 0, "stdout": "hi\n", "stderr": "" }
 ```
 
-`test --json` includes one entry per `test` block with `status` (`passed` or
-`failed`) and `message`; `build --json` includes the binary path in `output`;
-`run --json` captures `exitCode`, `stdout` and `stderr`; `audit --json` adds
+`test --json` includes one entry per considered `test` block with `status`
+(`passed`, `failed` or `cached`) and `message`, in module/item order; `--only`
+restricts the entries to the requested tests. It also reports `executed` and
+`cached` counts. `build --json` includes the binary path in `output`; `run
+--json` captures `exitCode`, `stdout` and `stderr`; `audit --json` adds
 `packages`, `functions` and `dynamic`.
 
 ## 2. Make a focused edit
@@ -65,9 +67,27 @@ standard error with phase timings (`load`, `check`, `codegen`, `runtime`,
 
 Verified artifacts are reused for `build`, `run` and `test`; changed functions
 recompile per shard through a content-addressed object cache. `RAYLINE_JOBS`
-bounds workers, `RAYLINE_SHARD_SIZE` sets the functions per shard (default 256),
-and `RAYLINE_NO_CACHE=1` bypasses every cache. `benchmarks/rebuild.py` measures
+bounds workers, `RAYLINE_SHARD_SIZE` sets the functions per shard (default 64),
+and `RAYLINE_NO_CACHE=1` bypasses every cache. Sources are fingerprinted with a
+stat cache before parsing, full and stripped AST caches load in parallel, module
+interfaces are hashed once and reused, and a per-recipe build manifest reuses
+untouched shards after body-only edits (falling back to a full build when
+structure, generics, defaults or calls change). `benchmarks/rebuild.py` measures
 cold, no-op, edit, revert and test rebuild times.
+
+`rayline test` also caches pure test verdicts in `target/ray/test-cache`.
+Selection uses each test's transitive import cone: editing a module reruns its
+own tests and the tests of modules that import it, while unrelated pure tests
+stay cached. A test is pure when it declares no `uses` and its AST has no
+`parallel`; impure tests always run. Keys include the compiler build, test
+recipe, test name/ordinal, module identity and cone content hash. Only passes
+are stored, old verdicts are preserved so reverting is a hit, failures are never
+stored, and a failed/aborted compile leaves the cache untouched. `--only <name>`
+is repeatable and always executes the requested tests through the runtime
+`RAY_TEST_FILTER_FILE` filter; `--all`/`--all-reaching` execute all tests and
+refresh passes; `--no-cache` disables verdict reads, writes and selection. When
+every test is cached no binary is compiled or executed, and human output marks
+cached tests and adds the cached count to the summary.
 
 ## 4. Run with fixtures
 
