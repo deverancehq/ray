@@ -17,8 +17,18 @@ function main() uses console, environment, network {
 
 function listen(socket: websockets.Socket) uses console {
   match socket.receive() {
-    message: Text? => console.write("feed: {message or "closed"}")
+    message: websockets.Message? => match message {
+      value: websockets.Message => show(value)
+      none => console.write("feed: closed")
+    }
     error: websockets.Error => console.error(error.message)
+  }
+}
+
+function show(message: websockets.Message) uses console {
+  match message {
+    TextMessage(text) => console.write("feed: {text}")
+    BinaryMessage(data) => console.write("feed: {data.length} bytes")
   }
 }
 

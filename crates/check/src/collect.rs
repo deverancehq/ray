@@ -56,6 +56,9 @@ pub fn collect(env: &mut Env) {
                 let shown =
                     if library { format!("{}.{}", module.path.join("."), decl.name) } else { decl.name.clone() };
                 env.program.types.push(TypeDef { name: shown, kind: TypeKind::Record(Vec::new()) });
+                if decl.foreign {
+                    env.foreign_types.insert(id, matches!(decl.def, ast::TypeDef::Native));
+                }
                 if env.scopes[index].types.insert(decl.name.clone(), Symbol { item: id, public: item.public }).is_some()
                 {
                     env.report(duplicate(decl.name_span, &decl.name));
@@ -98,6 +101,7 @@ pub fn collect(env: &mut Env) {
         env.type_params.clear();
     }
     env.types_defined = true;
+    crate::foreign::check_layouts(env);
     generics::fill_pending(env);
     check_type_cycles(env);
     crate::interfaces::declare(env);
@@ -395,9 +399,13 @@ fn define_type<'a>(env: &mut Env<'a>, module: usize, id: usize, public: bool, de
     };
     let kind = match &decl.def {
         ast::TypeDef::Native => {
-            require_library(env, module, decl.name_span);
+            // An opaque C type has no values, only pointers to it.
+            if !decl.foreign {
+                require_library(env, module, decl.name_span);
+            }
             TypeKind::Handle
         }
+        ast::TypeDef::Record(list) if decl.foreign => TypeKind::Record(crate::foreign::fields(env, module, id, list)),
         ast::TypeDef::Alias(t) => {
             if let Some(condition) = &decl.condition {
                 env.conditions.push((id, module, &**condition));
@@ -464,16 +472,6 @@ fn require_library(env: &mut Env, module: usize, span: Span) {
     }
 }
 
-/// Types that cross the C ABI of `foreign function` unchanged in layout.
-fn foreign_compatible(ty: &Type, returns: bool) -> bool {
-    match ty {
-        Type::Unit => returns,
-        Type::Integer | Type::Float | Type::Boolean | Type::Text => true,
-        Type::Optional(inner) => returns && matches!(**inner, Type::Text),
-        _ => false,
-    }
-}
-
 fn valid_symbol(symbol: &str) -> bool {
     let mut chars = symbol.chars();
     chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
@@ -495,12 +493,6 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
             env.report(
                 Diagnostic::error("ffi", f.name_span, "foreign functions cannot fail")
                     .help("return `Text?` or an integer status and handle it in Ray"),
-            );
-        }
-        if f.params.iter().any(|p| p.mutable) {
-            env.report(
-                Diagnostic::error("ffi", f.name_span, "foreign parameters cannot be mutable")
-                    .help("copy the value into a `mutable` local first"),
             );
         }
     }
@@ -531,9 +523,17 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         }
     }
     generics::bind(env, &f.type_params, &generic.iter().map(|p| Type::Named(*p)).collect::<Vec<_>>());
-    let params: Vec<(String, Type)> =
-        f.params.iter().map(|p| (p.name.clone(), types::resolve(env, module, &p.ty))).collect();
-    let ret = f.ret.as_ref().map_or(Type::Unit, |t| types::resolve(env, module, t));
+    let boundary = f.foreign.as_ref().map(|spec| crate::foreign::signature(env, module, f, spec.library.is_none()));
+    let (params, ret): (Vec<(String, Type)>, Type) = match &boundary {
+        Some(boundary) => (boundary.ray.clone(), boundary.result.ray()),
+        None => (
+            f.params.iter().map(|p| (p.name.clone(), types::resolve(env, module, &p.ty))).collect(),
+            f.ret.as_ref().map_or(Type::Unit, |t| types::resolve(env, module, t)),
+        ),
+    };
+    // The parameters Ray code passes: a call fills the others.
+    let visible: Vec<&ast::Param> =
+        f.params.iter().filter(|p| boundary.is_none() || !crate::foreign::hidden(p)).collect();
     let fails = f.fails.as_ref().map(|t| {
         let ty = types::resolve(env, module, t);
         let heap = matches!(&ty, Type::Named(id) if !matches!(env.program.types[*id].kind, TypeKind::Newtype(_)));
@@ -553,8 +553,8 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
     if !generic.is_empty() {
         env.generics.insert(id, crate::env::Generic { params: generic, module, ast: f });
     }
-    let foreign = f.foreign.as_ref().map(|spec| {
-        if spec.library.trim().is_empty() || spec.library.chars().any(char::is_whitespace) {
+    let foreign = f.foreign.as_ref().zip(boundary).map(|(spec, boundary)| {
+        if spec.library.as_ref().is_some_and(|l| l.trim().is_empty() || l.chars().any(char::is_whitespace)) {
             env.report(
                 Diagnostic::error("ffi", f.name_span, "the library name is empty or has spaces")
                     .help("use `from \"c\"`, `from \"m\"` or a path to a shared library"),
@@ -570,40 +570,20 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         if !uses.iter().any(|p| p.name == "ffi") {
             uses.push(Perm { name: "ffi".into(), host: None });
         }
-        if !env.program.links.contains(&spec.library) {
-            env.program.links.push(spec.library.clone());
+        if let Some(library) = spec.library.as_ref().filter(|l| !env.program.links.contains(l)) {
+            env.program.links.push(library.clone());
         }
-        // The C ABI only carries the fixed-width primitive types below.
-        for (param, (_, ty)) in f.params.iter().zip(params.iter()) {
-            if !foreign_compatible(ty, false) {
-                env.report(
-                    Diagnostic::error(
-                        "ffi",
-                        param.ty.span,
-                        format!("`{}` cannot cross the foreign boundary", env.type_name(ty)),
-                    )
-                    .help("foreign parameters are Integer, Float, Boolean or Text"),
-                );
-            }
-        }
-        if !foreign_compatible(&ret, true) {
-            let at = f.ret.as_ref().map_or(f.name_span, |t| t.span);
-            env.report(
-                Diagnostic::error("ffi", at, format!("`{}` cannot be returned from foreign code", env.type_name(&ret)))
-                    .help("foreign results are Unit, Integer, Float, Boolean, Text or Text?"),
-            );
-        }
-        Foreign { symbol }
+        Foreign { symbol, address: spec.library.is_none(), params: boundary.params, result: boundary.result }
     });
     let native = f.native.then(|| {
         let path = env.input.modules[module].path.join("_");
         let reaches = uses.iter().any(|p| p.name == "network");
-        let host = f.params.iter().position(|p| reaches && matches!(p.name.as_str(), "url" | "host"));
+        let host = f.params.iter().position(|p| reaches && matches!(p.name.as_str(), "url" | "host" | "path"));
         Native { symbol: format!("ray_{path}_{}", f.name), host }
     });
-    let param_spans = f.params.iter().map(|p| p.span).collect();
-    let mutable = f.params.iter().map(|p| p.mutable).collect();
-    if f.params.iter().any(|p| p.default.is_some()) {
+    let param_spans = visible.iter().map(|p| p.span).collect();
+    let mutable = visible.iter().map(|p| p.mutable).collect();
+    if visible.iter().any(|p| p.default.is_some()) {
         env.defaults.insert(env.signatures.len(), (module, f));
     }
     env.signatures.push(Signature {

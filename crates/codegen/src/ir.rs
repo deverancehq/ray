@@ -7,6 +7,7 @@ pub struct Module {
     globals: String,
     functions: String,
     declarations: BTreeSet<String>,
+    foreign: BTreeSet<String>,
     texts: HashMap<String, String>,
     cstrings: HashMap<String, String>,
     next_global: usize,
@@ -27,6 +28,21 @@ fn escape(bytes: &[u8]) -> String {
 }
 
 impl Module {
+    /// Puts the pretty-printer in the binary, where gdb looks for it.
+    pub fn debug_script(&mut self) {
+        if self.debug.is_none() {
+            return;
+        }
+        // Entry kind 4: a Python script held in the section, its name first.
+        let script = concat!("ray\n", include_str!("ray_debug.py"), "\0");
+        let bytes: Vec<String> = std::iter::once(4).chain(script.bytes()).map(|b| b.to_string()).collect();
+        self.globals.push_str("module asm \".pushsection .debug_gdb_scripts, \\22MS\\22,%progbits,1\"\n");
+        for line in bytes.chunks(32) {
+            let _ = writeln!(self.globals, "module asm \".byte {}\"", line.join(","));
+        }
+        self.globals.push_str("module asm \".popsection\"\n");
+    }
+
     pub fn global(&mut self, prefix: &str) -> String {
         self.next_global += 1;
         format!("@{prefix}.{}", self.next_global)
@@ -37,8 +53,13 @@ impl Module {
     }
 
     /// An immortal `Text` value, as an `i64` constant.
-    /// A `Decimal` literal: an immortal object, as a literal text is.
+    /// A `Decimal` literal: held in the value where the runtime would do so
+    /// (decimal.c), and an immortal object otherwise, as a literal text is.
     pub fn decimal(&mut self, value: i128) -> String {
+        const STEP: i128 = 1_000_000_000_000;
+        if value % STEP == 0 && (-(STEP << 62)..STEP << 62).contains(&value) {
+            return (((value / STEP) as i64) << 1 | 1).to_string();
+        }
         let name = self.global("decimal");
         let (low, high) = (value as i64, (value >> 64) as i64);
         let body = format!("{{ i64, i64, i64 }} {{ i64 -1, i64 {low}, i64 {high} }}, align 8");
@@ -79,6 +100,13 @@ impl Module {
 
     pub fn declare(&mut self, declaration: String) {
         self.declarations.insert(declaration);
+    }
+
+    /// One declaration per C symbol: every call says its own types.
+    pub fn declare_foreign(&mut self, symbol: &str, declaration: String) {
+        if self.foreign.insert(symbol.to_string()) {
+            self.declare(declaration);
+        }
     }
 
     /// The numbers of the `@ray.N` functions named so far. A literal text may
@@ -124,7 +152,11 @@ const RETAIN: &str = r#"
 
 define private void @retain(i64 %v) alwaysinline {
   %null = icmp eq i64 %v, 0
-  br i1 %null, label %done, label %check
+  %low = and i64 %v, 1
+  ; an odd value is a Decimal held inline
+  %inline = icmp ne i64 %low, 0
+  %skip = or i1 %null, %inline
+  br i1 %skip, label %done, label %check
 check:
   %p = inttoptr i64 %v to ptr
   %rc = load atomic i64, ptr %p monotonic, align 8

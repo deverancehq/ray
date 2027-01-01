@@ -1,0 +1,137 @@
+// A failure stops the tasks that only compute, not just the ones that wait.
+import bytes
+import console
+import sqlite { Database, memory }
+
+type Error { message: Text }
+
+function boom(): Integer fails Error {
+  fail Error(message: "boom")
+}
+
+function spin(label: Text): Integer {
+  mutable held: List<Text> = [label]
+  mutable n = 0
+  while n >= 0 {
+    text = "item {n}"
+    held = [text, label]
+    n = (n + 1) % 1000
+  }
+  return held.length
+}
+
+function forever(depth: Integer, tag: Text): Integer {
+  if depth > 30 {
+    return tag.length
+  }
+  return forever(depth + 1, "{tag}") + forever(depth + 1, "{tag}")
+}
+
+function both(a: Integer, b: Integer): Integer {
+  return a + b
+}
+
+function nested(): Integer {
+  parallel {
+    a = spin("inner a")
+    b = spin("inner b")
+  }
+  return a + b
+}
+
+function twice(x: Integer): Integer {
+  return [x, 1].parallelMap(y => spin("map {y}")).sum()
+}
+
+// A cancelled task still leaves its transaction.
+function write(database: Database): Integer fails Error {
+  return try database.transaction(() => {
+    mutable n = 0
+    while n < 1000000 {
+      n = n + 1
+    }
+    return n
+  }) or error => fail Error(message: error.message)
+}
+
+function transactions() uses console {
+  database = memory() or error => return console.write(error.message)
+  match together(database) {
+    _ => console.write("unreachable")
+    error: Error => console.write(error.message)
+  }
+  match write(database) {
+    count: Integer => console.write("again {count}")
+    error: Error => console.write(error.message)
+  }
+}
+
+function together(database: Database) fails Error {
+  parallel {
+    _a = try write(database)
+    _b = try boom()
+  }
+}
+
+function run(round: Integer) fails Error {
+  word = "round {round}"
+  parallel {
+    _a = spin(word)
+    _b = forever(0, word)
+    _c = both(a: word.length, b: spin("arg {word}"))
+    _d = nested()
+    _e = twice(round)
+    _f = [1, 2, 3].parallelMap(y => "{word} {y}{spin(word)}")
+    _g = try boom()
+  }
+}
+
+function chunked(): Integer {
+  mutable data = bytes.zeroed(4)
+  bytes.parallelChunks(mutable data, 4, (chunk, _index) => {
+    parallel {
+      first = spin("first")
+      second = spin("second")
+    }
+    chunk.writeUnsigned8(offset: 0, value: (first + second) % 200)
+  })
+  return data.length
+}
+
+function buffers() fails Error {
+  parallel {
+    _a = chunked()
+    _b = try boom()
+  }
+}
+
+function main() uses console {
+  transactions()
+  match buffers() {
+    _ => console.write("unreachable")
+    error: Error => console.write(error.message)
+  }
+  for round in range(0, 3) {
+    match run(round) {
+      _ => console.write("unreachable")
+      error: Error => console.write(error.message)
+    }
+  }
+  match mapped() {
+    items: List<Integer> => console.write(items)
+    error: Error => console.write("map {error.message}")
+  }
+}
+
+function mapped(): List<Integer> fails Error {
+  return try [1, 2, 3].parallelMap(x => {
+    return try check(x)
+  })
+}
+
+function check(x: Integer): Integer fails Error {
+  if x == 2 {
+    return try boom()
+  }
+  return spin("check {x}")
+}

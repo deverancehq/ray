@@ -6,7 +6,7 @@ use crate::generics::{self, Bindings};
 use crate::index::{Call, Item, SymbolKind, CURSOR};
 use crate::perms;
 use crate::types::repr;
-use ray_hir::{Builtin, Expr, ExprKind, Type, TypeKind};
+use ray_hir::{Builtin, CType, Expr, ExprKind, Type, TypeKind};
 use ray_source::{Diagnostic, Span};
 use ray_syntax::ast;
 
@@ -204,10 +204,27 @@ impl<'a> FnContext<'_, 'a> {
         let receiver = receiver.map(|r| if signature.mutable.first() == Some(&true) { self.lend(r) } else { r });
         self.lending = signature.mutable[skipped.min(signature.mutable.len())..].to_vec();
         self.defaults = self.parameter_defaults(function, skipped);
+        // The one lambda whose first parameter is `mutable`: it has to be
+        // written here, as no function type says so.
+        if signature.native.as_ref().is_some_and(|n| n.symbol == "ray_bytes_parallelChunks") {
+            let change = args.iter().find(|a| a.name.as_deref() == Some("change")).or_else(|| args.last());
+            self.chunk_lambda =
+                change.filter(|a| matches!(a.value.kind, ast::ExprKind::Lambda { .. })).map(|a| a.value.span);
+            if self.chunk_lambda.is_none() {
+                let message = format!("`{name}` takes its function written here: `(chunk, index) => ...`");
+                self.error("mutability", span, message);
+            }
+        }
         let mut values = self.arguments(name, &signature.params[skipped..], args, span, false);
+        self.chunk_lambda = None;
         values.splice(0..0, receiver);
         self.guard(&guards, &signature, &mut values, span);
-        let mut call = node(ExprKind::Call { function, args: values }, signature.ret, span);
+        // Called here, not through the wrapper, so that a panic names this place.
+        let kind = match signature.native.filter(|n| ray_hir::takes_location(&n.symbol)) {
+            Some(native) => ExprKind::Native { symbol: native.symbol, args: values, describe: Vec::new(), hosts: None },
+            None => ExprKind::Call { function, args: values },
+        };
+        let mut call = node(kind, signature.ret, span);
         call.fails = signature.fails;
         call
     }
@@ -256,9 +273,10 @@ impl<'a> FnContext<'_, 'a> {
     ) -> Expr {
         let position = native.host.unwrap_or(0);
         let wanted = signature.params[position].0.clone();
-        let written = args.iter().find(|a| a.name.as_deref() == Some(&wanted)).or_else(|| args.get(position));
-        let hosts = self.require_network(written, wanted == "url", span);
         let skipped = usize::from(receiver.is_some());
+        let named = args.iter().find(|a| a.name.as_deref() == Some(&wanted));
+        let written = named.or_else(|| args.get(position - skipped).filter(|a| a.name.is_none()));
+        let hosts = self.require_network(written, &wanted, span);
         let mut values = self.arguments(name, &signature.params[skipped..], args, span, false);
         values.splice(0..0, receiver);
         let kind = ExprKind::Native { symbol: native.symbol, args: values, describe: Vec::new(), hosts: Some(hosts) };
@@ -269,7 +287,7 @@ impl<'a> FnContext<'_, 'a> {
 
     /// Checks a literal host now; returns the ones to enforce when it runs,
     /// empty when any is allowed.
-    fn require_network(&mut self, written: Option<&ast::Arg>, is_url: bool, span: Span) -> Vec<String> {
+    fn require_network(&mut self, written: Option<&ast::Arg>, param: &str, span: Span) -> Vec<String> {
         let allowed: Vec<String> = if self.uses.iter().any(|p| p.name == "network" && p.host.is_none()) {
             Vec::new()
         } else {
@@ -277,7 +295,10 @@ impl<'a> FnContext<'_, 'a> {
         };
         let host = written.and_then(|a| match &a.value.kind {
             ast::ExprKind::Text(segments) => match segments.first() {
-                Some(ast::TextSegment::Literal(s)) if is_url => perms::literal_host(s, segments.len() == 1),
+                Some(ast::TextSegment::Literal(s)) if param == "url" => perms::literal_host(s, segments.len() == 1),
+                Some(ast::TextSegment::Literal(s)) if segments.len() == 1 && param == "path" => {
+                    Some(format!("unix:{s}"))
+                }
                 Some(ast::TextSegment::Literal(s)) if segments.len() == 1 => Some(s.to_lowercase()),
                 _ => None,
             },
@@ -530,6 +551,12 @@ impl<'a> FnContext<'_, 'a> {
         for need in &signature.uses {
             self.require(need.clone(), span);
         }
+        // These two are about types that no signature can write.
+        match signature.native.as_ref().map(|n| n.symbol.as_str()) {
+            Some("ray_ffi_allocate") => return self.ffi_allocate(&signature, args, span),
+            Some("ray_ffi_retain") => return self.ffi_retain(args, span),
+            _ => {}
+        }
         let mut bound = Bindings::new();
         if let Some(written) = self.written.take() {
             let said = signature.params.iter().any(|(_, ty)| generics::mentions(self.env, ty, &generic.params));
@@ -752,9 +779,59 @@ impl<'a> FnContext<'_, 'a> {
         values
     }
 
+    /// `ffi.allocate<T>(count)`: `T` is a C type, and the result points at it.
+    fn ffi_allocate(&mut self, signature: &Signature, args: &[ast::Arg], span: Span) -> Expr {
+        let written = self.written.take().unwrap_or_default();
+        let [written] = written.as_slice() else {
+            self.error("ffi", span, "write what to allocate, as in `ffi.allocate<Signed32>()`");
+            return unknown(span);
+        };
+        let to = crate::foreign::pointee(self.env, self.module, written);
+        let values = match args {
+            [] => vec![node(ExprKind::Integer(1), Type::Integer, span)],
+            _ => self.inferred("allocate", &signature.params, &[], &mut Bindings::new(), args, span, false),
+        };
+        let Some(to) = to else { return unknown(span) };
+        if matches!(to, CType::Opaque(_) | CType::Unit) {
+            self.error("ffi", written.span, "only C knows how large this is: it cannot be allocated from Ray");
+            return unknown(span);
+        }
+        let kind = ExprKind::Builtin { builtin: Builtin::PointerAllocate, args: values };
+        node(kind, Type::Pointer(Box::new(to)), span)
+    }
+
+    /// `ffi.retain(function)`: the function outlives the call that hands it to C.
+    fn ffi_retain(&mut self, args: &[ast::Arg], span: Span) -> Expr {
+        let [arg] = args else {
+            self.error("ffi", span, "`ffi.retain` takes one function");
+            return unknown(span);
+        };
+        let expected = match self.hint.take() {
+            Some(Type::Pointer(to)) => match *to {
+                CType::Function(function) => Some(*function),
+                _ => None,
+            },
+            _ => None,
+        };
+        let function = self.expr(&arg.value, expected.as_ref());
+        match &function.ty {
+            Type::Function(_, _, None) => {}
+            Type::Unknown => return unknown(span),
+            _ => {
+                let found = self.env.type_name(&function.ty);
+                self.error("ffi", function.span, format!("C can only call a function that cannot fail, not `{found}`"));
+                return unknown(span);
+            }
+        }
+        let ty = Type::Pointer(Box::new(CType::Function(Box::new(function.ty.clone()))));
+        let kind = ExprKind::Builtin { builtin: Builtin::Retain, args: vec![function] };
+        node(kind, ty, span)
+    }
+
     fn parameter_defaults(&self, function: usize, skipped: usize) -> Vec<Option<(usize, &'a ast::Expr)>> {
         let Some(&(module, f)) = self.env.defaults.get(&function) else { return Vec::new() };
-        f.params.iter().skip(skipped).map(|p| p.default.as_ref().map(|d| (module, d))).collect()
+        let visible = f.params.iter().filter(|p| f.foreign.is_none() || !crate::foreign::hidden(p));
+        visible.skip(skipped).map(|p| p.default.as_ref().map(|d| (module, d))).collect()
     }
 
     fn field_defaults(&self, ty: usize, variant: Option<usize>) -> Vec<Option<(usize, &'a ast::Expr)>> {

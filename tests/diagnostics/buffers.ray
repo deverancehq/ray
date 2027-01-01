@@ -1,0 +1,10 @@
+import bytes
+
+function paint(chunk: Bytes, index: Integer) {}
+
+function main() {
+  data = bytes.zeroed(8)
+  data.writeUnsigned8(offset: 0, value: 1)
+  mutable other = bytes.zeroed(8)
+  other.parallelChunks(4, paint)
+}

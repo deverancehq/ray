@@ -271,6 +271,106 @@ fn explains_and_navigates() {
 }
 
 #[test]
+fn finds_the_implementations_of_an_interface() {
+    let (sandbox, mut server) = project("lsp-implementations");
+    let main = r#"import source.shapes { Shape, Square }
+
+type Circle { radius: Integer } is Shape
+
+function area(circle: Circle): Integer {
+  return circle.radius
+}
+
+function total(shape: Shape): Integer {
+  return shape.area()
+}
+
+function main() {
+  _ = total(Circle(radius: 1))
+  _ = total(Square(side: 1))
+}
+"#;
+    let shapes = r#"public interface Shape {
+  area(self): Integer
+}
+
+public type Square { side: Integer } is Shape
+
+public function area(square: Square): Integer {
+  return square.side
+}
+
+public type Holder<T> { item: T } is Box<T>
+
+public interface Box<T> {
+  held(self): T
+}
+
+public function held<T>(holder: Holder<T>): T {
+  return holder.item
+}
+
+public function boxed(): Box<Integer> {
+  return Holder(item: 1)
+}
+"#;
+    sandbox.write("source/shapes.ray", shapes);
+    server.open("source/shapes.ray", shapes);
+    server.open("source/main.ray", main);
+    let at = |file: &str, text: &str, before: &str| json!({ "textDocument": { "uri": server_uri(&sandbox, file) }, "position": position(text, before) });
+    let lines = |found: &Value| -> Vec<(String, u64)> {
+        found
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|l| {
+                let uri = l["uri"].as_str().unwrap_or_default();
+                (uri.rsplit('/').next().unwrap_or_default().to_string(), l["range"]["start"]["line"].as_u64().unwrap())
+            })
+            .collect()
+    };
+    let here = |file: &str, line| (file.to_string(), line);
+
+    // From the declaration and from a mention of the interface.
+    for place in [at("source/shapes.ray", shapes, "public interface "), at("source/main.ray", main, "(shape: ")] {
+        let types = server.request("textDocument/implementation", place);
+        assert_eq!(lines(&types), [here("main.ray", 2), here("shapes.ray", 4)], "{types}");
+    }
+    // From the method and from a call through it.
+    for place in [at("source/shapes.ray", shapes, "interface Shape {\n  "), at("source/main.ray", main, "shape.")] {
+        let functions = server.request("textDocument/implementation", place);
+        assert_eq!(lines(&functions), [here("main.ray", 4), here("shapes.ray", 6)], "{functions}");
+    }
+    // Generic interfaces and types.
+    let types = server.request("textDocument/implementation", at("source/shapes.ray", shapes, "interface Box"));
+    assert_eq!(lines(&types), [here("shapes.ray", 10)], "{types}");
+    let functions = server.request("textDocument/implementation", at("source/shapes.ray", shapes, "Box<T> {\n  "));
+    assert_eq!(lines(&functions), [here("shapes.ray", 16)], "{functions}");
+
+    // Renaming a method takes its implementations along.
+    let mut rename = at("source/shapes.ray", shapes, "interface Shape {\n  ");
+    rename["newName"] = json!("size");
+    let edit = server.request("textDocument/rename", rename);
+    let edits: usize =
+        edit["changes"].as_object().expect("changes").values().map(|e| e.as_array().map_or(0, Vec::len)).sum();
+    assert_eq!(edits, 4, "{edit}");
+
+    let item =
+        server.request("textDocument/prepareTypeHierarchy", at("source/shapes.ray", shapes, "public interface "));
+    assert_eq!(item[0]["name"], "Shape", "{item}");
+    let below = server.request("typeHierarchy/subtypes", json!({ "item": item[0] }));
+    assert_eq!(labels_of(&below), ["Circle", "Square"], "{below}");
+    let above = server.request("typeHierarchy/supertypes", json!({ "item": below[0] }));
+    assert_eq!(labels_of(&above), ["Shape"], "{above}");
+}
+
+fn labels_of(items: &Value) -> Vec<&str> {
+    let mut names: Vec<&str> = items.as_array().into_iter().flatten().filter_map(|i| i["name"].as_str()).collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
 fn completes_what_fits() {
     let (_sandbox, mut server) = project("lsp-complete");
     let ask = |server: &mut Server, text: &str, before: &str| {

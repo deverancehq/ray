@@ -61,6 +61,10 @@ pub struct Native {
 #[derive(Clone)]
 pub struct Foreign {
     pub symbol: String,
+    /// `from address`: the first parameter is what gets called.
+    pub address: bool,
+    pub params: Vec<ray_hir::CParam>,
+    pub result: ray_hir::CType,
 }
 
 /// A permission target that is only known when the program runs.
@@ -131,6 +135,8 @@ pub struct Env<'a> {
     /// `where` clauses, until their functions are made.
     /// The fields of each record as written, for `reflect`.
     pub records: HashMap<usize, &'a [ray_syntax::ast::Field]>,
+    /// The types declared with `foreign type`, and whether each is opaque.
+    pub foreign_types: HashMap<usize, bool>,
     /// Test file to the module it is part of.
     pub parents: HashMap<usize, usize>,
     pub conditions: Vec<(usize, usize, &'a ray_syntax::ast::Expr)>,
@@ -219,6 +225,7 @@ impl<'a> Env<'a> {
             interfaces_ready: false,
             field_defaults: HashMap::new(),
             records: HashMap::new(),
+            foreign_types: HashMap::new(),
             parents: HashMap::new(),
             conditions: Vec::new(),
             refined: HashMap::new(),

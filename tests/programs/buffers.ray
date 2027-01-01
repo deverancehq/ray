@@ -1,0 +1,64 @@
+import bytes
+import console
+
+function paint(mutable pixels: Bytes, from: Integer, color: Integer) {
+  pixels.fillUnsigned32(from: from, to: pixels.length(), value: color)
+}
+
+function main() uses console {
+  mutable data = bytes.zeroed(16)
+  before = data
+  data.writeUnsigned8(offset: 0, value: 255)
+  data.writeSigned8(offset: 1, value: -2)
+  data.writeUnsigned16(offset: 2, value: 513)
+  data.writeSigned32(offset: 4, value: -100000)
+  data.writeUnsigned64(offset: 8, value: 9000000000)
+  console.write(data.toHex())
+  console.write(before.toHex())
+  console.write(
+    "{data.readUnsigned8(0)} {data.readSigned8(0)} {data.readUnsigned8(1)} {data.readSigned8(1)}",
+  )
+  console.write(
+    "{data.readUnsigned16(2)} {data.readSigned16(2)} {data.readUnsigned32(4)} {data.readSigned32(4)}",
+  )
+  console.write("{data.readUnsigned64(8)} {data.readSigned64(8)}")
+  data.writeSigned16(offset: 0, value: -3)
+  data.writeUnsigned32(offset: 4, value: 4000000000)
+  data.writeSigned64(offset: 8, value: -1)
+  console.write("{data.readSigned16(0)} {data.readUnsigned32(4)} {data.readSigned64(8)}")
+  data.writeFloat32(0, 1.5)
+  data.writeFloat64(8, -2.25)
+  console.write("{data.readFloat32(0)} {data.readFloat64(8)}")
+
+  mutable canvas = bytes.zeroed(24)
+  paint(mutable canvas, from: 8, color: 287454020)
+  canvas.fill(from: 0, to: 3, value: 171)
+  snapshot = canvas
+  canvas.copyFrom(source: canvas, from: 0, to: 8, offset: 12)
+  console.write(canvas.toHex())
+  console.write(snapshot.toHex())
+
+  // Text bytes are their own copy.
+  word = "hola"
+  mutable letters = word.toBytes()
+  letters.writeUnsigned8(offset: 0, value: 72)
+  console.write("{word} {letters.toHex()}")
+
+  mutable image = bytes.zeroed(1000003)
+  shared = image
+  base = 10
+  image.parallelChunks(4096, (chunk, index) => {
+    chunk.fill(from: 0, to: chunk.length(), value: (base + index) % 256)
+  })
+  console.write(
+    "{image.readUnsigned8(0)} {image.readUnsigned8(4096)} {image.readUnsigned8(1000002)} {shared.readUnsigned8(4096)}",
+  )
+  // Reads what was there, and the outer variable is the value it had then.
+  image.parallelChunks(1000, (chunk, index) => {
+    chunk.writeUnsigned8(offset: 0, value: (chunk.readUnsigned8(0) + image.readUnsigned8(0)) % 256)
+  })
+  console.write("{image.readUnsigned8(0)} {image.readUnsigned8(1000)} {image.readUnsigned8(1001)}")
+  mutable empty = bytes.zeroed(0)
+  empty.parallelChunks(8, (chunk, index) => chunk.fill(from: 0, to: 1, value: 1))
+  console.write("{empty.length()}")
+}

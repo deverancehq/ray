@@ -29,9 +29,9 @@ void ray_frame_leave(void) {
     if (ray_frames) ray_frames = ray_frames->prev;
 }
 
-/* Releases every owned slot still live above a panic recovery point. */
-static void unwind_frames(void) {
-    while (ray_frames) {
+/* Releases every owned slot of the frames above `until`: 0 is all of them. */
+void ray_unwind(RayFrame *until) {
+    while (ray_frames != until) {
         RayFrame *frame = ray_frames;
         ray_frames = frame->prev;
         for (int64_t i = 0; i < frame->count; i++) {
@@ -52,7 +52,7 @@ _Noreturn void ray_panic(const char *message, const char *at) {
     /* A test reports it with the rest of what it found. */
     if (ray_panic_captured) ray_diagnose_panic(message, at);
     else fprintf(stderr, "panic: %s%s%s\n", message, *at ? " at " : "", at);
-    unwind_frames();
+    ray_unwind(0);
     if (ray_recovery) longjmp(*ray_recovery, 1);
     _Exit(101);
 }

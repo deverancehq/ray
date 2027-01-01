@@ -1,4 +1,4 @@
-use crate::{LocalId, Place, Stmt, Type, TypeId};
+use crate::{CType, LocalId, Place, Stmt, Type, TypeId};
 use ray_source::Span;
 
 /// Operations implemented by the runtime. They borrow their arguments,
@@ -44,6 +44,35 @@ pub enum Builtin {
     DecimalToFloat,
     Range,
     ParseJson,
+    /// `pointer.read()`, `.write(value)`, `.at(index)` and `.free()`.
+    PointerRead,
+    PointerWrite,
+    PointerAt,
+    PointerFree,
+    /// `ffi.allocate<T>(count)`.
+    PointerAllocate,
+    /// `ffi.retain(function)` and `registration.release()`.
+    Retain,
+    Release,
+}
+
+/// Where the value of a C parameter comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CSource {
+    /// The argument at that position.
+    Value(usize),
+    /// A `mutable` argument: C gets its address and may change it.
+    Out(usize),
+    /// The number of items of the list or bytes at that position.
+    Length(usize),
+    /// The number that names the callback of this call to the runtime.
+    UserData,
+}
+
+#[derive(Clone, Debug)]
+pub struct CParam {
+    pub ty: CType,
+    pub source: CSource,
 }
 
 #[derive(Clone, Debug)]
@@ -107,7 +136,12 @@ pub enum ExprKind {
     /// A C symbol called through `foreign function`.
     Foreign {
         symbol: String,
+        /// `from address`: the first argument is the function called.
+        address: bool,
         args: Vec<Expr>,
+        /// The C parameters, in order, and where each comes from.
+        params: Vec<CParam>,
+        result: Box<CType>,
     },
     Record {
         ty: TypeId,
@@ -176,4 +210,15 @@ pub struct Expr {
     /// Error type when evaluating it can fail.
     pub fails: Option<Type>,
     pub span: Span,
+}
+
+/// Whether the runtime function behind a native also takes the place of the
+/// call, to name it when it stops the program: the buffer calls of `bytes`.
+pub fn takes_location(symbol: &str) -> bool {
+    if matches!(symbol, "ray_memory_read" | "ray_memory_write") {
+        return true;
+    }
+    symbol.strip_prefix("ray_bytes_").is_some_and(|name| {
+        ["zeroed", "read", "write", "fill", "copyFrom", "parallelChunks"].iter().any(|p| name.starts_with(p))
+    })
 }

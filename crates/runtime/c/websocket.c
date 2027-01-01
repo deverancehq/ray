@@ -197,8 +197,9 @@ static Val wrap(int socket, void *tls, bool client, const char *early, size_t n)
     return (Val)(intptr_t)s;
 }
 
-/* One message, or why there is none; 0 with no reason when it was closed. */
-static const char *next(Socket *s, Buffer *message) {
+/* One message of `*type`, or why there is none; 0 with no reason when it was
+ * closed. */
+static const char *next(Socket *s, Buffer *message, int *type) {
     bool started = false;
     for (;;) {
         unsigned char head[2], extended[8], mask[4] = {0};
@@ -231,17 +232,16 @@ static const char *next(Socket *s, Buffer *message) {
             free(payload);
             finish(s, 1000);
             return 0;
-        } else if (kind == TEXT && !started) {
+        } else if ((kind == TEXT || kind == BINARY) && !started) {
             started = true;
-        } else if (kind == BINARY) {
-            why = "binary messages are not supported";
+            *type = kind;
         } else if (kind != PONG && !(kind == CONTINUATION && started)) {
             why = "the other side broke the protocol";
         }
-        if (!why && kind <= TEXT) ray_buffer_add(message, (char *)payload, (size_t)n);
+        if (!why && kind <= BINARY) ray_buffer_add(message, (char *)payload, (size_t)n);
         free(payload);
         if (why) return why;
-        if (kind <= TEXT && last) return "";
+        if (kind <= BINARY && last) return "";
     }
 }
 
@@ -249,11 +249,18 @@ Val ray_websockets_receive(Val socket, Val *error) {
     Socket *s = PTR(Socket, socket);
     Buffer message = {0};
     pthread_mutex_lock(&s->reading);
-    const char *why = next(s, &message);
+    int type = TEXT;
+    const char *why = next(s, &message, &type);
     pthread_mutex_unlock(&s->reading);
+    if (why && !*why && type == TEXT && !ray_utf8(message.data, (int64_t)message.len))
+        why = "a text message is not valid UTF-8";
     Val out = 0;
     if (why && !*why) {
-        out = ray_box(ray_text(message.data ? message.data : "", (int64_t)message.len));
+        /* `Message?`: `TextMessage(text)` or `BinaryMessage(data)`. */
+        Val value = ray_record(2);
+        PTR(Record, value)->fields[0] = type == BINARY;
+        PTR(Record, value)->fields[1] = ray_text(message.data ? message.data : "", (int64_t)message.len);
+        out = ray_box(value);
     } else if (why) {
         finish(s, 1002);
         out = ray_error(why, error);
@@ -264,13 +271,18 @@ Val ray_websockets_receive(Val socket, Val *error) {
     return out;
 }
 
-Val ray_websockets_send(Val socket, Val message, Val *error) {
+/* `Text` and `Bytes` have one layout. */
+static Val send_message(Val socket, int kind, Val message, Val *error) {
     Socket *s = PTR(Socket, socket);
     Text *text = PTR(Text, message);
     if (__atomic_load_n(&s->closed, __ATOMIC_SEQ_CST)) return ray_error("the socket is closed", error);
-    if (!send_frame(s, TEXT, text->data, (size_t)text->len)) return ray_error("could not send", error);
+    if (!send_frame(s, kind, text->data, (size_t)text->len)) return ray_error("could not send", error);
     return 0;
 }
+
+Val ray_websockets_send(Val socket, Val message, Val *error) { return send_message(socket, TEXT, message, error); }
+
+Val ray_websockets_sendBytes(Val socket, Val data, Val *error) { return send_message(socket, BINARY, data, error); }
 
 Val ray_websockets_close(Val socket) {
     finish(PTR(Socket, socket), 1000);

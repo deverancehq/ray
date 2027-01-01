@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "ray-check"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ray-hir",
  "ray-source",
@@ -348,7 +348,7 @@ dependencies = [
 
 [[package]]
 name = "ray-codegen"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ray-hir",
  "ray-source",
@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "ray-compiler"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bincode",
  "ray-check",
@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "ray-format"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ray-library",
  "ray-source",
@@ -381,18 +381,18 @@ dependencies = [
 
 [[package]]
 name = "ray-hir"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ray-source",
 ]
 
 [[package]]
 name = "ray-library"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "ray-lsp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "lsp-server",
  "lsp-types",
@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "ray-project"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bincode",
  "ray-check",
@@ -423,14 +423,14 @@ dependencies = [
 
 [[package]]
 name = "ray-runtime"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "ray-source"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "ray-syntax"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ray-source",
  "serde",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "rayline"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ray-check",
  "ray-compiler",

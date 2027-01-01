@@ -1,0 +1,9 @@
+200000 true
+true
+200000
+0
+one two
+the decompressed data is larger than the limit
+the data ends too soon
+the data is not valid gzip
+the data ends too soon

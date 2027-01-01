@@ -8,7 +8,7 @@ void ray_buffer_add(Buffer *b, const char *s, size_t n) {
         b->cap = (b->len + n + 1) * 2;
         b->data = ray_realloc(b->data, b->cap);
     }
-    memcpy(b->data + b->len, s, n);
+    if (n) memcpy(b->data + b->len, s, n);
     b->len += n;
     b->data[b->len] = 0;
 }

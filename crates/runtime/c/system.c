@@ -447,28 +447,6 @@ Val ray_console_readLine(void) {
     return out;
 }
 
-/* FFI text bridge: copies into C and back so Ray's length-prefixed texts never
- * leak their layout into foreign code. Returned strings are copied. */
-void *ray_ffi_text(Val text) {
-    const Text *value = PTR(Text, text);
-    char *copy = malloc((size_t)value->len + 1);
-    if (!copy) ray_panic("out of memory", "");
-    memcpy(copy, value->data, (size_t)value->len);
-    copy[value->len] = 0;
-    return copy;
-}
-
-void ray_ffi_free(void *text) { free(text); }
-
-Val ray_ffi_read_text(const char *text) {
-    if (!text) ray_panic("a foreign function returned a null Text", "");
-    return ray_text(text, (int64_t)strlen(text));
-}
-
-Val ray_ffi_read_optional_text(const char *text) {
-    return text ? ray_box(ray_text(text, (int64_t)strlen(text))) : 0;
-}
-
 static Val console_line(FILE *out, const char *prefix, Val text) {
     fflush(stdout);
     if (prefix) fputs(prefix, out);
