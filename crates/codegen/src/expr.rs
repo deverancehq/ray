@@ -77,7 +77,8 @@ impl Lowering<'_, '_> {
                 if e.fails.is_some() {
                     unreachable!("fallible calls are lowered through `fallible`");
                 }
-                self.native(symbol, args, describe, hosts.as_deref(), None)
+                let at = ray_hir::takes_location(symbol).then_some(e.span);
+                self.native(symbol, args, describe, hosts.as_deref(), at, None)
             }
             ExprKind::Foreign { symbol, args } => self.foreign(symbol, args, &e.ty),
             ExprKind::Record { fields, .. } => {
@@ -220,7 +221,7 @@ impl Lowering<'_, '_> {
             ExprKind::Call { function, args } => self.user_call(*function, args, Some(&slot)),
             ExprKind::Builtin { builtin, args } => self.builtin(e, *builtin, args, Some(&slot)),
             ExprKind::Native { symbol, args, describe, hosts } => {
-                self.native(symbol, args, describe, hosts.as_deref(), Some(&slot))
+                self.native(symbol, args, describe, hosts.as_deref(), None, Some(&slot))
             }
             ExprKind::Apply { callee, args } => self.apply(callee, args, Some(&slot)),
             _ => unreachable!("only calls can fail"),

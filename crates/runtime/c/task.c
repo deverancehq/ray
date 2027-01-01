@@ -1,6 +1,7 @@
 /* `parallel`: one task at a time per worker; the first failure cancels the rest. */
 #include <pthread.h>
 #include <stdlib.h>
+#include <string.h>
 #include "ray.h"
 
 typedef struct Group {
@@ -191,5 +192,76 @@ Val ray_parallel_map(Val items, Val closure, const RayType *item, const RayType 
     if (!map.error) return out;
     ray_release(out, results);
     *error = map.error;
+    return 0;
+}
+
+/* `parallelChunks`: tasks share no memory, so each works on a copy of its
+ * chunk, which goes back when it is done. One copy per worker is reused. */
+typedef struct {
+    Group group;
+    char *data;
+    int64_t len, size, count, next;
+    Val closure;
+    const char *at;
+} Chunks;
+
+static void *change_chunks(void *argument) {
+    Chunks *c = argument;
+    ray_guard_stack();
+    Group *outer = current;
+    current = &c->group;
+    void *code = (void *)(intptr_t)PTR(Record, c->closure)->fields[0];
+    jmp_buf back, *recovery = ray_recovery;
+    if (c->group.recovers) {
+        if (setjmp(back)) {
+            panicked(&c->group);
+            ray_recovery = recovery;
+            current = outer;
+            return 0;
+        }
+        ray_recovery = &back;
+    }
+    Val chunk = 0;
+    while (!__atomic_load_n(&c->group.cancelled, __ATOMIC_RELAXED)) {
+        int64_t i = __atomic_fetch_add(&c->next, 1, __ATOMIC_RELAXED);
+        if (i >= c->count) break;
+        char *from = c->data + i * c->size;
+        int64_t n = c->len - i * c->size < c->size ? c->len - i * c->size : c->size;
+        /* Not the last one if the task kept it, or put other bytes in its place. */
+        if (chunk && PTR(Text, chunk)->len == n && __atomic_load_n(PTR(int64_t, chunk), __ATOMIC_ACQUIRE) == 1) {
+            memcpy(PTR(Text, chunk)->data, from, (size_t)n);
+        } else {
+            if (chunk) ray_release(chunk, &ray_type_text);
+            chunk = ray_text(from, n);
+        }
+        ((Val (*)(Val, Val, Val))code)(c->closure, (Val)(intptr_t)&chunk, i);
+        if (PTR(Text, chunk)->len != n) ray_panic("a chunk cannot change its length", c->at);
+        memcpy(from, PTR(Text, chunk)->data, (size_t)n);
+    }
+    if (chunk) ray_release(chunk, &ray_type_text);
+    ray_recovery = recovery;
+    current = outer;
+    return 0;
+}
+
+Val ray_bytes_parallelChunks(Val slot, int64_t size, Val closure, const char *at) {
+    static const RayType type = { K_BYTES, "Bytes", 0, 0, 0, 0 };
+    Val *variable = (Val *)(intptr_t)slot;
+    if (size <= 0) ray_panic("a chunk has at least one byte", at);
+    int64_t len = PTR(Text, *variable)->len;
+    if (!len) return 0;
+    ray_unique(variable, &type);
+    Chunks chunks = { { .parent = current, .first_failure = -1, .recovers = ray_recovery != 0 },
+                      PTR(Text, *variable)->data, len, size, len / size + (len % size != 0), 0, closure, at };
+    ray_start_threads();
+    int64_t limit = parallel_limit(WORKERS);
+    pthread_t threads[WORKERS];
+    int64_t wanted = chunks.count < limit ? chunks.count : limit, started = 0;
+    __atomic_add_fetch(&ray_running, (int)wanted - 1, __ATOMIC_SEQ_CST);
+    while (started < wanted && pthread_create(&threads[started], 0, change_chunks, &chunks) == 0) started++;
+    if (!started) change_chunks(&chunks); /* out of threads: do it here */
+    for (int64_t i = 0; i < started; i++) pthread_join(threads[i], 0);
+    __atomic_sub_fetch(&ray_running, (int)wanted - 1, __ATOMIC_SEQ_CST);
+    if (chunks.group.panicked) ray_panic("a task of this buffer panicked", at);
     return 0;
 }

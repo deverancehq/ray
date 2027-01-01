@@ -204,10 +204,27 @@ impl<'a> FnContext<'_, 'a> {
         let receiver = receiver.map(|r| if signature.mutable.first() == Some(&true) { self.lend(r) } else { r });
         self.lending = signature.mutable[skipped.min(signature.mutable.len())..].to_vec();
         self.defaults = self.parameter_defaults(function, skipped);
+        // The one lambda whose first parameter is `mutable`: it has to be
+        // written here, as no function type says so.
+        if signature.native.as_ref().is_some_and(|n| n.symbol == "ray_bytes_parallelChunks") {
+            let change = args.iter().find(|a| a.name.as_deref() == Some("change")).or_else(|| args.last());
+            self.chunk_lambda =
+                change.filter(|a| matches!(a.value.kind, ast::ExprKind::Lambda { .. })).map(|a| a.value.span);
+            if self.chunk_lambda.is_none() {
+                let message = format!("`{name}` takes its function written here: `(chunk, index) => ...`");
+                self.error("mutability", span, message);
+            }
+        }
         let mut values = self.arguments(name, &signature.params[skipped..], args, span, false);
+        self.chunk_lambda = None;
         values.splice(0..0, receiver);
         self.guard(&guards, &signature, &mut values, span);
-        let mut call = node(ExprKind::Call { function, args: values }, signature.ret, span);
+        // Called here, not through the wrapper, so that a panic names this place.
+        let kind = match signature.native.filter(|n| ray_hir::takes_location(&n.symbol)) {
+            Some(native) => ExprKind::Native { symbol: native.symbol, args: values, describe: Vec::new(), hosts: None },
+            None => ExprKind::Call { function, args: values },
+        };
+        let mut call = node(kind, signature.ret, span);
         call.fails = signature.fails;
         call
     }

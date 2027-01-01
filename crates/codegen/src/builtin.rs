@@ -101,13 +101,14 @@ impl Lowering<'_, '_> {
     }
 
     /// A library function implemented in C: arguments are borrowed, then come
-    /// the allowed hosts, the type descriptors and the error slot.
+    /// the allowed hosts, the type descriptors, the place and the error slot.
     pub fn native(
         &mut self,
         symbol: &str,
         args: &[Expr],
         describe: &[Type],
         hosts: Option<&[String]>,
+        at: Option<ray_source::Span>,
         error: Option<&str>,
     ) -> String {
         let values = self.arguments(args);
@@ -119,6 +120,9 @@ impl Lowering<'_, '_> {
         }
         for ty in describe {
             extra.push(("ptr", self.emitter.descriptor(ty)));
+        }
+        if let Some(span) = at {
+            extra.push(("ptr", self.location(span)));
         }
         let mut full: Vec<(&str, &str)> = values.iter().map(|v| ("i64", v.as_str())).collect();
         full.extend(extra.iter().map(|(t, v)| (*t, v.as_str())));

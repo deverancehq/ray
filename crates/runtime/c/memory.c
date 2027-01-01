@@ -272,6 +272,7 @@ static Val duplicate(Val v, const RayType *t) {
         }
         return out;
     }
+    case K_BYTES: return ray_text(PTR(Text, v)->data, PTR(Text, v)->len);
     default: ray_panic("this value cannot be copied", "");
     }
 }
