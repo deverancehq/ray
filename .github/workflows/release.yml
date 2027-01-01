@@ -39,7 +39,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: write
     env:
@@ -60,9 +60,40 @@ jobs:
           tar -czf dist/rayline-x86_64-linux.tar.gz -C target/x86_64-unknown-linux-musl/release rayline
           (cd dist && sha256sum rayline-x86_64-linux.tar.gz > rayline-x86_64-linux.tar.gz.sha256)
 
-      - name: Install from the archive
+      # The official LLVM release, pinned by version and checksum. The checksum is
+      # the asset's digest on its GitHub release page.
+      - name: Bundle clang and lld
+        env:
+          LLVM_VERSION: 23.1.8
+          LLVM_SHA256: 086f7f95f2273575072ad9adaabb5336eaa81ea3a9636543c08ef956de4e3d9e
         run: |
-          RAYLINE_BASE_URL="file://$PWD/dist" RAYLINE_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
+          llvm=LLVM-$LLVM_VERSION-Linux-X64
+          curl -fsSL -o "$RUNNER_TEMP/llvm.tar.xz" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/$llvm.tar.xz"
+          echo "$LLVM_SHA256  $RUNNER_TEMP/llvm.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/llvm.tar.xz" -C "$RUNNER_TEMP" --wildcards \
+            "$llvm/bin/clang" "$llvm/bin/clang-${LLVM_VERSION%%.*}" "$llvm/bin/lld" "$llvm/bin/ld.lld" "$llvm/lib/clang/*"
+
+          sh scripts/bundle-toolchain.sh "$RUNNER_TEMP/bundle/toolchain" "$RUNNER_TEMP/$llvm/bin/clang" "$RUNNER_TEMP/$llvm/bin/ld.lld"
+          cp target/x86_64-unknown-linux-musl/release/rayline "$RUNNER_TEMP/bundle/"
+
+      # An old distribution with the C library's files only: no clang, no GCC.
+      - name: Test the bundle
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/bundle:/bundle:ro" -v "$PWD/scripts/test-bundle.sh:/test.sh:ro" ubuntu:22.04 \
+            sh -c 'apt-get update -qq && apt-get install -y -qq libc6-dev >/dev/null && sh /test.sh /bundle'
+
+      - name: Archive the bundle
+        run: |
+          XZ_OPT=-T0 tar -cJf dist/rayline-x86_64-linux-clang.tar.xz -C "$RUNNER_TEMP/bundle" rayline toolchain
+          (cd dist && sha256sum rayline-x86_64-linux-clang.tar.xz > rayline-x86_64-linux-clang.tar.xz.sha256)
+          ls -l dist
+
+      - name: Install from the archives
+        run: |
+          for bundle in 1 0; do
+            RAYLINE_BUNDLE=$bundle RAYLINE_BASE_URL="file://$PWD/dist" RAYLINE_INSTALL_DIR="$RUNNER_TEMP/$bundle/bin" sh install.sh
+          done
 
       - uses: actions/setup-node@v5
         with:

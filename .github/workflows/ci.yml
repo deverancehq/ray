@@ -35,7 +35,7 @@ jobs:
       - name: Install the C toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-18 libclang-rt-18-dev llvm-18-linker-tools libcurl4
+          sudo apt-get install -y clang-18 libclang-rt-18-dev lld-18 llvm-18-linker-tools libcurl4
           sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-18 100
 
       - uses: actions/cache@v5
@@ -59,6 +59,13 @@ jobs:
           RAYLINE_SANITIZE: "1"
           RAY_LEAKCHECK: "1"
         run: cargo test --locked
+
+      # The release packages an official LLVM; this runs the same script.
+      - name: Package the toolchain
+        run: |
+          sh scripts/bundle-toolchain.sh "$RUNNER_TEMP/bundle/toolchain" clang-18 ld.lld-18
+          cp target/release/rayline "$RUNNER_TEMP/bundle/"
+          sh scripts/test-bundle.sh "$RUNNER_TEMP/bundle"
 
       - name: Fuzz smoke
         run: cargo test --locked -p ray-syntax --test fuzz
