@@ -14,5 +14,6 @@ rayline run examples/greet.ray -- Ann --loud
 | [server.ray](server.ray) | an HTTP server that shuts down cleanly |
 | [dynamic_json.ray](dynamic_json.ray) | JSON of unknown shape with `json.Value` |
 | [concurrency.ray](concurrency.ray) | `parallel` and channels |
+| [gradient.ray](gradient.ray) | writable `Bytes`, rows drawn in parallel |
 | [testing.ray](testing.ray) | `rayline test`, substitutes and generated values |
 | [agent](agent) | a project with its `rayline.toml` |

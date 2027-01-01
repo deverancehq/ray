@@ -738,7 +738,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `math` | `minimum`, `maximum`, `clamp`, `absolute`, `sum(values:, start:)`, `pi`, `squareRoot`, `power`, `logarithm`, `exponential`, `sine`, `cosine`, `tangent`, `floor`, `ceiling`, `round` | |
 | `bits` | `both`, `either`, `differ`, `invert`, `shiftLeft`, `shiftRight` | |
 | `text` | on any text: `padStart(width:, fill:)`, `padEnd`, `lines`, `isEmpty`, `capitalize`, `removePrefix`, `removeSuffix`, `toBytes` | |
-| `bytes` | `of`, `fromList`, `fromHex`; on bytes: `length`, `at`, `slice`, `join`, `toText`, `toHex` | |
+| `bytes` | `of`, `fromList`, `fromHex`, `zeroed(size)`; on bytes: `length`, `at`, `slice`, `join`, `toText`, `toHex`; see [Buffers](#buffers) | |
 | `crypto` | `sha256`, `sha512`, `hmacSha256(key:, data:)`, `equal(first:, second:)` | |
 | `crypto` | `randomBytes(count)` | `random` |
 | `crypto` | `signingKeys()`, `exchangeKeys()` | `random` |
@@ -854,6 +854,43 @@ message = (try socket.receive()) or return     // `none` once either side has cl
 - Messages are text, up to 10 MiB. Pings are answered while receiving. Binary messages are refused.
 - `receive` waits without limit. A server that stops ends the sockets it accepted.
 - A browser lets any page open a socket: check `request.headers.get("origin")` before `accept` when the connection carries a user's session.
+
+## Buffers
+
+`Bytes` on a `mutable` variable can be written. It is still a value: a copy never changes, and the bytes are only duplicated when something else holds them.
+
+```ray
+import bytes
+
+mutable pixels = bytes.zeroed(width * height * 4)
+pixels.fillUnsigned32(from: 0, to: pixels.length(), value: 4278190080)
+pixels.writeUnsigned8(offset: 0, value: 255)
+red = pixels.readUnsigned8(0)
+```
+
+Offsets count bytes and numbers are little-endian. Values are `Integer` and `Float`.
+
+| Call | |
+|---|---|
+| `readUnsigned8`, `16`, `32`, `64`; `readSigned8`, `16`, `32`, `64` `(offset)` | `Integer`. An unsigned 64-bit number above the largest `Integer` stops the program |
+| `writeUnsigned...`, `writeSigned...` `(offset:, value:)` | a value that does not fit stops the program; nothing is cut off |
+| `readFloat32`, `readFloat64` `(offset)`; `writeFloat32`, `writeFloat64` `(offset, value)` | `Float`, rounded to 32 bits by `writeFloat32` |
+| `fill(from:, to:, value:)` | one byte over the range |
+| `fillUnsigned32(from:, to:, value:)` | a 32-bit value over the range, a multiple of 4 bytes long |
+| `copyFrom(source:, from:, to:, offset:)` | `source` from `from` up to `to`, written at `offset` |
+| `parallelChunks(size, (chunk, index) => ...)` | the chunks of the buffer, changed at the same time |
+
+Ranges go from `from` up to `to`. Reaching outside the data stops the program, naming the line; unlike `slice`, nothing is clamped.
+
+`parallelChunks` splits the buffer into pieces of `size` bytes, the last one maybe shorter, and runs the function on all of them, on several threads. It is the only function whose parameter is `mutable` without saying so, so it is written at the call, not passed as a name or a variable. The function cannot fail or change the length of its chunk. Tasks share no memory: each chunk is copied for its task and copied back when it ends, and captured variables are the values they had when the call began.
+
+```ray
+pixels.parallelChunks(width * 4, (row, y) => {
+  row.fillUnsigned32(from: 0, to: row.length(), value: 4278190080 + y % 256)
+})
+```
+
+Only a variable can be written: to change bytes held in a record or a list, take them into a `mutable` variable and put them back.
 
 ## Bytes and TCP
 

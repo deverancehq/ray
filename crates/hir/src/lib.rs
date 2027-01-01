@@ -7,7 +7,7 @@ mod stmt;
 mod types;
 
 pub use cost::{copies, CopySite};
-pub use expr::{BinaryOp, Builtin, Expr, ExprKind, OnError};
+pub use expr::{takes_location, BinaryOp, Builtin, Expr, ExprKind, OnError};
 pub use moves::mark_moves;
 pub use reach::{reachable, renumber};
 pub use stmt::{Block, Function, Local, LocalId, Place, Program, Proj, Stmt, Task, Test, UnionArm};

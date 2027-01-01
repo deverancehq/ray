@@ -201,12 +201,13 @@ fn native(env: &mut Env, id: usize, f: &ast::Function, signature: Signature) {
     let locals: Vec<ray_hir::Local> = signature
         .params
         .iter()
-        .map(|(name, ty)| ray_hir::Local {
+        .zip(&signature.mutable)
+        .map(|((name, ty), &mutable)| ray_hir::Local {
             name: name.clone(),
             ty: ty.clone(),
-            mutable: false,
-            pinned: false,
-            reference: false,
+            mutable,
+            pinned: mutable,
+            reference: mutable,
         })
         .collect();
     let span = f.name_span;
@@ -214,7 +215,11 @@ fn native(env: &mut Env, id: usize, f: &ast::Function, signature: Signature) {
     let args: Vec<Expr> = locals
         .iter()
         .enumerate()
-        .map(|(id, local)| node(ExprKind::Local { id, moved: false }, local.ty.clone()))
+        .map(|(id, local)| match local.mutable {
+            // The caller's variable goes on to the runtime.
+            true => node(ExprKind::Ref(id), Type::Integer),
+            false => node(ExprKind::Local { id, moved: false }, local.ty.clone()),
+        })
         .collect();
     // Generic natives receive what they need to know about each type.
     let describe: Vec<Type> =

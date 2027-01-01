@@ -21,3 +21,82 @@ public native function at(data: Bytes, position: Integer): Integer?
 public native function slice(data: Bytes, from: Integer, to: Integer): Bytes
 
 public native function join(first: Bytes, second: Bytes): Bytes
+
+// Buffers: the calls below change a `mutable` variable in place, and copy it
+// first only when something else holds the same bytes. Offsets count bytes,
+// numbers are little-endian, and reaching outside the data stops the program.
+
+/// `size` bytes, all zero.
+public native function zeroed(size: Integer): Bytes
+
+/// The unsigned 8-bit integer at `offset`.
+public native function readUnsigned8(data: Bytes, offset: Integer): Integer
+
+/// Stops the program when `value` does not fit.
+public native function writeUnsigned8(mutable data: Bytes, offset: Integer, value: Integer)
+
+/// The signed 8-bit integer at `offset`.
+public native function readSigned8(data: Bytes, offset: Integer): Integer
+
+/// Stops the program when `value` does not fit.
+public native function writeSigned8(mutable data: Bytes, offset: Integer, value: Integer)
+
+/// The unsigned 16-bit integer at `offset`.
+public native function readUnsigned16(data: Bytes, offset: Integer): Integer
+
+/// Stops the program when `value` does not fit.
+public native function writeUnsigned16(mutable data: Bytes, offset: Integer, value: Integer)
+
+/// The signed 16-bit integer at `offset`.
+public native function readSigned16(data: Bytes, offset: Integer): Integer
+
+/// Stops the program when `value` does not fit.
+public native function writeSigned16(mutable data: Bytes, offset: Integer, value: Integer)
+
+/// The unsigned 32-bit integer at `offset`.
+public native function readUnsigned32(data: Bytes, offset: Integer): Integer
+
+/// Stops the program when `value` does not fit.
+public native function writeUnsigned32(mutable data: Bytes, offset: Integer, value: Integer)
+
+/// The signed 32-bit integer at `offset`.
+public native function readSigned32(data: Bytes, offset: Integer): Integer
+
+/// Stops the program when `value` does not fit.
+public native function writeSigned32(mutable data: Bytes, offset: Integer, value: Integer)
+
+/// The unsigned 64-bit integer at `offset`. Stops the program when it does not fit an `Integer`.
+public native function readUnsigned64(data: Bytes, offset: Integer): Integer
+
+/// Stops the program when `value` does not fit.
+public native function writeUnsigned64(mutable data: Bytes, offset: Integer, value: Integer)
+
+/// The signed 64-bit integer at `offset`.
+public native function readSigned64(data: Bytes, offset: Integer): Integer
+
+/// Stops the program when `value` does not fit.
+public native function writeSigned64(mutable data: Bytes, offset: Integer, value: Integer)
+
+public native function readFloat32(data: Bytes, offset: Integer): Float
+
+public native function writeFloat32(mutable data: Bytes, offset: Integer, value: Float)
+
+public native function readFloat64(data: Bytes, offset: Integer): Float
+
+public native function writeFloat64(mutable data: Bytes, offset: Integer, value: Float)
+
+/// Sets the bytes from `from` up to `to` to `value`, from 0 to 255.
+public native function fill(mutable data: Bytes, from: Integer, to: Integer, value: Integer)
+
+/// Repeats the unsigned 32-bit `value` from `from` up to `to`, a multiple of 4
+/// bytes apart.
+public native function fillUnsigned32(mutable data: Bytes, from: Integer, to: Integer, value: Integer)
+
+/// Copies the bytes of `source` from `from` up to `to` into `data` at `offset`.
+public native function copyFrom(mutable data: Bytes, source: Bytes, from: Integer, to: Integer, offset: Integer)
+
+/// Splits `data` into chunks of `size` bytes, the last one maybe shorter, and
+/// runs `change` on all of them at the same time. `change` is written in place
+/// as `(chunk, index) => ...`; `chunk` is a `mutable` copy of the bytes from
+/// `index * size`, written back when it returns, and cannot change its length.
+public native function parallelChunks(mutable data: Bytes, size: Integer, change: (Bytes, Integer) => Unit)
