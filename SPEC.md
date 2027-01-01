@@ -1031,7 +1031,7 @@ Offsets count bytes and numbers are little-endian. Values are `Integer` and `Flo
 
 Ranges go from `from` up to `to`. Reaching outside the data stops the program, naming the line; unlike `slice`, nothing is clamped.
 
-`parallelChunks` splits the buffer into pieces of `size` bytes, the last one maybe shorter, and runs the function on all of them, on several threads. It is the only function whose parameter is `mutable` without saying so, so it is written at the call, not passed as a name or a variable. The function cannot fail or change the length of its chunk. Tasks share no memory: each chunk is copied for its task and copied back when it ends, and captured variables are the values they had when the call began.
+`parallelChunks` splits the buffer into pieces of `size` bytes, the last one maybe shorter, and runs the function on all of them, on several threads. It is the only function whose parameter is `mutable` without saying so, so it is written at the call, not passed as a name or a variable. The function cannot fail or change the length of its chunk. A chunk is the buffer's own memory, not a copy: no task can reach another's, and what a task changed before stopping the program stays changed. The chunk is copied only when the task sends a value on a channel or starts tasks of its own, so nothing outside the task ever sees the buffer change. Captured variables are the values they had when the call began.
 
 ```ray
 pixels.parallelChunks(width * 4, (row, y) => {

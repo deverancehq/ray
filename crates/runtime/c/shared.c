@@ -183,7 +183,7 @@ Val ray_memory_write(Val memory, int64_t offset, Val data, const char *at) {
     if (!r->writable) ray_panic("the shared memory is read-only", at);
     pthread_rwlock_rdlock(&r->lock);
     bool open = r->data;
-    if (open) memcpy(r->data + offset, bytes->data, (size_t)bytes->len);
+    if (open) memcpy(r->data + offset, ray_data(bytes), (size_t)bytes->len);
     pthread_rwlock_unlock(&r->lock);
     if (!open) ray_panic("the shared memory is closed", at);
     return 0;
@@ -214,7 +214,7 @@ Val ray_net_sendWithDescriptors(Val connection, Val data, Val descriptors, Val *
         char space[CMSG_SPACE(sizeof fds)];
     } control;
     memset(&control, 0, sizeof control);
-    struct iovec part = { (void *)bytes->data, (size_t)bytes->len };
+    struct iovec part = { (void *)ray_data(bytes), (size_t)bytes->len };
     struct msghdr message = { .msg_iov = &part, .msg_iovlen = 1 };
     if (count) {
         message.msg_control = control.space;

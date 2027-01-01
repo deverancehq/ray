@@ -6,6 +6,7 @@
 #include <setjmp.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 #include <stddef.h>
 #include <sys/types.h>
 
@@ -40,6 +41,20 @@ struct RayType {
  * it is instead the negated address of an index of byte positions. `Bytes` have
  * the same layout and use neither. */
 typedef struct { int64_t rc; int64_t len; int64_t characters; int64_t cursor; char data[]; } Text;
+
+/* The `cursor` of `Bytes` that show part of another buffer: `data` holds the
+ * address instead of the bytes. Only `parallelChunks` makes them, so every
+ * read of `Bytes` goes through `ray_data`. */
+#define RAY_VIEW (INT64_MAX - 1)
+static inline char *ray_data(const Text *t) {
+    char *at = (char *)t->data;
+    if (__builtin_expect(t->cursor == RAY_VIEW, 0)) memcpy(&at, t->data, sizeof at);
+    return at;
+}
+
+/* task.c: a view becomes ordinary `Bytes`, with its own copy. */
+void ray_chunk_keep(void);
+void ray_chunk_gone(const Text *t);
 typedef struct { int64_t rc; int64_t len; int64_t cap; Val *items; } List;
 typedef struct {
     int64_t rc; int64_t len; int64_t cap;

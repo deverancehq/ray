@@ -73,7 +73,7 @@ Val ray_compression_compress(Val data, int64_t level, Val *error) {
     Stream s = {0};
     if (zlib.deflate_init(&s, (int)level, DEFLATED, GZIP, 8, 0, zlib.version(), (int)sizeof s) != OK)
         return ray_error("could not set up zlib", error);
-    s.next_in = (const unsigned char *)in->data;
+    s.next_in = (const unsigned char *)ray_data(in);
     s.avail_in = (unsigned)in->len;
     Buffer out = {0};
     int code;
@@ -97,7 +97,7 @@ Val ray_compression_decompress(Val data, int64_t limit, Val *error) {
     Stream s = {0};
     if (zlib.inflate_init(&s, GZIP, zlib.version(), (int)sizeof s) != OK)
         return ray_error("could not set up zlib", error);
-    s.next_in = (const unsigned char *)in->data;
+    s.next_in = (const unsigned char *)ray_data(in);
     s.avail_in = (unsigned)in->len;
     Buffer out = {0};
     const char *why = 0;

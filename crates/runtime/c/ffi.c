@@ -190,13 +190,13 @@ void *ray_c_allocate(const RayC *item, int64_t count, const char *at) {
 
 void ray_ffi_free(void *memory) { free(memory); }
 
-void *ray_c_bytes(Val data) { return PTR(Text, data)->data; }
+void *ray_c_bytes(Val data) { return ray_data(PTR(Text, data)); }
 
 /* A `mutable` Bytes that C writes in place, so it must not be shared. */
 void *ray_c_bytes_mutable(Val *variable) {
     static const RayType type = { K_BYTES, "Bytes", 0, 0, 0, 0, 0 };
     ray_unique(variable, &type);
-    return PTR(Text, *variable)->data;
+    return ray_data(PTR(Text, *variable));
 }
 
 /* Lists and Bytes both count right after the reference count. */

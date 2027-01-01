@@ -68,6 +68,7 @@ static void moved(Queue *q) {
 
 void ray_channels_send(Val queue, Val value, const RayType *queue_type, const RayType *type) {
     (void)queue_type;
+    ray_chunk_keep(); /* the value may hold the chunk of this task */
     Queue *q = PTR(Queue, queue);
     pthread_mutex_lock(&q->lock);
     int stuck = 0;

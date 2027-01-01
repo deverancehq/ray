@@ -460,7 +460,7 @@ Val ray_http_write(Val writer, Val data, Val *error) {
         char size[24];
         snprintf(size, sizeof size, "%llx\r\n", (unsigned long long)text->len);
         w->failed = (w->chunked && !send_all(w->connection, size, strlen(size))) ||
-                    !send_all(w->connection, text->data, (size_t)text->len) ||
+                    !send_all(w->connection, ray_data(text), (size_t)text->len) ||
                     (w->chunked && !send_all(w->connection, "\r\n", 2));
         if (w->failed) why = "could not send";
     }

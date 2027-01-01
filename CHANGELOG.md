@@ -1,4 +1,10 @@
 # Changelog
+## 0.7.0 - 2027-01-01
+
+### Features
+
+- bytes: change chunks in place in parallelChunks
+
 ## 0.6.1 - 2027-01-01
 
 ### Fixes

@@ -33,7 +33,7 @@ static void need(void) {
 }
 
 #define T(v) PTR(Text, v)
-#define DATA(v) ((const unsigned char *)T(v)->data)
+#define DATA(v) ((const unsigned char *)ray_data(T(v)))
 
 Val ray_crypto_sha256(Val data) {
     need();
@@ -60,7 +60,7 @@ Val ray_crypto_hmacSha256(Val key, Val data) {
 
 int64_t ray_crypto_equal(Val first, Val second) {
     need();
-    return T(first)->len == T(second)->len && !crypto.same(T(first)->data, T(second)->data, (size_t)T(first)->len);
+    return T(first)->len == T(second)->len && !crypto.same(ray_data(T(first)), ray_data(T(second)), (size_t)T(first)->len);
 }
 
 Val ray_crypto_randomBytes(int64_t count) {

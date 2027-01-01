@@ -266,7 +266,7 @@ static Val put_parts(Val handle, const char *data, size_t length, Val *error) {
 }
 
 Val ray_files_writeChunk(Val handle, Val data, Val *error) {
-    return put_parts(handle, PTR(Text, data)->data, (size_t)PTR(Text, data)->len, error);
+    return put_parts(handle, ray_data(PTR(Text, data)), (size_t)PTR(Text, data)->len, error);
 }
 
 Val ray_files_writeLine(Val handle, Val line, Val *error) {
@@ -554,7 +554,7 @@ static Val child_write(Val handle, const char *data, size_t length, Val *error) 
 }
 
 Val ray_process_writeChunk(Val child, Val data, Val *error) {
-    return child_write(child, PTR(Text, data)->data, (size_t)PTR(Text, data)->len, error);
+    return child_write(child, ray_data(PTR(Text, data)), (size_t)PTR(Text, data)->len, error);
 }
 
 Val ray_process_writeLine(Val child, Val line, Val *error) {
