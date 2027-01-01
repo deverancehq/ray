@@ -14,9 +14,15 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
             specs.push(arg);
         }
     }
-    let [spec] = specs.as_slice() else { return Err("usage: rayline add repo@version [--allow permission]".into()) };
-    let spec = add::parse_spec(spec)?;
+    let [spec] = specs.as_slice() else {
+        return Err("usage: rayline add repo@version | member [--allow permission]".into());
+    };
     let directory = compiler::project()?;
+    // Without a version it names something of the workspace.
+    if !spec.contains('@') {
+        return add_shared(&directory, spec, &allow);
+    }
+    let spec = add::parse_spec(spec)?;
     let manifest = Manifest::read(&directory.join(ray_project::MANIFEST))?;
     if manifest.dependencies.contains_key(&spec.name) {
         return Err(format!("`{}` is already a dependency", spec.name));
@@ -44,8 +50,28 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// `name = { workspace = true }`, for a member or a shared dependency.
+fn add_shared(directory: &std::path::Path, name: &str, allow: &[String]) -> Result<ExitCode, String> {
+    let shared = ray_project::workspace::shared(directory)?;
+    let offered = shared.manifest.workspace.as_ref().is_some_and(|w| w.dependencies.contains_key(name));
+    if !offered && !shared.members.iter().any(|(member, _)| member == name) {
+        return Err(format!("`{name}` is not in the workspace; a repository is written `repo@version`"));
+    }
+    let manifest = Manifest::read(&directory.join(ray_project::MANIFEST))?;
+    if manifest.dependencies.contains_key(name) {
+        return Err(format!("`{name}` is already a dependency"));
+    }
+    let before = add::add_shared(directory, name, allow)?;
+    if let Err(error) = resolve(directory) {
+        let _ = std::fs::write(directory.join(ray_project::MANIFEST), &before);
+        return Err(error);
+    }
+    println!("added {name} from the workspace");
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Every permission a public or private function of the package declares.
-fn permissions(graph: &ray_project::Graph, name: &str) -> Result<BTreeSet<String>, String> {
+pub(super) fn permissions(graph: &ray_project::Graph, name: &str) -> Result<BTreeSet<String>, String> {
     let index = graph.packages.iter().flat_map(|p| &p.dependencies).find(|(n, _)| n == name).map(|d| d.1);
     let Some(index) = index else { return Ok(BTreeSet::new()) };
     let loaded = ray_project::load(graph)?;

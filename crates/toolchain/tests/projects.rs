@@ -556,3 +556,128 @@ function main() uses console, listen, network, process {{
     let (first, reason) = answer(&mut stream);
     assert_eq!((first, reason), (0x88, vec![0x03, 0xEA]));
 }
+
+/// A library of one function in its own tagged repository.
+fn publish(sandbox: &Sandbox, repository: &str, version: &str, body: &str) {
+    sandbox.write(&format!("{repository}/rayline.toml"), &format!("[package]\nname = \"{repository}\"\n"));
+    sandbox.write(&format!("{repository}/source/index.ray"), body);
+    if !sandbox.path.join(repository).join(".git").exists() {
+        git(sandbox, repository, &["init", "-q"]);
+    }
+    git(sandbox, repository, &["add", "-A"]);
+    git(sandbox, repository, &["commit", "-qm", version]);
+    git(sandbox, repository, &["tag", &format!("v{version}")]);
+}
+
+fn name_of(name: &str, version: &str) -> String {
+    format!("public function {name}(): Text {{\n  return \"{name} {version}\"\n}}\n")
+}
+
+#[test]
+fn a_workspace_shares_filters_and_looks_after_its_dependencies() {
+    let sandbox = Sandbox::new("workspace");
+    publish(&sandbox, "colour", "1.0.0", &name_of("colour", "1.0.0"));
+    publish(&sandbox, "colour", "1.1.0", &name_of("colour", "1.1.0"));
+    publish(&sandbox, "colour", "2.0.0", &name_of("colour", "2.0.0"));
+    let colour = sandbox.path.join("colour").display().to_string();
+
+    let root = format!(
+        "# kept\n[workspace]\nmembers = [\"apps/*\", \"packages/*\", \"!packages/old\"]\n\n\
+         [workspace.dependencies]\ncolour = {{ git = \"{colour}\", version = \"1.0.0\" }}\n"
+    );
+    sandbox.write("mono/rayline.toml", &root);
+    sandbox.write("mono/packages/old/rayline.toml", "not a manifest");
+    sandbox.write("mono/packages/util/rayline.toml", "[package]\nname = \"util\"\n\n[dependencies]\ncolour = { workspace = true }\n");
+    sandbox.write(
+        "mono/packages/util/source/index.ray",
+        "import colour\n\npublic function label(): Text {\n  return colour.colour()\n}\n\ntest \"labels\" {\n  expect label() != \"\"\n}\n",
+    );
+    sandbox.write("mono/apps/shop/rayline.toml", "[package]\nname = \"shop\"\n");
+    sandbox.write(
+        "mono/apps/shop/source/main.ray",
+        "import console\nimport util\n\nfunction main() uses console {\n  console.write(util.label())\n}\n",
+    );
+
+    // A member taken by name.
+    ok(&sandbox, "mono/apps/shop", &["add", "util"]);
+    ok(&sandbox, "mono", &["check"]);
+    assert!(ok(&sandbox, "mono/apps/shop", &["run"]).contains("colour 1.0.0"));
+
+    // Filters: what a member uses comes before it.
+    let all = ok(&sandbox, "mono", &["-r", "check"]);
+    assert!(all.find("== util").unwrap() < all.find("== shop").unwrap(), "{all}");
+    let only = ok(&sandbox, "mono", &["--filter", "sh*", "check"]);
+    assert!(only.contains("== shop") && !only.contains("== util"), "{only}");
+    assert!(ok(&sandbox, "mono", &["--filter", "...util", "check"]).contains("== shop"));
+    assert!(ok(&sandbox, "mono", &["--filter", "shop...", "test"]).contains("== util"));
+    assert!(!sandbox.rayline("mono", &["--filter", "nobody", "check"]).status.success());
+
+    assert!(ok(&sandbox, "mono", &["why", "colour"]).contains("shop -> util -> colour 1.0.0"));
+    assert!(ok(&sandbox, "mono/packages/util", &["list"]).contains("colour 1.0.0"));
+
+    // Only the compatible version, unless asked; the comment stays.
+    let outdated = ok(&sandbox, "mono", &["outdated"]);
+    assert!(outdated.contains("compatible 1.1.0, latest 2.0.0"), "{outdated}");
+    assert!(ok(&sandbox, "mono", &["update"]).contains("colour: 1.0.0 -> 1.1.0"));
+    let written = std::fs::read_to_string(sandbox.path.join("mono/rayline.toml")).expect("manifest");
+    assert!(written.starts_with("# kept") && written.contains("1.1.0"), "{written}");
+    assert!(ok(&sandbox, "mono/apps/shop", &["run"]).contains("colour 1.1.0"));
+
+    // Two versions of one package: the error says who asks, and how to settle it.
+    sandbox.write(
+        "mono/apps/shop/rayline.toml",
+        &format!("[package]\nname = \"shop\"\n\n[dependencies]\nutil = {{ workspace = true }}\ncolour = {{ git = \"{colour}\", version = \"2.0.0\" }}\n"),
+    );
+    let clash = sandbox.rayline("mono", &["check"]);
+    let said = text(&clash);
+    assert!(!clash.status.success() && said.contains("shop -> util") && said.contains("[overrides]"), "{said}");
+    let settled = std::fs::read_to_string(sandbox.path.join("mono/rayline.toml")).expect("manifest")
+        + &format!("\n[overrides]\n\"{colour}\" = \"2.0.0\"\n");
+    sandbox.write("mono/rayline.toml", &settled);
+    assert!(ok(&sandbox, "mono/apps/shop", &["run"]).contains("colour 2.0.0"));
+
+    // Vendored, it builds without the repository or the machine's cache.
+    assert!(ok(&sandbox, "mono", &["vendor"]).contains("holds 1"));
+    std::fs::remove_dir_all(sandbox.path.join("colour")).expect("repository");
+    std::fs::remove_dir_all(sandbox.path.join("cache")).expect("cache");
+    assert!(ok(&sandbox, "mono/apps/shop", &["run"]).contains("colour 2.0.0"));
+
+    ok(&sandbox, "mono/apps/shop", &["remove", "colour"]);
+    let manifest = std::fs::read_to_string(sandbox.path.join("mono/apps/shop/rayline.toml")).expect("manifest");
+    assert!(!manifest.contains("colour"), "{manifest}");
+    assert!(!sandbox.rayline("mono/apps/shop", &["remove", "colour"]).status.success());
+}
+
+#[test]
+fn a_published_member_keeps_what_the_workspace_gave_it() {
+    let sandbox = Sandbox::new("published");
+    publish(&sandbox, "colour", "1.0.0", &name_of("colour", "1.0.0"));
+    let colour = sandbox.path.join("colour").display().to_string();
+    sandbox.write(
+        "mono/rayline.toml",
+        &format!("[workspace]\nmembers = [\"packages/*\"]\n\n[workspace.dependencies]\ncolour = {{ git = \"{colour}\", version = \"1.0.0\" }}\n"),
+    );
+    sandbox.write(
+        "mono/packages/paint/rayline.toml",
+        "[package]\nname = \"paint\"\n\n[dependencies]\ncolour = { workspace = true }\ncore = { workspace = true }\n",
+    );
+    sandbox.write(
+        "mono/packages/paint/source/index.ray",
+        "import colour\nimport core\n\npublic function paint(): Text {\n  return \"{colour.colour()} {core.core()}\"\n}\n",
+    );
+    sandbox.write("mono/packages/core/rayline.toml", "[package]\nname = \"core\"\n");
+    sandbox.write("mono/packages/core/source/index.ray", &name_of("core", "1"));
+    git(&sandbox, "mono", &["init", "-q"]);
+    git(&sandbox, "mono", &["add", "-A"]);
+    git(&sandbox, "mono", &["commit", "-qm", "first"]);
+    git(&sandbox, "mono", &["tag", "paint@1.0.0"]);
+
+    ok(&sandbox, ".", &["new", "gallery"]);
+    let mono = sandbox.path.join("mono").display().to_string();
+    ok(&sandbox, "gallery", &["add", &format!("{mono}#paint@1.0.0")]);
+    sandbox.write(
+        "gallery/source/main.ray",
+        "import console\nimport paint\n\nfunction main() uses console {\n  console.write(paint.paint())\n}\n",
+    );
+    assert!(ok(&sandbox, "gallery", &["run"]).contains("colour 1.0.0 core 1"));
+}

@@ -50,7 +50,8 @@ fn project_files() -> Result<Vec<PathBuf>, String> {
     let root = compiler::project()?;
     let manifest = ray_project::manifest::Manifest::read(&root.join(ray_project::MANIFEST))?;
     let mut directories = vec![root.join("source")];
-    directories.extend(manifest.workspace.iter().flat_map(|w| &w.members).map(|m| root.join(m).join("source")));
+    let members = ray_project::workspace::members(&root.canonicalize().map_err(|e| e.to_string())?, &manifest)?;
+    directories.extend(members.into_iter().map(|m| m.join("source")));
     let mut files = Vec::new();
     for directory in directories {
         walk(&directory, &mut files)?;

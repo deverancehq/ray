@@ -23,9 +23,18 @@ const HELP: &str = "rayline: toolchain for Ray
   show name [--callers]     a declaration with its body and who uses it
   explain <code>            why a kind of error exists, with an example
   lsp                       language server for editors, over standard input
-  add repo@version [--allow permission]
+  add repo@version|member [--allow permission]
+  remove name...            takes dependencies out
+  update [name] [--latest]  newer versions; `--latest` also ones that may break
+  outdated [name]           what has newer versions
+  vendor                    copies the downloaded packages into vendor/
+  list                      packages and what each one uses
+  why name                  who brings a dependency in
   hooks install             installs the Git hooks of the manifest
   version
+
+In a workspace, `-r` runs a command in every member and `--filter` in some:
+`name`, `a*`, `name...` (and what it uses), `...name` (and who uses it), `!name`.
 
 Global flag: --self-profile-json (or RAYLINE_SELF_PROFILE=1) writes phase timings
 as one JSON line to standard error.";
@@ -52,10 +61,24 @@ fn main() -> ExitCode {
 }
 
 fn command_line(args: Vec<String>) -> ExitCode {
+    // `--filter` and `-r` go before or after the command.
+    let (args, filters) = match commands::filter::take(&args) {
+        Ok(taken) => taken,
+        Err(message) => {
+            eprintln!("error: {message}");
+            return ExitCode::FAILURE;
+        }
+    };
     let Some((command, rest)) = args.split_first() else {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     };
+    if let Some(filters) = filters {
+        return commands::filter::run(&args, &filters).unwrap_or_else(|message| {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        });
+    }
     let result = match command.as_str() {
         "new" => commands::new::run(rest),
         "check" => commands::check::run(rest),
@@ -70,6 +93,12 @@ fn command_line(args: Vec<String>) -> ExitCode {
         "explain" => commands::explain::run(rest),
         "lsp" => ray_lsp::run().map(|()| ExitCode::SUCCESS),
         "add" => commands::add::run(rest),
+        "remove" => commands::deps::remove(rest),
+        "update" => commands::deps::update(rest),
+        "outdated" => commands::deps::outdated(rest),
+        "vendor" => commands::deps::vendor(rest),
+        "list" => commands::deps::list(rest),
+        "why" => commands::deps::why(rest),
         "hooks" => commands::hooks::run(rest),
         "version" | "--version" => {
             println!("rayline {}", env!("CARGO_PKG_VERSION"));

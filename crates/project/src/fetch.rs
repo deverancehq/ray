@@ -1,5 +1,6 @@
 //! Downloads a tagged package from Git into the cache.
 use crate::manifest::{is_name, Manifest};
+use crate::workspace::Shared;
 use crate::{cache, Result, MANIFEST};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -35,14 +36,16 @@ fn open(entry: PathBuf, hash: String) -> Result<Fetched> {
 }
 
 /// Uses the cache when `locked` is there and intact; downloads otherwise.
-pub fn fetch(request: &Request, locked: Option<&str>) -> Result<Fetched> {
+pub fn fetch(request: &Request, locked: Option<&str>, vendor: &Path) -> Result<Fetched> {
     let store = cache::root()?.join("packages");
     if let Some(hash) = locked {
-        let entry = store.join(hash);
+        // A copy kept with the project wins over the one of the machine.
+        let vendored = vendor.join(hash);
+        let entry = if vendored.is_dir() { vendored } else { store.join(hash) };
         if entry.is_dir() {
             if cache::hash(&entry)? != hash {
                 return Err(format!(
-                    "the cached copy of {} was modified: delete {}",
+                    "the stored copy of {} was modified: delete {}",
                     request.source(),
                     entry.display()
                 ));
@@ -95,7 +98,7 @@ const PROVIDERS: &[(&str, &str)] = &[
     ("huggingface", "huggingface.co"),
 ];
 
-fn expand(git: &str) -> String {
+pub(crate) fn expand(git: &str) -> String {
     let shorthand = git.split_once('/').and_then(|(name, path)| {
         let host = PROVIDERS.iter().find(|p| p.0 == name)?.1;
         Some(format!("{host}/{path}"))
@@ -104,7 +107,7 @@ fn expand(git: &str) -> String {
 }
 
 /// `github.com/a/b` is shorthand for its HTTPS URL.
-fn url(git: &str) -> String {
+pub(crate) fn url(git: &str) -> String {
     if git.contains("://") || git.starts_with('/') || git.contains('@') {
         git.to_string()
     } else {
@@ -141,7 +144,13 @@ fn download(request: &Request, work: &Path, store: &Path) -> Result<(PathBuf, St
             continue;
         }
         let manifest = Manifest::read(&directory.join(MANIFEST))?;
-        for dependency in manifest.dependencies.values().filter_map(|d| d.path.as_ref()) {
+        let shared = Shared::read(&repository);
+        for (name, dependency) in &manifest.dependencies {
+            let dependency = match &shared {
+                Ok(shared) => shared.concrete(&directory, name, dependency)?,
+                Err(_) => dependency.clone(),
+            };
+            let Some(dependency) = &dependency.path else { continue };
             let target = directory.join(dependency).canonicalize().map_err(|e| format!("{dependency}: {e}"))?;
             if !target.starts_with(&repository) {
                 return Err(format!("`{dependency}` leaves the repository"));
@@ -150,6 +159,7 @@ fn download(request: &Request, work: &Path, store: &Path) -> Result<(PathBuf, St
         }
         let relative = directory.strip_prefix(&repository).map_err(|e| e.to_string())?;
         cache::copy(&directory, &tree.join(relative))?;
+        write_out_workspace(&repository, &directory, &tree.join(relative))?;
         copied.push(directory);
     }
     let relative = member.strip_prefix(&repository).map_err(|e| e.to_string())?.to_string_lossy().into_owned();
@@ -167,19 +177,24 @@ fn find_member(repository: &Path, name: &str) -> Result<PathBuf> {
     if !is_name(name) {
         return Err(format!("invalid package name: `{name}`"));
     }
-    let manifest = Manifest::read(&repository.join(MANIFEST))?;
-    let members = manifest.workspace.map(|w| w.members).unwrap_or_default();
-    for member in members {
-        let Ok(directory) = repository.join(&member).canonicalize() else { continue };
-        if !directory.starts_with(repository) {
-            continue;
-        }
-        let manifest = Manifest::read(&directory.join(MANIFEST))?;
-        if manifest.package.is_some_and(|p| p.name == name) {
-            return Ok(directory);
-        }
+    let shared = Shared::read(repository)?;
+    let found = shared.members.into_iter().find(|(member, _)| member == name);
+    found.map(|m| m.1).ok_or_else(|| format!("the repository has no package `{name}` in its workspace"))
+}
+
+/// What is kept is a part of the repository: `{ workspace = true }` would point
+/// at a root that is not there, so its meaning is written into the copy.
+fn write_out_workspace(repository: &Path, source: &Path, copy: &Path) -> Result<()> {
+    let manifest = Manifest::read(&source.join(MANIFEST))?;
+    if !manifest.dependencies.values().any(|d| d.workspace == Some(true)) {
+        return Ok(());
     }
-    Err(format!("the repository has no package `{name}` in its workspace"))
+    let shared = Shared::read(repository)?;
+    let mut entries = Vec::new();
+    for (name, dependency) in &manifest.dependencies {
+        entries.push((name.clone(), shared.concrete(source, name, dependency)?));
+    }
+    crate::edit::replace_dependencies(copy, &entries)
 }
 
 #[cfg(test)]

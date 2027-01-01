@@ -10,6 +10,9 @@ pub struct Manifest {
     #[serde(default)]
     pub dependencies: BTreeMap<String, Dependency>,
     pub workspace: Option<Workspace>,
+    /// Source to the version everyone gets, whatever they ask for.
+    #[serde(default)]
+    pub overrides: BTreeMap<String, String>,
     #[serde(default)]
     pub hooks: BTreeMap<String, Vec<String>>,
 }
@@ -26,6 +29,9 @@ pub struct PackageSection {
 #[serde(deny_unknown_fields)]
 pub struct Workspace {
     pub members: Vec<String>,
+    /// Written once for the members that say `{ workspace = true }`.
+    #[serde(default)]
+    pub dependencies: BTreeMap<String, Dependency>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -34,6 +40,8 @@ pub struct Dependency {
     pub git: Option<String>,
     pub path: Option<String>,
     pub version: Option<String>,
+    /// Taken from the workspace instead of written here.
+    pub workspace: Option<bool>,
     /// Member name inside a monorepo.
     pub package: Option<String>,
     /// Permissions it may use, as `name` or `network:host`.

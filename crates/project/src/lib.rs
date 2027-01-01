@@ -1,6 +1,7 @@
 //! Manifests, workspaces, dependencies and source loading.
 pub mod add;
 mod cache;
+pub mod edit;
 mod fetch;
 pub mod fingerprint;
 pub mod hooks;
@@ -10,6 +11,9 @@ mod lock;
 pub mod manifest;
 mod resolve;
 pub mod test_cache;
+pub mod vendor;
+pub mod versions;
+pub mod workspace;
 
 pub use cache::root as cache_directory;
 pub use incremental::{module_hashes, structure_hash, Incremental, ModuleHashes};
@@ -45,8 +49,8 @@ pub fn workspace_root(package: &Path) -> Result<PathBuf> {
         }
         let manifest = manifest::Manifest::read(&file)?;
         let Some(workspace) = manifest.workspace else { continue };
-        let listed = directory == package
-            || workspace.members.iter().any(|m| directory.join(m).canonicalize().is_ok_and(|m| m == package));
+        let root = manifest::Manifest { workspace: Some(workspace), ..manifest::Manifest::default() };
+        let listed = directory == package || workspace::members(directory, &root)?.iter().any(|m| m == package);
         if listed {
             return Ok(directory.to_path_buf());
         }
