@@ -35,8 +35,8 @@ public function accept(request: Request, handler: (Socket) => Unit): Reply {
     or key == "" {
     return reply(status: 400, body: "expected a WebSocket")
   }
-  remember(key, handler: handler)
-  return reply(status: 101, body: "")
+  plain = reply(status: 101, body: "")
+  return switching(plain.headers, key: key, handler: handler)
 }
 
-native function remember(key: Text, handler: (Socket) => Unit)
+native function switching(headers: Map<Text, Text>, key: Text, handler: (Socket) => Unit): Reply

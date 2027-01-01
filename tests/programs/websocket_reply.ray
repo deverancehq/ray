@@ -1,0 +1,28 @@
+// The handler travels inside the reply: it is released without a server, and a
+// reply built on another thread keeps it.
+import console
+import http { Reply, Request }
+import websockets
+
+function upgrade(name: Text): Reply {
+  headers: Map<Text, Text> = {
+    "upgrade": "websocket",
+    "sec-websocket-version": "13",
+    "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+  }
+  request = Request(method: "GET", path: "/", query: "", headers: headers, body: "")
+  return websockets.accept(request, socket => {
+    match socket.send(name) {
+      _ => {}
+      error: websockets.Error => {}
+    }
+  })
+}
+
+function main() uses console {
+  parallel {
+    first = upgrade("first")
+    second = upgrade("second")
+  }
+  console.write("{first.status} {second.status}")
+}

@@ -1,4 +1,15 @@
 # Changelog
+## 0.6.1 - 2027-01-01
+
+### Fixes
+
+- websockets: carry the handler of an accepted socket inside the reply
+- process: show what was written before waiting for a child
+
+### Documentation
+
+- say that Ray is in development instead of naming a version
+
 ## 0.6.0 - 2027-01-01
 
 ### Features

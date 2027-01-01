@@ -15,7 +15,7 @@
 </p>
 
 > [!WARNING]
-> Ray is at version 0.1.0. The language can change between 0.x versions.
+> Ray is in development. The language can change between 0.x versions.
 
 ```ts
 import console
