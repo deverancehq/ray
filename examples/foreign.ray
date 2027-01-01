@@ -1,0 +1,63 @@
+// Calls the C library of a Linux system: a struct C fills, and a sort that
+// calls back into Ray. Run with `rayline run examples/foreign.ray`.
+import console
+
+// `struct tm`, as the C library lays it out.
+foreign type Calendar {
+  second: Signed32,
+  minute: Signed32,
+  hour: Signed32,
+  day: Signed32,
+  month: Signed32,
+  year: Signed32,
+  weekDay: Signed32,
+  yearDay: Signed32,
+  daylight: Signed32,
+  offset: Signed64,
+  zone: Address?,
+}
+
+// C takes a pointer to the seconds: a `mutable` number is passed as one.
+foreign function calendarOf(mutable seconds: Signed64, mutable result: Calendar): Address?
+  from "c" as "gmtime_r"
+
+// `length` is filled in from the list; the size of one item is ours to say.
+foreign function sortIntegers(
+  mutable values: List<Signed32>,
+  length: Unsigned64 = values.length,
+  size: Unsigned64,
+  compare: (Pointer<Signed32>, Pointer<Signed32>, UserData) => Signed32,
+  data: UserData,
+) from "c" as "qsort_r"
+
+function main() uses console, ffi {
+  mutable seconds = 1_000_000_000
+  mutable date = Calendar(
+    second: 0,
+    minute: 0,
+    hour: 0,
+    day: 0,
+    month: 0,
+    year: 0,
+    weekDay: 0,
+    yearDay: 0,
+    daylight: 0,
+    offset: 0,
+    zone: none,
+  )
+  _ = calendarOf(mutable seconds, mutable date)
+  console.write(
+    "{date.year + 1900}-{date.month + 1}-{date.day} {date.hour}:{date.minute}:{date.second}",
+  )
+
+  mutable values = [31, 4, 15, 9, 26, 5]
+  descending = true
+  sortIntegers(mutable values, size: 4, compare: (left, right) => {
+    order = left.read() - right.read()
+    if descending {
+      return -order
+    }
+    return order
+  })
+  console.write(values)
+}
