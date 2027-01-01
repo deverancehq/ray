@@ -43,6 +43,23 @@ impl FnContext<'_, '_> {
         }
     }
 
+    /// What a method or a field is read from. A `try` written before it would
+    /// apply to the whole chain, so one that can fail goes in parentheses.
+    pub fn receiver(&mut self, e: &ast::Expr) -> Expr {
+        let value = self.expr_raw(e, None);
+        if let Some(error) = &value.fails {
+            let ty = self.env.type_name(error);
+            self.env.report(
+                Diagnostic::error("error", e.span, "this call can fail")
+                    .label(format!("can fail with `{ty}`"))
+                    .note("`try` applies to one call, not to what comes after it")
+                    .help("write `(try call()).next()`, or keep the value in a variable first")
+                    .remedy(Remedy::Wrap { span: e.span, before: "(try ", after: ")" }),
+            );
+        }
+        value
+    }
+
     pub fn coerce(&mut self, value: Expr, expected: &Type) -> Expr {
         if value.ty == *expected || value.ty == Type::Unknown || *expected == Type::Unknown {
             return value;
@@ -385,7 +402,7 @@ impl FnContext<'_, '_> {
                 }
             }
         }
-        let base = self.expr(base, None);
+        let base = self.receiver(base);
         if name == CURSOR {
             self.offer_members(&base.ty);
             return unknown(span);
@@ -495,7 +512,7 @@ impl FnContext<'_, '_> {
     }
 
     fn index(&mut self, base: &ast::Expr, index: &ast::Expr, span: Span) -> Expr {
-        let base = self.expr(base, None);
+        let base = self.receiver(base);
         let (key, value) = match repr(self.env, &base.ty) {
             Type::List(item) => (Type::Integer, *item),
             Type::Map(key, value) => (*key, *value),
@@ -671,7 +688,12 @@ impl FnContext<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Expr {
+        let reported = self.env.diagnostics.len();
         let call = self.expr_raw(value, expected);
+        // `try a().b()`: what is wrong is `a`, already said.
+        if call.fails.is_none() && self.env.diagnostics[reported..].iter().any(|d| d.span.start == value.span.start) {
+            return call;
+        }
         self.propagate(call, or_fail, value.span, span)
     }
 
