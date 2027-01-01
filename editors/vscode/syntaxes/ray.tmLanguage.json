@@ -55,7 +55,7 @@
         },
         { "match": "^(method|property)\\b", "name": "storage.type.ray" },
         {
-          "match": "^(permission)\\s+(console|files|network|listen|environment|process|clock|random)\\b",
+          "match": "^(permission)\\s+(console|files|network|listen|environment|process|clock|random|ffi)\\b",
           "captures": { "1": { "name": "storage.type.ray" }, "2": { "name": "support.class.permission.ray" } }
         },
         {
@@ -87,10 +87,13 @@
     },
     "keywords": {
       "patterns": [
-        { "name": "keyword.control.ray", "match": "\\b(if|else|for|in|while|return|break|continue|match|parallel|try|fail|or)\\b" },
+        { "name": "keyword.control.ray", "match": "\\b(if|else|for|in|while|return|break|continue|match|parallel|try|fail)\\b" },
+        { "name": "keyword.operator.logical.ray", "match": "(?<!\\.)\\b(and|or|not)\\b" },
+        { "name": "storage.modifier.foreign.ray", "match": "\\bforeign(?=\\s+function\\b)" },
+        { "name": "keyword.other.ray", "match": "\\b(from|as)(?=\\s+\")" },
         { "name": "keyword.other.ray", "match": "(?<!\\.)\\b(fails|expect|test|with|where)\\b" },
         { "name": "storage.modifier.ray", "match": "\\b(mutable|public|native|substitute)\\b" },
-        { "name": "storage.modifier.is.ray", "match": "\\bis(?=\\s+\\p{Lu}[\\p{L}\\p{N}_.]*\\s*(,|$))" },
+        { "name": "storage.modifier.is.ray", "match": "(?<!\\.)\\bis(?=\\s+\\p{Lu})" },
         { "name": "variable.language.self.ray", "match": "\\bself\\b" }
       ]
     },
@@ -104,7 +107,7 @@
     },
     "calls": {
       "patterns": [
-        { "name": "entity.name.function.builtin.ray", "match": "\\b(print|range)(?=\\s*\\()" },
+        { "name": "entity.name.function.builtin.ray", "match": "\\b(range)(?=\\s*\\()" },
         { "name": "entity.name.function.ray", "match": "\\b[\\p{Ll}_][\\p{L}\\p{N}_]*(?=\\s*(<[\\p{L}\\p{N}_., ]*>)?\\()" }
       ]
     },
@@ -134,7 +137,7 @@
       "patterns": [
         { "name": "storage.type.function.arrow.ray", "match": "=>" },
         { "name": "keyword.operator.comparison.ray", "match": "==|!=|<=|>=|<|>" },
-        { "name": "keyword.operator.logical.ray", "match": "\\b(and|or|not)\\b" },
+        { "name": "keyword.operator.other.ray", "match": "[?|]" },
         { "name": "keyword.operator.arithmetic.ray", "match": "[+\\-*/%]" },
         { "name": "keyword.operator.assignment.ray", "match": "=" }
       ]

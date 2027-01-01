@@ -24,10 +24,13 @@ async function grammar() {
   const sample = [
     "/// docs",
     'function load(id: Text): User fails LoadError uses network("a.com") {',
-    '  print("hi {name.trim()} \\{") // note',
+    '  console.write("hi {name.trim()} \\{") // note',
     "  mutable total = 1_000.5",
     "  item.with(1)",
     "permission clock",
+    'x = not a and b or c',
+    'foreign function f(a: Text): Integer from "c" as "g"',
+    'type B<T> { a: T } is Collection<T>, Sized',
   ];
   let state = textmate.INITIAL;
   const found = [];
@@ -46,7 +49,6 @@ async function grammar() {
     fails: "keyword.other.ray",
     uses: "keyword.other.uses.ray",
     network: "support.class.permission.ray",
-    print: "entity.name.function.builtin.ray",
     trim: "entity.name.function.ray",
     "\\{": "constant.character.escape.ray",
     "// note": "comment.line.double-slash.ray",
@@ -59,6 +61,16 @@ async function grammar() {
     clock: "support.class.permission.ray",
   };
   for (const [text, wanted] of Object.entries(expected)) assert.strictEqual(scope(text), wanted, `scope of ${text}`);
+  const words = {
+    not: "keyword.operator.logical.ray",
+    and: "keyword.operator.logical.ray",
+    or: "keyword.operator.logical.ray",
+    foreign: "storage.modifier.foreign.ray",
+    from: "keyword.other.ray",
+    as: "keyword.other.ray",
+    is: "storage.modifier.is.ray",
+  };
+  for (const [text, wanted] of Object.entries(words)) assert.strictEqual(scope(text), wanted, `scope of ${text}`);
   // A method named `with` is not the keyword.
   assert.notStrictEqual(scope("with"), "keyword.other.ray", "scope of with after a dot");
   // A popup of the editor has only the grammar: every word of what hover
