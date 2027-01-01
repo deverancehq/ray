@@ -89,6 +89,7 @@
       "patterns": [
         { "name": "keyword.control.ray", "match": "\\b(if|else|for|in|while|return|break|continue|match|parallel|try|fail)\\b" },
         { "name": "keyword.operator.logical.ray", "match": "(?<!\\.)\\b(and|or|not)\\b" },
+        { "name": "keyword.other.ray", "match": "\\bsuite(?=\\s+\")" },
         { "name": "storage.modifier.foreign.ray", "match": "\\bforeign(?=\\s+function\\b)" },
         { "name": "keyword.other.ray", "match": "\\b(from|as)(?=\\s+\")" },
         { "name": "keyword.other.ray", "match": "(?<!\\.)\\b(fails|expect|test|with|where)\\b" },

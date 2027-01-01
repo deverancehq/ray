@@ -29,6 +29,7 @@ async function grammar() {
     "  item.with(1)",
     "permission clock",
     'x = not a and b or c',
+    'suite "g" {',
     'foreign function f(a: Text): Integer from "c" as "g"',
     'type B<T> { a: T } is Collection<T>, Sized',
   ];
@@ -67,6 +68,7 @@ async function grammar() {
     or: "keyword.operator.logical.ray",
     foreign: "storage.modifier.foreign.ray",
     from: "keyword.other.ray",
+    suite: "keyword.other.ray",
     as: "keyword.other.ray",
     is: "storage.modifier.is.ray",
   };
