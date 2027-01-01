@@ -374,3 +374,15 @@ fn a_new_project_and_a_new_package_pass_their_tests() {
     }
     assert!(!sandbox.rayline(".", &["new", "package"]).status.success());
 }
+
+#[test]
+fn runs_a_program_without_arguments() {
+    let sandbox = Sandbox::new("workflow-no-arguments");
+    sandbox.write(
+        "main.ray",
+        "import console\nimport process\n\nfunction main() uses console, process(\"echo\") {\n  match process.run(\"echo\") {\n    result: process.Result => console.write(result.status)\n    error: process.Error => console.write(error.message)\n  }\n}\n",
+    );
+    let ran = sandbox.rayline(".", &["run", "main.ray"]);
+    assert!(ran.status.success(), "{}", text(&ran));
+    assert!(text(&ran).contains('0'), "{}", text(&ran));
+}
