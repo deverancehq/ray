@@ -1,4 +1,10 @@
 # Changelog
+## 0.6.0 - 2027-01-01
+
+### Features
+
+- ship clang and lld with releases
+
 ## 0.5.0 - 2027-01-01
 
 ### Features
