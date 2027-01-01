@@ -1,0 +1,10 @@
+// Case goes beyond ASCII, also where the other form takes more or fewer bytes.
+import console
+
+function main() uses console {
+  text = "Año Ünïcode ΑΒΓδε Привет 𐐨 ſ ɐ ß 123"
+  console.write(text.toUpperCase())
+  console.write(text.toLowerCase())
+  console.write(text.toUpperCase().length == text.length)
+  console.write("".toUpperCase() == "")
+}
