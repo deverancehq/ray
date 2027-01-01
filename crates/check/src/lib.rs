@@ -17,6 +17,7 @@ pub use audit::{audit, AuditDynamic, AuditFunction, AuditPackage, AuditReport};
 pub use body::EXAMPLE;
 pub use input::{Input, ModuleInput, PackageInput, OWN_PREFIX};
 pub use perms::NAMES as PERMISSIONS;
+pub use ray_syntax::ast::BENCHMARK;
 
 use ray_hir::Program;
 use ray_source::Diagnostics;
@@ -27,11 +28,11 @@ pub fn resolve(input: &Input, package: usize, path: &[String]) -> Option<usize> 
     collect::resolve_import(input, package, path).map(|env::ModuleRef::User(target)| target)
 }
 
-/// `cart.test.ray` is part of the module `cart`: it sees all of it.
+/// `cart.test.ray`, as `cart.bench.ray`, is part of the module `cart`: it sees all of it.
 pub fn parent_of(input: &Input, module: usize) -> Option<usize> {
     let found = &input.modules[module];
     let (last, folders) = found.path.split_last()?;
-    let name = last.strip_suffix(".test")?;
+    let name = last.strip_suffix(".test").or_else(|| last.strip_suffix(".bench"))?;
     input
         .modules
         .iter()

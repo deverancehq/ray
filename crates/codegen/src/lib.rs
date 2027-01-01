@@ -19,6 +19,9 @@ use std::collections::HashSet;
 
 pub use debug::Position;
 
+/// The file and line of a statement, when its line coverage is wanted.
+pub type Cover<'a> = &'a (dyn Fn(Span) -> Option<(String, u32)> + Sync);
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Entry {
     Main,
@@ -87,7 +90,7 @@ fn emitter<'a>(
     cost: bool,
     tasks: bool,
 ) -> Emitter<'a> {
-    Emitter { program, module, location, position, descriptors: Default::default(), cost, tasks }
+    Emitter { program, module, location, position, cover: None, descriptors: Default::default(), cost, tasks }
 }
 
 /// `location` renders a span as `file:line` for runtime messages; with a
@@ -109,11 +112,40 @@ pub fn emit_with_cost(
     position: Option<Position>,
     cost: bool,
 ) -> String {
+    emit_module(program, entry, location, position, cost, &reachable_functions(program, entry), None)
+}
+
+/// One module for the coverage and profiling builds. `extra` functions are
+/// kept though nothing reaches them, so that their lines count as not run.
+pub fn emit_instrumented(
+    program: &Program,
+    entry: Entry,
+    location: &(dyn Fn(Span) -> String + Sync),
+    position: Position,
+    extra: &[usize],
+    cover: Option<Cover>,
+) -> String {
+    let mut wanted = roots(program, entry);
+    wanted.extend_from_slice(extra);
+    let seen = ray_hir::reachable(program, &wanted);
+    let functions: Vec<usize> = (0..program.functions.len()).filter(|index| seen[*index]).collect();
+    emit_module(program, entry, location, Some(position), false, &functions, cover)
+}
+
+fn emit_module(
+    program: &Program,
+    entry: Entry,
+    location: &(dyn Fn(Span) -> String + Sync),
+    position: Option<Position>,
+    cost: bool,
+    functions: &[usize],
+    cover: Option<Cover>,
+) -> String {
     let mut module = ir::Module::default();
     module.debug = position.map(|_| Default::default());
-    let reachable = reachable_functions(program, entry);
-    let mut emitter = emitter(program, &mut module, location, position, cost, has_tasks(program, &reachable));
-    for &index in &reachable {
+    let mut emitter = emitter(program, &mut module, location, position, cost, has_tasks(program, functions));
+    emitter.cover = cover;
+    for &index in functions {
         let function = &program.functions[index];
         let mode = if is_test(program, index, entry) { Mode::Test } else { Mode::Normal };
         emitter.function(index, function, mode);

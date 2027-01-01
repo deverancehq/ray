@@ -94,6 +94,22 @@ fn test_key(name: &str, ordinal: usize, module: &str, cone: &str, recipe: &str) 
 }
 
 /// Every executable test, in module and item order.
+pub fn benchmarks(loaded: &Loaded) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    for (index, module) in loaded.input.modules.iter().enumerate() {
+        if !loaded.input.packages[module.package].tests {
+            continue;
+        }
+        for item in &module.ast.items {
+            let ItemKind::Test(function) = &item.kind else { continue };
+            if function.name.starts_with(ray_check::BENCHMARK) {
+                found.push((index, function.name.clone()));
+            }
+        }
+    }
+    found
+}
+
 pub fn test_infos(loaded: &Loaded, recipe: &str) -> Vec<TestInfo> {
     let input = &loaded.input;
     let imports = imports_of(input);
@@ -116,7 +132,7 @@ pub fn test_infos(loaded: &Loaded, recipe: &str) -> Vec<TestInfo> {
         let mut ordinal = 0;
         for item in &module.ast.items {
             let ItemKind::Test(function) = &item.kind else { continue };
-            if function.name.starts_with(ray_check::EXAMPLE) {
+            if function.name.starts_with([ray_check::EXAMPLE, ray_check::BENCHMARK]) {
                 continue;
             }
             let pure = function.uses.is_empty() && !has_parallel(&function.body);

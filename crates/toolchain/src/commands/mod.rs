@@ -1,8 +1,10 @@
 pub mod add;
 pub mod audit;
+pub mod bench;
 pub mod build;
 pub mod check;
 pub mod clean;
+pub mod coverage;
 pub mod deps;
 pub mod doc;
 pub mod explain;
@@ -11,6 +13,7 @@ pub mod format;
 pub mod guide;
 pub mod hooks;
 pub mod new;
+pub mod profile;
 pub mod run;
 pub mod show;
 pub mod task;

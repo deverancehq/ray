@@ -54,6 +54,7 @@ impl Parser<'_> {
             return self.suite(module, start);
         }
         // Words only here, so that they stay free as names elsewhere.
+        let benchmark = self.at_benchmark();
         let interface = matches!(self.peek(), TokenKind::Ident(w) if w == "interface")
             && matches!(self.peek_at(1), TokenKind::Ident(_));
         let kind = if interface {
@@ -74,6 +75,8 @@ impl Parser<'_> {
             ItemKind::Type(self.type_decl()?)
         } else if self.eat("function") {
             ItemKind::Function(Function { substitute, ..self.function(native, foreign)? })
+        } else if benchmark {
+            ItemKind::Test(self.benchmark()?)
         } else if self.eat("test") {
             ItemKind::Test(self.test()?)
         } else {
@@ -439,11 +442,13 @@ impl Parser<'_> {
         while !self.eat("}") {
             let from = self.span();
             let doc = self.doc_before(from.start);
-            if !self.eat("test") {
+            let benchmark = self.at_benchmark();
+            if !benchmark && !self.eat("test") {
                 return Err(self.error("a suite holds tests").help("write `test \"name\" { ... }`"));
             }
-            let mut test = self.test()?;
-            test.name = format!("{name}: {}", test.name);
+            let mut test = if benchmark { self.benchmark()? } else { self.test()? };
+            let marker = if benchmark { BENCHMARK.to_string() } else { String::new() };
+            test.name = format!("{marker}{name}: {}", test.name.trim_start_matches(BENCHMARK));
             test.body.stmts.splice(0..0, with.iter().cloned());
             test.uses.splice(0..0, uses.iter().cloned());
             test.suite = Some(Box::new(Suite { name_span, span: from, with: with.len(), uses: uses.len() }));
@@ -457,6 +462,23 @@ impl Parser<'_> {
             }
         }
         Ok(())
+    }
+
+    /// `benchmark` is a word only here, followed by the name in quotes.
+    fn at_benchmark(&self) -> bool {
+        matches!(self.peek(), TokenKind::Ident(w) if w == "benchmark") && matches!(self.peek_at(1), TokenKind::Text(_))
+    }
+
+    fn benchmark(&mut self) -> Result<Function> {
+        self.advance();
+        let mut benchmark = self.test()?;
+        if !benchmark.params.is_empty() {
+            return Err(self
+                .error("a benchmark takes no parameters")
+                .help("build the values inside it, or write a `test` to generate them"));
+        }
+        benchmark.name.insert(0, BENCHMARK);
+        Ok(benchmark)
     }
 
     fn test(&mut self) -> Result<Function> {

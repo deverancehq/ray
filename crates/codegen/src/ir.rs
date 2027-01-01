@@ -10,6 +10,9 @@ pub struct Module {
     texts: HashMap<String, String>,
     cstrings: HashMap<String, String>,
     next_global: usize,
+    /// The flag of each line whose coverage is counted, and their records.
+    counters: HashMap<(String, u32), String>,
+    records: Vec<String>,
     /// Absent in release builds.
     pub debug: Option<crate::debug::Debug>,
 }
@@ -40,6 +43,25 @@ impl Module {
             let _ = writeln!(self.globals, "module asm \".byte {}\"", line.join(","));
         }
         self.globals.push_str("module asm \".popsection\"\n");
+    }
+
+    /// The byte set when `line` of `file` runs. The runtime reads the records,
+    /// one after another in the section `ray_cov`, when the tests end.
+    pub fn line_counter(&mut self, file: &str, line: u32) -> String {
+        if let Some(found) = self.counters.get(&(file.to_string(), line)) {
+            return found.clone();
+        }
+        let path = self.cstring(file);
+        let hit = self.global("cov");
+        let record = self.global("covered");
+        let _ = writeln!(self.globals, "{hit} = private global i8 0");
+        let _ = writeln!(
+            self.globals,
+            "{record} = private constant {{ ptr, i64, ptr }} {{ ptr {path}, i64 {line}, ptr {hit} }}, section \"ray_cov\", align 8"
+        );
+        self.records.push(record);
+        self.counters.insert((file.to_string(), line), hit.clone());
+        hit
     }
 
     pub fn global(&mut self, prefix: &str) -> String {
@@ -123,6 +145,15 @@ impl Module {
         let mut out = String::new();
         out.push_str("%RayType = type { i64, ptr, ptr, ptr, i64, ptr, ptr }\n%RayVariant = type { ptr, i64, ptr }\n%RayField = type { ptr, ptr, ptr }\n\n");
         out.push_str(&self.globals);
+        if !self.records.is_empty() {
+            let records: Vec<String> = self.records.iter().map(|name| format!("ptr {name}")).collect();
+            let _ = writeln!(
+                out,
+                "@llvm.compiler.used = appending global [{} x ptr] [{}], section \"llvm.metadata\"",
+                records.len(),
+                records.join(", ")
+            );
+        }
         out.push('\n');
         for d in &self.declarations {
             out.push_str(d);

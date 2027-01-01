@@ -44,9 +44,14 @@ pub fn document_symbols(
                 ItemKind::Constant { name, name_span, .. } => {
                     outline(a, name, SymbolKind::CONSTANT, span, *name_span, Vec::new())
                 }
-                ItemKind::Test(f) if !f.name.starts_with(ray_check::EXAMPLE) => {
-                    outline(a, &f.name, SymbolKind::EVENT, span, f.name_span, Vec::new())
-                }
+                ItemKind::Test(f) if !f.name.starts_with(ray_check::EXAMPLE) => outline(
+                    a,
+                    f.name.trim_start_matches(ray_check::BENCHMARK),
+                    SymbolKind::EVENT,
+                    span,
+                    f.name_span,
+                    Vec::new(),
+                ),
                 ItemKind::Test(_) => return None,
                 ItemKind::Type(t) => {
                     let (kind, children) = match &t.def {
@@ -118,7 +123,7 @@ pub fn workspace_symbols(
         for item in analysis.loaded.input.modules.iter().flat_map(|m| &m.ast.items) {
             match &item.kind {
                 ItemKind::Test(f) if !f.name.starts_with(ray_check::EXAMPLE) => {
-                    add(&f.name, SymbolKind::EVENT, f.name_span)
+                    add(f.name.trim_start_matches(ray_check::BENCHMARK), SymbolKind::EVENT, f.name_span)
                 }
                 _ => {}
             }

@@ -380,7 +380,8 @@ impl Printer<'_> {
 
     fn test(&mut self, f: &Function) {
         let name = self.slice(f.name_span);
-        self.push(&format!("test {name} "));
+        let word = if f.name.starts_with(BENCHMARK) { "benchmark" } else { "test" };
+        self.push(&format!("{word} {name} "));
         if !f.params.is_empty() {
             self.list(
                 ("(", ")"),
