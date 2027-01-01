@@ -115,6 +115,7 @@ fn run_env_unchanged<'a>(
     collect::collect(&mut env);
     record::globals(&mut env);
     body::check_all(&mut env);
+    record::relations(&mut env);
     imports::check_unused(&mut env);
     perms::check_allow(&mut env);
     env

@@ -622,12 +622,13 @@ In a project, `check` is incremental: a module is rechecked when its source or t
 - Errors as you type, with quick fixes, "fix all" and organised imports.
 - Hover with documentation and a link to the type, signature help, hints for inferred types, argument names and what a long block closes.
 - Definition, type definition, references, highlights, symbols, call hierarchy. What the language itself gives leads to a file that describes it.
+- Implementations of an interface (its types) and of its methods (their functions), and the type hierarchy between interfaces and types.
 - Completion of names, members, types, `match` cases, imports (adding them when needed), permissions and `value.match`, `.if`, `.for`.
 - Rename, refused when it would break the program; moving a file updates its imports.
 - Extract into variable, constant or function; inline a variable; move a declaration to its own file; add a type, the missing arguments or a function that does not exist yet.
 - Semantic highlighting, folding, growing the selection, lenses to run a test, formatting.
 
-There is no "go to implementation" or type hierarchy of their own yet, and Ray has no inheritance. The VS Code extension is in `editors/vscode`.
+Ray has no inheritance. The VS Code extension is in `editors/vscode`.
 
 ## Statements and operators
 

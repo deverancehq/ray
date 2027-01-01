@@ -34,6 +34,21 @@ pub fn type_definition(workspace: &mut Workspace, params: GotoDefinitionParams) 
     Ok(analysis.index.symbols[symbol].type_definition.and_then(|span| analysis.location(span)))
 }
 
+/// The types that are an interface, or the functions that answer to one of its
+/// methods.
+pub fn implementation(workspace: &mut Workspace, params: GotoDefinitionParams) -> Result<Vec<Location>, String> {
+    let Some((analysis, _, symbol)) = symbol_at(workspace, &params.text_document_position_params)? else {
+        return Ok(Vec::new());
+    };
+    let index = &analysis.index;
+    let types = index.implements.iter().filter(|p| p.1 == symbol).map(|p| p.0);
+    let functions = index.related.iter().filter(|p| p.0 == symbol).map(|p| p.1);
+    let mut spans: Vec<_> = types.chain(functions).filter_map(|s| index.symbols[s].definition).collect();
+    spans.sort_by_key(|s| (s.file, s.start));
+    spans.dedup();
+    Ok(spans.into_iter().filter_map(|s| analysis.location(s)).collect())
+}
+
 pub fn references(workspace: &mut Workspace, params: ReferenceParams) -> Result<Vec<Location>, String> {
     let Some((analysis, _, symbol)) = symbol_at(workspace, &params.text_document_position)? else {
         return Ok(Vec::new());
