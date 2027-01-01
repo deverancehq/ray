@@ -207,11 +207,19 @@ int64_t ray_c_length(Val v) { return PTR(int64_t, v)[1]; }
 typedef struct {
     Val function; /* 0 when free */
     uint32_t generation;
-    pthread_t owner;
+    uint64_t owner;
 } Registration;
 static Registration *registrations;
 static int64_t registration_count;
 static pthread_mutex_t registry = PTHREAD_MUTEX_INITIALIZER;
+
+/* Not `pthread_self`, whose value a later thread gets again after a join. */
+static uint64_t thread_serial(void) {
+    static uint64_t next;
+    static _Thread_local uint64_t mine;
+    if (!mine) mine = __atomic_add_fetch(&next, 1, __ATOMIC_RELAXED);
+    return mine;
+}
 static const RayType function_type = { K_FUNCTION, "Function", 0, 0, 0, 0, 0 };
 
 /* The registration of `id`, with the registry locked; panics when it is gone
@@ -223,7 +231,7 @@ static Registration *registration(int64_t id, const char *at) {
     const char *wrong = 0;
     if (!found || !found->function || found->generation != (uint32_t)((uint64_t)id >> 32))
         wrong = "a callback was used after its release";
-    else if (!pthread_equal(found->owner, pthread_self()))
+    else if (found->owner != thread_serial())
         wrong = "a callback was used from a thread other than the one that registered it";
     if (wrong) {
         pthread_mutex_unlock(&registry);
@@ -248,7 +256,7 @@ int64_t ray_c_retain(Val function) {
     Registration *slot = &registrations[index];
     slot->function = function;
     slot->generation = (slot->generation + 1) & 0x7fffffff;
-    slot->owner = pthread_self();
+    slot->owner = thread_serial();
     int64_t id = (int64_t)slot->generation << 32 | (index + 1);
     pthread_mutex_unlock(&registry);
     return id;
