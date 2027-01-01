@@ -26,6 +26,7 @@ async function grammar() {
     'function load(id: Text): User fails LoadError uses network("a.com") {',
     '  print("hi {name.trim()} \\{") // note',
     "  mutable total = 1_000.5",
+    "  item.with(1)",
     "permission clock",
   ];
   let state = textmate.INITIAL;
@@ -58,6 +59,8 @@ async function grammar() {
     clock: "support.class.permission.ray",
   };
   for (const [text, wanted] of Object.entries(expected)) assert.strictEqual(scope(text), wanted, `scope of ${text}`);
+  // A method named `with` is not the keyword.
+  assert.notStrictEqual(scope("with"), "keyword.other.ray", "scope of with after a dot");
   // A popup of the editor has only the grammar: every word of what hover
   // shows must be coloured by it, as the server writes each kind.
   const popups = [
