@@ -78,6 +78,7 @@ static void encode(Buffer *b, Val v, const RayType *t) {
     case K_UNION: {
         const RayVariant *variant = &t->variants[PTR(Union, v)->tag];
         if (RAY_BARE(t)) { ray_buffer_str(b, "null"); break; }
+        if (ray_names_only(t)) { ray_buffer_quoted(b, variant->name, __builtin_strlen(variant->name)); break; }
         ray_buffer_str(b, "{\"kind\":");
         ray_buffer_quoted(b, variant->name, __builtin_strlen(variant->name));
         object_fields(b, PTR(Union, v)->fields, variant, false);

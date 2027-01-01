@@ -79,6 +79,12 @@ bool ray_heap(const RayType *t);
 /* A union written in JSON as the value alone: an interface, or `json.Value`,
  * whose variant without fields comes first and is `null`. */
 #define RAY_BARE(t) ((t)->count && RAY_WRAPS(&(t)->variants[(t)->count - 1]))
+/* A union whose variants have no fields: JSON writes one as its name. */
+static inline bool ray_names_only(const RayType *t) {
+    for (int64_t i = 0; i < t->count; i++)
+        if (t->variants[i].count) return false;
+    return true;
+}
 
 /* text.c */
 Val ray_text(const char *data, int64_t len);
