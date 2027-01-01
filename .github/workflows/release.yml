@@ -1,29 +1,109 @@
+# Runs on every push to main.
+# - The version in Cargo.toml has no release: build it, tag it and publish it.
+# - It has one and there are new features or fixes: open or update the release
+#   pull request. Merging that pull request publishes the next version.
 name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 
 permissions:
   contents: read
 
-jobs:
-  checks:
-    uses: ./.github/workflows/ci.yml
+concurrency:
+  group: release
+  cancel-in-progress: false
 
-  release:
-    needs: checks
+jobs:
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  propose:
+    needs: plan
+    if: needs.plan.outputs.publish == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
+      pull-requests: write
+      actions: write
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Match the tag with the version
-        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - name: Open or update the release pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ needs.plan.outputs.tag }}
+        run: |
+          if ! git log --format=%s "$CURRENT..HEAD" | grep -qE '^(feat|fix|perf)(\(.*\))?!?:|^[a-z]+(\(.*\))?!:'; then
+            echo "Nothing to release since $CURRENT"
+            exit 0
+          fi
+          pipx install git-cliff==2.14.2
+          tag=$(git cliff --bumped-version)
+          version=${tag#v}
+
+          git switch -C release/next
+          sed -i "s/^version = \".*\"$/version = \"$version\"/" Cargo.toml
+          cargo update --workspace
+          # Only the version lines: `npm version` would reformat the whole file.
+          sed -i "0,/\"version\": \".*\"/s//\"version\": \"$version\"/" editors/vscode/package.json
+          sed -i "1,12s/\"version\": \".*\"/\"version\": \"$version\"/" editors/vscode/package-lock.json
+          git cliff --tag "$tag" -o CHANGELOG.md
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): $tag"
+          git push --force origin release/next
+
+          title="Release $version"
+          body="Merging this publishes $tag. The changes are in CHANGELOG.md."
+          if [ -z "$(gh pr list --head release/next --state open --json number --jq '.[].number')" ]; then
+            gh pr create --base main --head release/next --title "$title" --body "$body"
+          else
+            gh pr edit release/next --title "$title" --body "$body"
+          fi
+          # A push made with the workflow token starts no workflow by itself.
+          gh workflow run ci.yml --ref release/next
+
+  checks:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [plan, checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       # Static, so it does not depend on the glibc of the machine that installs it.
       - name: Build the binary
@@ -51,14 +131,11 @@ jobs:
           npm run package
           cp ./*.vsix ../../dist/
 
-      - name: Write the release notes
-        uses: orhun/git-cliff-action@v4
-        with:
-          args: --latest --strip header
-        env:
-          OUTPUT: notes.md
-
+      # Creates the tag too.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md
+        run: |
+          pipx install git-cliff==2.14.2
+          git cliff --unreleased --tag "$TAG" --strip header -o notes.md
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md
