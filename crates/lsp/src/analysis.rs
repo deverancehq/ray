@@ -4,6 +4,7 @@ use lsp_types::{Location, Url};
 use ray_check::index::Index;
 use ray_project::{find_root, load_file_with, load_with, resolve, Loaded, Overlay};
 use ray_source::{Diagnostic, Span};
+use ray_syntax::ast::ItemKind;
 use std::path::{Path, PathBuf};
 
 pub struct Analysis {
@@ -81,7 +82,8 @@ impl Analysis {
             let unchanged = others.filter(|(_, m)| paths[m.file as usize].as_deref() != Some(file)).map(|(i, _)| i);
             loaded.input.unchanged = unchanged.collect();
         }
-        let (mut diagnostics, index) = ray_check::analyse(&loaded.input);
+        let (mut diagnostics, mut index) = ray_check::analyse(&loaded.input);
+        show_conditions(&loaded, &mut index);
         // While something does not parse, its errors matter more.
         let broken: Vec<u32> = loaded.diagnostics.iter().map(|d| d.span.file).collect();
         diagnostics.retain(|d| !broken.contains(&d.span.file));
@@ -119,5 +121,22 @@ impl Analysis {
 
     pub fn module_of(&self, file: u32) -> Option<&ray_check::ModuleInput> {
         self.loaded.input.modules.iter().find(|m| m.file == file)
+    }
+}
+
+/// The checker has no source text: the `where` of a refined type is added here,
+/// so that hovering it says what its values hold.
+fn show_conditions(loaded: &Loaded, index: &mut Index) {
+    for module in &loaded.input.modules {
+        for item in &module.ast.items {
+            let ItemKind::Type(decl) = &item.kind else { continue };
+            let Some(condition) = &decl.condition else { continue };
+            let written = loaded.map.snippet(condition.span);
+            for symbol in &mut index.symbols {
+                if symbol.definition == Some(decl.name_span) && symbol.detail.starts_with("type ") {
+                    symbol.detail = format!("{} where {written}", symbol.detail);
+                }
+            }
+        }
     }
 }

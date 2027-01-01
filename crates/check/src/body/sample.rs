@@ -36,7 +36,7 @@ impl FnContext<'_, '_> {
                         .help("remove `= value`: the cases are generated for it"),
                 );
             }
-            let local = self.declare(&param.name, param.span, ty.clone(), false, false);
+            let local = self.declare_parameter(&param.name, param.span, ty.clone(), false);
             let name = Expr {
                 kind: ExprKind::Text(param.name.clone()),
                 ty: Type::Text,
