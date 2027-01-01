@@ -67,7 +67,9 @@ jobs:
           git switch -C release/next
           sed -i "s/^version = \".*\"$/version = \"$version\"/" Cargo.toml
           cargo update --workspace
-          (cd editors/vscode && npm version "$version" --no-git-tag-version --allow-same-version)
+          # Only the version lines: `npm version` would reformat the whole file.
+          sed -i "0,/\"version\": \".*\"/s//\"version\": \"$version\"/" editors/vscode/package.json
+          sed -i "1,12s/\"version\": \".*\"/\"version\": \"$version\"/" editors/vscode/package-lock.json
           git cliff --tag "$tag" -o CHANGELOG.md
 
           git config user.name "github-actions[bot]"
