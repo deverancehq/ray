@@ -1,0 +1,7 @@
+[package]
+name = "links"
+version = "0.1.0"
+
+[hooks]
+pre-commit = ["format --check", "check"]
+pre-push = ["test"]
