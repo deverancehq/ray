@@ -1,15 +1,21 @@
 # Get started
 
-Ray runs on Linux x86-64.
-
 ## Install
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/deverancehq/ray/main/install.sh | sh
 ```
 
-You also need `clang`. `http` uses libcurl, `crypto` and TLS use OpenSSL, and
-dependencies need `git`.
+Ray runs on Linux x86-64. Building programs needs `clang`. The rest are loaded
+only by the programs that use them:
+
+| Needs | For |
+|---|---|
+| libcurl (`libcurl.so.4`) | `http` requests |
+| OpenSSL 3 (`libssl.so.3`, `libcrypto.so.3`) | `crypto`, TLS, WebSockets, `postgres` |
+| SQLite (`libsqlite3.so.0`) | `sqlite` |
+| PCRE2 (`libpcre2-8.so.0`) | `regex` |
+| `git` | adding dependencies |
 
 ## A first project
 

@@ -31,6 +31,13 @@ main() {
   echo "installed $("$directory/rayline" version) in $directory"
 
   command -v clang >/dev/null || echo "warning: rayline needs clang to build programs"
+  libraries=$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null || true)
+  for library in libcurl.so.4 libssl.so.3 libcrypto.so.3 libsqlite3.so.0 libpcre2-8.so.0; do
+    case $libraries in
+      "" | *"$library"*) ;;
+      *) echo "note: $library is missing; only programs that use it need it" ;;
+    esac
+  done
   case ":$PATH:" in
     *":$directory:"*) ;;
     *) echo "warning: add $directory to your PATH" ;;

@@ -51,7 +51,16 @@ api on port 8080
 curl -fsSL https://raw.githubusercontent.com/deverancehq/ray/main/install.sh | sh
 ```
 
-Linux x86-64, with `clang`. `http` uses libcurl, `crypto` and TLS use OpenSSL, and dependencies need `git`.
+Ray runs on Linux x86-64. Building programs needs `clang`. The rest are loaded
+only by the programs that use them:
+
+| Needs | For |
+|---|---|
+| libcurl (`libcurl.so.4`) | `http` requests |
+| OpenSSL 3 (`libssl.so.3`, `libcrypto.so.3`) | `crypto`, TLS, WebSockets, `postgres` |
+| SQLite (`libsqlite3.so.0`) | `sqlite` |
+| PCRE2 (`libpcre2-8.so.0`) | `regex` |
+| `git` | adding dependencies |
 
 ```bash
 rayline new hello && cd hello && rayline run
