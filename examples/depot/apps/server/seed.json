@@ -1,0 +1,5 @@
+[
+  {"sku": "AB-1234", "name": "hammer", "category": {"kind": "Tool"}, "price": 9.99, "quantity": 3},
+  {"sku": "CD-5678", "name": "nail", "category": {"kind": "Part"}, "price": 0.05, "quantity": 500},
+  {"sku": "EF-9012", "name": "glue", "category": {"kind": "Consumable"}, "price": 3.50}
+]

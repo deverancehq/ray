@@ -1,0 +1,91 @@
+import sqlite { Database, Error }
+
+/// A stock keeping unit, such as `AB-1234`.
+public type Sku = Text where self.length == 7
+
+public type Quantity = Integer where self >= 0
+
+public type Category = Tool | Part | Consumable
+
+public interface Priced {
+  /// What the stock of it is worth.
+  worth(self): Decimal
+}
+
+public type Item {
+  sku: Sku,
+  name: Text,
+  category: Category,
+  price: Decimal,
+  quantity: Quantity = 0,
+} is Priced
+
+public type Movement =
+  | Received(sku: Sku, count: Integer)
+  | Shipped(sku: Sku, count: Integer)
+
+public type StockError =
+  | Unknown(sku: Text)
+  | Short(sku: Text, available: Integer)
+  | Storage(message: Text)
+
+public function worth(item: Item): Decimal {
+  return item.price * Decimal(Integer(item.quantity))
+}
+
+public function total<T: Priced>(things: List<T>): Decimal {
+  return things.reduce(initial: 0.0, combine: (sum, thing) => sum + thing.worth())
+}
+
+public function prepare(database: Database) fails Error {
+  _ = try database.execute(
+    "create table if not exists items (sku text primary key, name text, category text, price text, quantity integer)",
+  )
+}
+
+public function add(database: Database, item: Item) fails Error {
+  _ = try database.executeWith(
+    "insert or replace into items values (:sku, :name, :category, :price, :quantity)",
+    item,
+  )
+}
+
+public function all(database: Database): List<Item> fails Error {
+  return try database.query("select sku, name, category, price, quantity from items order by sku")
+}
+
+public function find(database: Database, sku: Text): Item fails StockError {
+  rows: List<Item> = try database.queryWith("select * from items where sku = ?", [sku])
+    or error => fail Storage(message: error.message)
+  return rows.first() or fail Unknown(sku: sku)
+}
+
+/// Applies a movement and gives the item as it is afterwards.
+public function move(database: Database, movement: Movement): Item fails StockError {
+  match movement {
+    Received(sku, count) => {
+      return try change(database, Text(sku), by: count)
+    }
+    Shipped(sku, count) => {
+      return try change(database, Text(sku), by: -count)
+    }
+  }
+}
+
+function change(database: Database, sku: Text, by: Integer): Item fails StockError {
+  item = try find(database, sku)
+  next = Quantity(Integer(item.quantity) + by)
+    or fail Short(sku: sku, available: Integer(item.quantity))
+  changed = item.with(quantity: next)
+  try add(database, changed) or error => fail Storage(message: error.message)
+  return changed
+}
+
+/// How many items of each category there are.
+public function byCategory(items: List<Item>): Map<Category, Integer> {
+  mutable counts: Map<Category, Integer> = {}
+  for item in items {
+    counts[item.category] = (counts.get(item.category) or 0) + 1
+  }
+  return counts
+}

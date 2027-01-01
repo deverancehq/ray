@@ -1,0 +1,37 @@
+import console
+import environment
+import http
+import websockets
+
+/// Listens to the feed while sending a movement.
+function main() uses console, environment, network {
+  socket = websockets.connect("ws://127.0.0.1:8191/feed") or error => {
+    console.error(error.message)
+    return
+  }
+  parallel {
+    listen(socket)
+    send()
+  }
+}
+
+function listen(socket: websockets.Socket) uses console {
+  match socket.receive() {
+    message: Text? => console.write("feed: {message or "closed"}")
+    error: websockets.Error => console.error(error.message)
+  }
+}
+
+function send() uses console, environment, network {
+  body = "\{\"sku\":\"AB-1234\",\"count\":1\}"
+  match http.request(
+    method: "POST",
+    url: "http://127.0.0.1:8191/ship",
+    body: body,
+    headers: { "x-signature": environment.get("SIG") or "" },
+    timeout: 5000,
+  ) {
+    response: http.Response => console.write("post: {response.status} {response.body}")
+    error: http.Error => console.error(error.message)
+  }
+}
