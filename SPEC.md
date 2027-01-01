@@ -508,6 +508,10 @@ test "adds" {
 
 `expect` takes a condition, or a call followed by `fails Variant`.
 
+### Test files
+
+Tests may be in any `.ray` file. `cart.test.ray` is part of the module `cart`: it sees everything that `cart` declares and imports, private or not, without importing it, and adds its own imports and helpers. `rayline test` on either of the two files runs the tests of both. Nothing in it reaches a built program, and the tests of a dependency are not compiled.
+
 ### Suites
 
 ```ray

@@ -105,6 +105,9 @@ suite "numbers" {
 }
 ```
 
+Tests can also go in `cart.test.ray`, which is part of the module `cart`: no
+imports are needed for what `cart` declares, even if it is private.
+
 ## types
 
 Types are nominal. `where` adds a condition every value holds: a literal is
