@@ -1,7 +1,8 @@
 import console
+
+import source.eval { Machine, machine, evaluate }
 import source.lexer { lex }
 import source.parser { parse }
-import source.eval { Machine, machine, evaluate }
 
 /// Runs one line and gives what to print.
 function run(mutable state: Machine, line: Text): Text {

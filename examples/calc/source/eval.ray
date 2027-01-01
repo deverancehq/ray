@@ -4,7 +4,10 @@ public type Function { arity: Integer, body: (List<Decimal>) => Decimal }
 
 public type Machine { variables: Map<Text, Decimal> = {}, functions: Map<Text, Function> }
 
-public type EvalError = Undefined(name: Text) | DivisionByZero | Arity(name: Text, wanted: Integer)
+public type EvalError =
+  | Undefined(name: Text)
+  | DivisionByZero
+  | Arity(name: Text, wanted: Integer)
 
 public function machine(): Machine {
   return Machine(
@@ -16,7 +19,10 @@ public function machine(): Machine {
   )
 }
 
-public function evaluate(mutable machine: Machine, expression: Expression): Decimal fails EvalError {
+public function evaluate(
+  mutable machine: Machine,
+  expression: Expression,
+): Decimal fails EvalError {
   match expression {
     Literal(value) => return value
     Variable(name) => return machine.variables.get(name) or fail Undefined(name: name)

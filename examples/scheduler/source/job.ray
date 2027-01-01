@@ -1,5 +1,6 @@
-import source.queue { Ranked }
 import process
+
+import source.queue { Ranked }
 
 public type Work =
   | Add(numbers: List<Integer>)
