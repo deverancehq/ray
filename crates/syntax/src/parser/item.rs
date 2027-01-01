@@ -226,7 +226,16 @@ impl Parser<'_> {
         if !self.eat("<") {
             return Ok(Vec::new());
         }
-        self.list(">", |p| p.ident("a type parameter"))
+        self.list(">", |p| {
+            let parameter = p.ident("a type parameter")?;
+            if p.is(":") {
+                let error = p.error("only a function bounds its type parameters");
+                p.errors.push(error.help("write the bound on the functions that use the type: `<T: Shape>`"));
+                p.advance();
+                p.ident("the bound")?;
+            }
+            Ok(parameter)
+        })
     }
 
     fn field(&mut self) -> Result<Field> {
