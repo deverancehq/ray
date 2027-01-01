@@ -51,7 +51,10 @@ api on port 8080
 curl -fsSL https://raw.githubusercontent.com/deverancehq/ray/main/install.sh | sh
 ```
 
-Ray runs on Linux x86-64. Building programs needs `clang`. The rest are loaded
+Ray runs on Linux x86-64. Building programs needs the C library's development
+files (`libc6-dev` on Debian and Ubuntu, `glibc-devel` on Fedora). The installer
+brings its own `clang` and `lld` when `clang` is not installed; `RAYLINE_BUNDLE=1`
+or `0` decides it instead. The rest are loaded
 only by the programs that use them:
 
 | Needs | For |

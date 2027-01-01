@@ -946,7 +946,7 @@ pub fn try_incremental(target: &Target, request: &Request) -> Result<bool, Strin
     }
     let runtime_flags: Vec<&str> = request.runtime_flags.iter().chain(request.sanitize.iter()).copied().collect();
     let runtime = profile::time("runtime", || ray_runtime::objects(&cache, &runtime_flags))?;
-    let mut clang = Command::new("clang");
+    let mut clang = ray_runtime::linker();
     clang
         .args(request.optimisation)
         .arg("-Wno-override-module")

@@ -268,7 +268,7 @@ pub fn compile_with(
             objects_by_slot.into_iter().map(|object| object.expect("every shard compiled or cached")).collect();
         profile::metric("object_hits", (shard_hits + internal_hits) as i64);
         profile::metric("object_misses", internal_misses as i64);
-        let mut clang = Command::new("clang");
+        let mut clang = ray_runtime::linker();
         clang
             .args(optimisation)
             .arg("-Wno-override-module")
@@ -320,7 +320,7 @@ fn link_module(
     let source = output.with_extension("ll");
     let io = |e: std::io::Error| format!("{}: {e}", source.display());
     profile::time("write_ir", || std::fs::write(&source, ir)).map_err(io)?;
-    let mut clang = Command::new("clang");
+    let mut clang = ray_runtime::linker();
     clang
         .args(flags)
         .arg("-Wno-override-module")

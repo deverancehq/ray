@@ -1,9 +1,11 @@
 //! The C runtime, compiled with the same clang that builds Ray programs.
+
+mod toolchain;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
+pub use toolchain::{clang, linker};
 
 const HEADERS: &[(&str, &str)] = &[
     ("ray.h", include_str!("../c/ray.h")),
@@ -54,10 +56,11 @@ pub fn clang_identity() -> Result<String, String> {
     static IDENTITY: OnceLock<Result<String, String>> = OnceLock::new();
     IDENTITY
         .get_or_init(|| {
-            let output = Command::new("clang")
+            let output = clang()
                 .arg("--version")
                 .output()
                 .map_err(|e| format!("could not run clang (is it installed?): {e}"))?;
+            toolchain::verify(&output)?;
             let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
             text.push_str(&String::from_utf8_lossy(&output.stderr));
             Ok(text)
@@ -134,7 +137,7 @@ pub fn objects(cache: &Path, flags: &[&str]) -> Result<Vec<PathBuf>, String> {
                 let path = directory.join(name);
                 let object = &objects[index];
                 let partial = object.with_extension(format!("o.{}.{}", std::process::id(), index));
-                let output = Command::new("clang")
+                let output = clang()
                     .args(["-std=gnu17", "-D_GNU_SOURCE", "-Wall", "-c"])
                     .args(flags)
                     .arg(&path)
