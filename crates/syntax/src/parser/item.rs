@@ -215,7 +215,7 @@ impl Parser<'_> {
         }
         self.expect(")")?;
         let ret = if self.eat(":") { Some(self.type_expr()?) } else { None };
-        let fails = if self.eat("fails") { Some(self.type_expr()?) } else { None };
+        let fails = if self.eat("fails") { Some(self.fails_type()?) } else { None };
         let mut end = self.previous_span().end;
         let uses = self.uses(&mut end)?;
         let span = start.to(self.previous_span());
@@ -324,7 +324,7 @@ impl Parser<'_> {
         }
         let fails_at = self.previous_span().end;
         let fails = if self.eat("fails") {
-            let ty = self.type_expr();
+            let ty = self.fails_type();
             self.soft(ty)
         } else {
             None

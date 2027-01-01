@@ -219,7 +219,15 @@ impl FnContext<'_, '_> {
             Ok(call) => return call,
             Err(receiver) => receiver,
         };
-        let base = repr(self.env, &receiver.ty);
+        let mut receiver = receiver;
+        let mut base = repr(self.env, &receiver.ty);
+        // Joined or added, refined values are the built-in ones under them.
+        if let Type::List(item) = &base {
+            if matches!(name, "join" | "sum") {
+                base = Type::List(Box::new(self.env.unrefined((**item).clone())));
+                receiver.ty = base.clone();
+            }
+        }
         if name == "with" {
             if let Type::Named(id) = base {
                 if let TypeKind::Record(fields) = self.env.program.types[id].kind.clone() {

@@ -184,6 +184,8 @@ fn expr_parallel(expr: &ast::Expr) -> bool {
         ExprKind::Index { base, index } => expr_parallel(base) || expr_parallel(index),
         ExprKind::List(items) => items.iter().any(expr_parallel),
         ExprKind::Map(entries) => entries.iter().any(|(key, value)| expr_parallel(key) || expr_parallel(value)),
+        ExprKind::Set(items) => items.iter().any(expr_parallel),
+        ExprKind::Recover { call, body, .. } => expr_parallel(call) || has_parallel(body),
         ExprKind::Unary { value, .. } => expr_parallel(value),
         ExprKind::Binary { left, right, .. } => expr_parallel(left) || expr_parallel(right),
         ExprKind::Try { value, or_fail } => {

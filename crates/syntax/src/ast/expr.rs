@@ -117,6 +117,8 @@ pub enum ExprKind {
     List(Vec<Expr>),
     /// `{key: value, ...}`; also the empty map `{}`.
     Map(Vec<(Expr, Expr)>),
+    /// `{a, b}`, a `Set` with something in it.
+    Set(Vec<Expr>),
     Unary {
         op: UnaryOp,
         value: Box<Expr>,
@@ -129,6 +131,15 @@ pub enum ExprKind {
     Try {
         value: Box<Expr>,
         or_fail: Option<OrFail>,
+    },
+    /// `call() or name => ...`: what to do, or give, when the call fails.
+    Recover {
+        call: Box<Expr>,
+        binding: (String, Span),
+        body: super::Block,
+        braced: bool,
+        /// `try` was written, which changes nothing here.
+        tried: bool,
     },
     /// An `if` used as a value.
     If(Box<super::Stmt>),

@@ -136,9 +136,8 @@ fn quick_fixes(analysis: &Analysis, file: u32, source: &str, uri: &Url, range: R
                 found.push((format!("Add `import {name}`"), add_import(source, name), true));
             }
         }
-        let named = d.help.as_ref().and_then(|h| h.strip_prefix("write `import ")?.strip_suffix('`'));
-        if let Some(named) = named.filter(|n| n.ends_with('}')) {
-            found.push((format!("Add `import {named}`"), add_import(source, named), true));
+        if let Some(named) = d.help.as_deref().and_then(named_import) {
+            found.push((format!("Add `import {named}`"), add_import(source, &named), true));
         }
         for remedy in &d.remedies {
             found.extend(solve(source, file, remedy).map(|(title, edit)| (title, edit, false)));
@@ -151,6 +150,15 @@ fn quick_fixes(analysis: &Analysis, file: u32, source: &str, uri: &Url, range: R
         }
     }
     out
+}
+
+/// `path { name }`, when the help asks for a name to be imported.
+fn named_import(help: &str) -> Option<String> {
+    if let Some((name, path)) = help.strip_prefix("add `").and_then(|h| h.split_once("` to the braces of `import ")) {
+        return Some(format!("{} {{ {name} }}", path.strip_suffix('`')?));
+    }
+    let last = help.strip_suffix('`')?.rsplit('`').next()?;
+    last.strip_prefix("import ").filter(|import| import.ends_with('}')).map(String::from)
 }
 
 fn fix_all(analysis: &Analysis, file: u32, source: &str, uri: &Url) -> Option<CodeAction> {

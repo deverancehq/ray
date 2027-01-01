@@ -188,6 +188,8 @@ match value {
 }
 ```
 
+In JSON a variant is `{"kind":"Circle","radius":2}`. When no variant of a union has fields, one is written as its name, `"Red"`, as in a database; `{"kind":"Red"}` is read too.
+
 A match arm is one statement or a `{ ... }` block.
 
 ## Functions
@@ -250,6 +252,22 @@ match files.read("notes.txt") {
   error: files.Error => console.write(error.message)
 }
 ```
+
+After `or`, `name =>` takes the error and says what happens instead: one statement or a `{ ... }` block, as a `match` arm. It leaves (`return`, `fail`, `break`, `continue`), or it gives a value of the type of the call. On a call without a value it may just end.
+
+```ray
+change = body.json<Change>() or error => return badRequest(error.message)
+port = read(path) or error => 8080
+row = read(line) or error => {
+  log.warn(error.message)
+  continue
+}
+save(items) or error => console.error(error.message)
+```
+
+A function has one error type; for more than one, declare a union and write `fails` with its name.
+
+A call that never comes back, such as `process.exit(1)`, may stand where a value of any type is wanted.
 
 `or` also gives an optional what stands in for `none`, or says how to leave:
 
@@ -692,7 +710,7 @@ A key is any value that can be compared: numbers other than `Float`, texts, bool
 
 ### `Set<T>`
 
-Distinct values, in the order they were added; `T` is what can be a `Map` key. `{}` is an empty one where a `Set` is expected. `add(item)`, `remove(item)` and `clear()` change a variable; also `has(item)`, `items()`, `length`, `empty` and `for item in set`. `union(other)`, `intersection(other)` and `difference(other)` give a new set; `subset(other)` says whether all of it is in `other`. In JSON it is an array.
+Distinct values, in the order they were added; `T` is what can be a `Map` key. `{"a", "b"}` is a set of both, and `{}` is an empty one where a `Set` is expected. `add(item)`, `remove(item)` and `clear()` change a variable; also `has(item)`, `items()`, `length`, `empty` and `for item in set`. `union(other)`, `intersection(other)` and `difference(other)` give a new set; `subset(other)` says whether all of it is in `other`. In JSON it is an array.
 
 ```ray
 mutable seen: Set<Text> = {}
@@ -803,7 +821,7 @@ response = try http.request(
 )
 ```
 
-The timeout is in milliseconds. A response has `status`, `body` and `headers` (names in lower case).
+`headers` is `{}` and `timeout` 30000 unless given. The timeout is in milliseconds. A response has `status`, `body` and `headers` (names in lower case).
 
 ```ray
 match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.reply(status: 200, body: request.path)) {

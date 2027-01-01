@@ -10,6 +10,22 @@ impl Parser<'_> {
         ty
     }
 
+    /// What follows `fails`: a single type.
+    pub(super) fn fails_type(&mut self) -> Result<TypeExpr> {
+        let ty = self.type_expr()?;
+        if self.is("|") {
+            let error = self
+                .error("a function has one error type")
+                .help("declare a union, `type LoadError = NotFound | Denied`, and write `fails LoadError`");
+            self.errors.push(error);
+            // Read past the others, so that this is the only report.
+            while self.eat("|") {
+                self.type_expr()?;
+            }
+        }
+        Ok(ty)
+    }
+
     fn nested_type(&mut self) -> Result<TypeExpr> {
         let start = self.span();
         // A function type, written `(A, B) => C`: an empty path, with the result last.
@@ -18,7 +34,7 @@ impl Parser<'_> {
             self.expect("=>")?;
             args.push(self.type_expr()?);
             args.shrink_to_fit();
-            let fails = if self.eat("fails") { Some(Box::new(self.type_expr()?)) } else { None };
+            let fails = if self.eat("fails") { Some(Box::new(self.fails_type()?)) } else { None };
             let span = start.to(self.previous_span());
             return Ok(TypeExpr { path: Vec::new(), args, fails, optional: false, span });
         }

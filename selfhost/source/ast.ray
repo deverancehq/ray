@@ -35,6 +35,8 @@ public type Form =
   | IndexForm(base: Expression, index: Expression)
   | ListForm(items: List<Expression>)
   | MapForm(entries: List<Entry>)
+  | SetForm(items: List<Expression>)
+  | RecoverForm(call: Expression, binding: Named, body: Block, braced: Boolean, tried: Boolean)
   | NotForm(value: Expression)
   | NegateForm(value: Expression)
   | BinaryForm(operator: Text, left: Expression, right: Expression)

@@ -441,7 +441,7 @@ impl<'a> FnContext<'_, 'a> {
         let known = self.known_names();
         let mut d = Diagnostic::error("name", name_span, format!("`{shown}` does not exist")).label("not found").help(
             match self.env.exporter(self.module, &shown) {
-                Some(import) => format!("write `{import}`"),
+                Some(help) => help,
                 None => "check the name; if it lives in another module, import it and mark it `public`".into(),
             },
         );

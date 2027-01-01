@@ -501,6 +501,16 @@ fn collect_shadowed_expr(expr: &Expr, names: &mut HashSet<String>) {
                 collect_shadowed_expr(value, names);
             }
         }
+        ExprKind::Set(items) => {
+            for item in items {
+                collect_shadowed_expr(item, names);
+            }
+        }
+        ExprKind::Recover { call, binding, body, .. } => {
+            names.insert(binding.0.clone());
+            collect_shadowed_expr(call, names);
+            collect_shadowed_block(body, names);
+        }
         ExprKind::Unary { value, .. } => collect_shadowed_expr(value, names),
         ExprKind::Binary { left, right, .. } => {
             collect_shadowed_expr(left, names);
@@ -600,6 +610,8 @@ fn allowed_expr(expr: &Expr, resolver: &Resolver) -> bool {
         ExprKind::Map(entries) => {
             entries.iter().all(|(key, value)| allowed_expr(key, resolver) && allowed_expr(value, resolver))
         }
+        ExprKind::Set(items) => items.iter().all(|item| allowed_expr(item, resolver)),
+        ExprKind::Recover { call, body, .. } => allowed_expr(call, resolver) && allowed_block(body, resolver),
         ExprKind::Unary { value, .. } => allowed_expr(value, resolver),
         ExprKind::Binary { left, right, .. } => allowed_expr(left, resolver) && allowed_expr(right, resolver),
         ExprKind::Try { value, or_fail } => {

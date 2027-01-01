@@ -18,9 +18,14 @@ impl Parser<'_> {
         let mut or_fail = None;
         if self.eat("or") {
             let mut binding = None;
-            if matches!(self.peek(), TokenKind::Ident(_)) && matches!(self.peek_at(1), TokenKind::Punct("=>")) {
-                binding = Some(self.ident("a name")?);
+            if self.at_handler() {
+                let name = self.ident("a name")?;
                 self.advance();
+                if !self.is("fail") {
+                    let recovered = self.handler(value, name, start, true)?;
+                    return self.operators(recovered, 1);
+                }
+                binding = Some(name);
             }
             self.expect("fail")?;
             or_fail = Some(OrFail { binding, error: Box::new(self.expr()?) });
@@ -28,6 +33,31 @@ impl Parser<'_> {
         let span = start.to(self.previous_span());
         let tried = Expr { kind: ExprKind::Try { value: Box::new(value), or_fail }, span };
         self.operators(tried, 1)
+    }
+
+    /// `name =>` after `or`.
+    fn at_handler(&self) -> bool {
+        matches!(self.peek(), TokenKind::Ident(_)) && matches!(self.peek_at(1), TokenKind::Punct("=>"))
+    }
+
+    /// What follows `or name =>`, written as the body of a `match` arm is.
+    fn handler(
+        &mut self,
+        call: Expr,
+        binding: (String, ray_source::Span),
+        start: ray_source::Span,
+        tried: bool,
+    ) -> Result<Expr> {
+        let braced = self.is("{");
+        let body = if braced {
+            self.block()?
+        } else {
+            let stmt = self.stmt()?;
+            Block { span: stmt.span, stmts: vec![stmt] }
+        };
+        let span = start.to(self.previous_span());
+        let kind = ExprKind::Recover { call: Box::new(call), binding, body, braced, tried };
+        Ok(Expr { kind, span })
     }
 
     fn binary_op(&self) -> Option<BinaryOp> {
@@ -53,6 +83,14 @@ impl Parser<'_> {
         while let Some(op) = self.binary_op().filter(|op| op.precedence() >= min) {
             self.deeper()?;
             self.advance();
+            // `call() or error => ...` is about the error of the call.
+            if op == BinaryOp::Or && self.at_handler() {
+                let binding = self.ident("a name")?;
+                self.advance();
+                let start = left.span;
+                left = self.handler(left, binding, start, false)?;
+                continue;
+            }
             let right = if op == BinaryOp::Or && ["return", "fail", "break", "continue"].iter().any(|w| self.is(w)) {
                 let exit = self.stmt()?;
                 let span = exit.span;
@@ -248,11 +286,27 @@ impl Parser<'_> {
             // Blocks never reach here: arms and functions read their `{` first.
             TokenKind::Punct("{") => {
                 self.advance();
-                ExprKind::Map(self.list("}", |p| {
+                // The first item says whether this is a `Map` or a `Set`.
+                let mut keyed = None;
+                let entries = self.list("}", |p| {
                     let key = p.expr()?;
-                    p.expect(":")?;
-                    Ok((key, p.expr()?))
-                })?)
+                    let value = if *keyed.get_or_insert_with(|| p.is(":")) {
+                        p.expect(":")?;
+                        Some(p.expr()?)
+                    } else if p.is(":") {
+                        return Err(p
+                            .error("a `Set` holds values alone")
+                            .help("a `Map` writes `key: value` in every entry"));
+                    } else {
+                        None
+                    };
+                    Ok((key, value))
+                })?;
+                if keyed == Some(false) {
+                    ExprKind::Set(entries.into_iter().map(|(item, _)| item).collect())
+                } else {
+                    ExprKind::Map(entries.into_iter().filter_map(|(key, value)| Some((key, value?))).collect())
+                }
             }
             TokenKind::Keyword("try") => return self.expr(),
             TokenKind::Keyword("if") => {

@@ -47,6 +47,9 @@ impl FnContext<'_, '_> {
         if value.ty == *expected || value.ty == Type::Unknown || *expected == Type::Unknown {
             return value;
         }
+        if value.ty == Type::Never {
+            return self.never(value, expected);
+        }
         if let Type::Optional(inner) = expected {
             if value.ty == **inner {
                 let span = value.span;
@@ -122,6 +125,18 @@ impl FnContext<'_, '_> {
         unknown(value.span)
     }
 
+    /// A call that never comes back stands for a value of any type: it is run,
+    /// and the result that would follow is never read.
+    fn never(&mut self, call: Expr, expected: &Type) -> Expr {
+        let span = call.span;
+        if *expected == Type::Unit {
+            return call;
+        }
+        let result = self.hidden("never", expected.clone(), true);
+        let stmt = ray_hir::Stmt::Expr(call);
+        node(ExprKind::Match { stmt: Box::new(stmt), result }, expected.clone(), span)
+    }
+
     /// An expression that may be a fallible call; only `try` and `match` use it directly.
     pub fn expr_raw(&mut self, e: &ast::Expr, expected: Option<&Type>) -> Expr {
         use ast::ExprKind as A;
@@ -154,6 +169,8 @@ impl FnContext<'_, '_> {
             A::Index { base, index } => self.index(base, index, span),
             A::List(items) => self.list(items, expected, span),
             A::Map(entries) => self.map(entries, expected, span),
+            A::Set(items) => self.set(items, expected, span),
+            A::Recover { call, binding, body, .. } => self.recover(call, binding, body, expected, span),
             A::Unary { op, value } => self.unary(*op, value, expected, span),
             A::Binary { op, left, right } => self.binary(*op, left, right, expected, span),
             A::Try { value, or_fail } => self.try_expr(value, or_fail.as_ref(), expected, span),
@@ -285,8 +302,8 @@ impl FnContext<'_, '_> {
             return self.named_function(function, name, span);
         }
         let mut d = Diagnostic::error("name", span, format!("`{name}` does not exist")).label("not found here");
-        if let Some(import) = self.env.exporter(self.module, name) {
-            d = d.help(format!("write `{import}`"));
+        if let Some(help) = self.env.exporter(self.module, name) {
+            d = d.help(help);
             self.env.report(d);
             return unknown(span);
         }
@@ -576,6 +593,40 @@ impl FnContext<'_, '_> {
             _ => Type::Map(Box::new(key), Box::new(value)),
         };
         node(ExprKind::Map(values), ty, span)
+    }
+
+    /// `{a, b}`: a `Map` whose values hold nothing.
+    fn set(&mut self, items: &[ast::Expr], expected: Option<&Type>, span: Span) -> Expr {
+        let wanted = match expected {
+            Some(Type::Optional(inner)) => Some(&**inner),
+            other => other,
+        };
+        let mut item_type = match wanted.map(|t| repr(self.env, t)) {
+            Some(Type::Map(key, value)) if *value == Type::Never => Some(*key),
+            Some(Type::Unknown) | None => None,
+            Some(_) => {
+                let want = wanted.map_or_else(String::new, |t| self.env.type_name(t));
+                self.error("type", span, format!("expected `{want}`, found a `Set`"));
+                return unknown(span);
+            }
+        };
+        let mut entries = Vec::new();
+        for item in items {
+            let key = self.expr(item, item_type.as_ref());
+            item_type.get_or_insert_with(|| key.ty.clone());
+            let nothing = node(ExprKind::Integer(0), Type::Never, key.span);
+            entries.push((key, nothing));
+        }
+        let key = item_type.unwrap_or(Type::Unknown);
+        // An annotated set was already asked about its items.
+        if wanted.is_none() {
+            crate::types::require_key(self.env, &key, span);
+        }
+        let ty = match wanted {
+            Some(t @ Type::Named(_)) => t.clone(),
+            _ => Type::Map(Box::new(key), Box::new(Type::Never)),
+        };
+        node(ExprKind::Map(entries), ty, span)
     }
 
     /// `{ name: value }` with names that are not variables is a TypeScript object.
