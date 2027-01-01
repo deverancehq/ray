@@ -1,0 +1,36 @@
+public type Error { message: Text }
+
+public type Size { columns: Integer, rows: Integer }
+
+public type Key =
+  Character(text: Text)
+  | Enter
+  | Escape
+  | Backspace
+  | Tab
+  | Up
+  | Down
+  | Left
+  | Right
+  | Home
+  | End
+  | PageUp
+  | PageDown
+  | Delete
+  | Control(letter: Text)
+  | Unknown(sequence: Text)
+
+/// Keys arrive one at a time and are not shown. The terminal is restored when
+/// this is closed or nothing holds it, and when the program ends.
+public native type RawMode
+
+/// Puts the terminal of standard input in raw mode.
+public native function raw(): RawMode fails Error uses console
+
+/// The next key; `none` if none arrives within `timeout` milliseconds.
+public native function readKey(mode: RawMode, timeout: Integer? = none): Key? fails Error
+
+/// Restores the terminal now.
+public native function close(mode: RawMode)
+
+public native function size(): Size fails Error uses console

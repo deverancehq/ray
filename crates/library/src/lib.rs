@@ -15,6 +15,7 @@ pub const LIBRARIES: &[(&str, &str)] = &[
     ("files", include_str!("../ray/files.ray")),
     ("paths", include_str!("../ray/paths.ray")),
     ("process", include_str!("../ray/process.ray")),
+    ("terminal", include_str!("../ray/terminal.ray")),
     ("environment", include_str!("../ray/environment.ray")),
     ("random", include_str!("../ray/random.ray")),
     ("log", include_str!("../ray/log.ray")),
