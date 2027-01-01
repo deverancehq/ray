@@ -359,3 +359,18 @@ fn clean_removes_build_output_and_nothing_else() {
     assert!(sandbox.path.join("source/build/kept.ray").exists());
     assert!(text(&sandbox.rayline(".", &["clean"])).contains("nothing to clean"));
 }
+
+#[test]
+fn a_new_project_and_a_new_package_pass_their_tests() {
+    let sandbox = Sandbox::new("workflow-new");
+    for (kind, name, module) in [("project", "demo", "main"), ("package", "kit", "index")] {
+        let made = sandbox.rayline(".", &["new", kind, name]);
+        assert!(made.status.success(), "{}", text(&made));
+        assert!(sandbox.path.join(format!("{name}/source/{module}.test.ray")).exists());
+        for command in [&["check"][..], &["format", "--check"], &["test"]] {
+            let done = sandbox.rayline(name, command);
+            assert!(done.status.success(), "{}", text(&done));
+        }
+    }
+    assert!(!sandbox.rayline(".", &["new", "package"]).status.success());
+}

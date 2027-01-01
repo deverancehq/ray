@@ -6,7 +6,8 @@ use std::process::ExitCode;
 
 const HELP: &str = "rayline: toolchain for Ray
 
-  new <name>                creates a project
+  new project <name>        creates a program to run (`new <name>` does the same)
+  new package <name>        creates a library to import
   check [--json] [--fix] [--strict] [--full]
                             types, errors and permissions of what changed
   audit [--json] [file]     permissions, dynamic targets and differences

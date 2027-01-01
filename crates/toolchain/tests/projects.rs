@@ -59,6 +59,8 @@ fn a_package_from_a_monorepo_is_locked_and_limited() {
     git(&sandbox, "mono", &["tag", "billing@1.0.0"]);
 
     ok(&sandbox, ".", &["new", "shop"]);
+    // Each writes its own `main`, which the example test is not about.
+    std::fs::remove_file(sandbox.path.join("shop/source/main.test.ray")).expect("example test");
     let repository = sandbox.path.join("mono").display().to_string();
     let added = ok(&sandbox, "shop", &["add", &format!("{repository}#billing@1.0.0")]);
     assert!(added.contains("asks for: clock"), "{added}");
@@ -209,6 +211,8 @@ function main() uses console, listen {{
 fn check_only_rechecks_what_a_change_reaches() {
     let sandbox = Sandbox::new("incremental");
     ok(&sandbox, ".", &["new", "inc"]);
+    // Each writes its own `main`, which the example test is not about.
+    std::fs::remove_file(sandbox.path.join("inc/source/main.test.ray")).expect("example test");
     let library = |body: &str, ret: &str| format!("public function answer(): {ret} {{\n  return {body}\n}}\n");
     sandbox.write("inc/source/values.ray", &library("1", "Integer"));
     sandbox.write("inc/source/other.ray", "public function two(): Integer {\n  return 2\n}\n");
@@ -676,6 +680,8 @@ fn a_published_member_keeps_what_the_workspace_gave_it() {
     git(&sandbox, "mono", &["tag", "paint@1.0.0"]);
 
     ok(&sandbox, ".", &["new", "gallery"]);
+    // Each writes its own `main`, which the example test is not about.
+    std::fs::remove_file(sandbox.path.join("gallery/source/main.test.ray")).expect("example test");
     let mono = sandbox.path.join("mono").display().to_string();
     ok(&sandbox, "gallery", &["add", &format!("{mono}#paint@1.0.0")]);
     sandbox.write(
