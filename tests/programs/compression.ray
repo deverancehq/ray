@@ -1,0 +1,42 @@
+// Gzip, and the limit on what comes out of it.
+import bytes
+import compression
+import console
+
+function roundTrip() fails compression.Error uses console {
+  text = bytes.of("ray ".repeat(50000))
+  small = try compression.compress(text)
+  console.write("{text.length} {small.length < 1000}")
+  back = try compression.decompress(small)
+  console.write(back == text)
+  exact = try compression.decompress(small, limit: text.length)
+  console.write(exact.length)
+
+  nothing = try compression.compress(bytes.of(""), level: 9)
+  empty = try compression.decompress(nothing, limit: 0)
+  console.write(empty.length)
+
+  one = try compression.compress(bytes.of("one "))
+  two = try compression.compress(bytes.of("two"))
+  joined = try compression.decompress(one.join(two))
+  console.write(joined.toText())
+
+  refused(small, limit: text.length - 1)
+  refused(small.slice(from: 0, to: 20), limit: 1000000)
+  refused(bytes.of("plain text"), limit: 100)
+  refused(bytes.of(""), limit: 100)
+}
+
+function refused(data: Bytes, limit: Integer) uses console {
+  match compression.decompress(data, limit: limit) {
+    _: Bytes => console.write("accepted")
+    error: compression.Error => console.write(error.message)
+  }
+}
+
+function main() uses console {
+  match roundTrip() {
+    _ => {}
+    error: compression.Error => console.write(error.message)
+  }
+}

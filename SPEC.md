@@ -381,6 +381,7 @@ The list is fixed: `console`, `files`, `network` (outgoing), `listen` (accepting
 - `files("data")` limits to a file or a directory and all below it, relative to where the program runs; `process("git")` to one program, written exactly. What is written in the call is checked at compile time, the rest when it runs, after following links and `..`; a refusal stops the program.
 - A limited program is not a sandbox: what it runs can do anything it is able to.
 - `network("host")` is checked at compile time when the URL is known, and at run time when it is dynamic.
+- `network("unix:/run/app.sock")` limits to one Unix socket, by its path exactly as written: nothing below it, no links followed, and case counts. A host and a socket path never stand for each other.
 - `ffi` permits calls to C libraries. FFI bypasses Ray's memory safety and dependencies need `ffi` in their `allow` list.
 
 ## Foreign functions
@@ -427,6 +428,10 @@ parallel {
   consume(jobs)                     // for job in jobs { ... }
 }
 ```
+
+`jobs.receive(timeout: 500)` waits at most that many milliseconds and gives `none` when nothing arrived; `jobs.closed()` is true once the channel is closed and empty, which tells the two apart.
+
+There is no `poll` or `select`: to wait on several connections, one task reads each and sends what arrives into a shared channel.
 
 A task waiting on a channel is woken when another task of its group fails. Sending on a closed channel, or every task waiting at once, stops the program. A value cannot hold a channel that could receive it: that cycle would never be freed.
 
@@ -571,7 +576,7 @@ test "an unknown user" with http.fake([http.fakeReply(url: "*", status: 404)]), 
 
 | Substitute | Effect |
 |---|---|
-| `http.fake(replies)` | requests take the first `http.fakeReply` matching method and URL; other connections stop the test |
+| `http.fake(replies)` | requests take the first `http.fakeReply` matching method and URL; other connections and datagrams sent stop the test |
 | `time.fixed(at)` | the clock starts at `at`; only `sleep` moves it, without waiting |
 | `random.seeded(seed)` | the same values for the same seed; `crypto` stays random |
 | `environment.fake(values)` | the only variables there are |
@@ -731,7 +736,11 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `http` | `serve(address:, port:, handler:)` | `listen` |
 | `http` | `serveSecure(address:, port:, certificate:, key:, handler:)` | `listen`, `files` |
 | `http` | `reply(status:, body:)`, `jsonReply(status:, value:)` | |
-| `net` | `connect(host:, port:, timeout:)`, `secure(...)` (TLS); on a connection `send`, `receive`, `close` | `network` to open |
+| `net` | `connect(host:, port:, timeout:)`, `secure(...)` (TLS), `connectUnix(path)`; on a connection `send`, `receive`, `close` | `network` to open |
+| `net` | `listen(address:, port:)`, `udpBind(address:, port:)`; `accept`, `port`, `close` | `listen` to open |
+| `net` | `listenUnix(path)` | `listen`, `network` |
+| `net` | `udp()`; `sendTo(data, host:, port:)`, `receiveFrom(limit:)` | `network` to send |
+| `compression` | `compress(data, level:)`, `decompress(data, limit:)` (gzip) | |
 | `json` | `encode(value)`; reading is `text.json<T>()`; `Value` for JSON of any shape | |
 | `time` | `now`, `sleep(duration)` | `clock` |
 | `time` | `seconds`, `hours`, `days`...; `add`, `subtract`, `between`; `calendar`, `calendarIn(instant:, zone:)`, `fromCalendar`, `offset`; `format`, `parse` | |
@@ -744,8 +753,8 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `crypto` | `signingKeys()`, `exchangeKeys()` | `random` |
 | `crypto` | `sign(data:, privateKey:)`, `verify(data:, signature:, publicKey:)` (Ed25519); `sharedSecret(privateKey:, publicKey:)` (X25519) | |
 | `crypto` | `signWithPem(data:, privateKey:)`, `verifyWithPem(data:, signature:, publicKey:)`: RSA or ECDSA with SHA-256 | |
-| `channels` | `channel(capacity)`; `send`, `receive`, `close` | |
-| `websockets` | `connect(url, timeout:)`; on a socket `send`, `receive`, `close` | `network` to open |
+| `channels` | `channel(capacity)`; `send`, `receive(timeout:)`, `close`, `closed` | |
+| `websockets` | `connect(url, timeout:)`; on a socket `send`, `sendBytes`, `receive`, `close` | `network` to open |
 | `websockets` | `accept(request, handler)`, the reply of an `http.serve` handler | |
 | `sqlite` | `open(path)`; `execute`, `executeWith`, `query`, `queryWith` | `files` to open |
 | `postgres` | `connect(...)`; `execute`, `executeWith`, `query`, `queryWith` | `network` to open |
@@ -754,7 +763,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `process` | `run(program:, arguments:)`, `arguments`, `exit` | `process` |
 | `log` | `info` on standard output; `warning` and `error` on standard error | `console` |
 
-A call that returns nothing and can fail is written `try files.write(...)` on its own line. Errors are records of their library (`files.Error { path, message }`, `http.Error { status, message }`, `net.Error`, `json.Error`, `process.Error`, `time.Error`); naming one needs its import. `crypto` and TLS use the system's OpenSSL; `http` uses libcurl.
+A call that returns nothing and can fail is written `try files.write(...)` on its own line. Errors are records of their library (`files.Error { path, message }`, `http.Error { status, message }`, `net.Error`, `json.Error`, `process.Error`, `time.Error`); naming one needs its import. `crypto` and TLS use the system's OpenSSL; `http` uses libcurl; `compression` uses zlib.
 
 ## JSON of unknown shape
 
@@ -847,11 +856,16 @@ function handle(request: http.Request): http.Reply {
 
 socket = try websockets.connect("wss://example.com/chat")
 try socket.send("hello")
+try socket.sendBytes(bytes.of("raw"))
 message = (try socket.receive()) or return     // `none` once either side has closed
+match message {
+  TextMessage(text) => console.write(text)
+  BinaryMessage(data) => console.write(data.length)
+}
 ```
 
 - The server side is an `http.serve` or `serveSecure` connection: the handler of `accept` runs on it and it closes when nothing holds the socket. It counts among the 512 while that handler runs.
-- Messages are text, up to 10 MiB. Pings are answered while receiving. Binary messages are refused.
+- A `websockets.Message` is `TextMessage(text: Text)` or `BinaryMessage(data: Bytes)`, up to 10 MiB. A text message that is not UTF-8 ends the socket with an error. Pings are answered while receiving.
 - `receive` waits without limit. A server that stops ends the sockets it accepted.
 - A browser lets any page open a socket: check `request.headers.get("origin")` before `accept` when the connection carries a user's session.
 
@@ -902,6 +916,39 @@ console.write(reply.toText())
 ```
 
 A `net.Connection` closes by itself when nothing holds it; `close()` closes it earlier. `net.secure` encrypts with TLS and checks the certificate. Opening a connection needs `network` for that host; whoever receives a connection can use it.
+
+### Listening and Unix sockets
+
+```ray
+listener = try net.listen(address: "127.0.0.1", port: 6379)     // uses listen
+connection = try listener.accept()                              // waits without limit
+local = try net.listenUnix("/run/app.sock")                     // uses listen, network
+other = try net.connectUnix("/run/app.sock")                    // uses network
+```
+
+Both kinds give a `net.Connection`. A `net.Listener` closes when nothing holds it; `close()` wakes whoever waits in `accept`. Port 0 takes a free one, and `port()` says which. `timeout` on a listener bounds each send and receive of what it accepts. A Unix socket file is made with the permissions the process `umask` leaves, and removed when its listener closes; a file left by a server that ended is replaced, and any other file is kept. Paths have at most 107 bytes. There is no TLS server on raw connections.
+
+### UDP
+
+```ray
+server = try net.udpBind(address: "127.0.0.1", port: 9000)      // uses listen
+client = try net.udp(timeout: 1000)
+try client.sendTo(bytes.of("ping"), host: "127.0.0.1", port: 9000)   // uses network
+datagram = try server.receiveFrom()                             // data, host, port
+```
+
+`sendTo` needs `network` for the host, also to answer `datagram.host`. It looks a name up and prefers its IPv4 address, as nothing says whether a datagram arrived. A socket made by `udp()` receives once it has sent. `receiveFrom(limit:)` takes a datagram of at most `limit` bytes (65535 by default) and fails on a larger one, which is lost.
+
+Waiting in `accept`, `receive` and `receiveFrom` ends when `parallel` cancels the task.
+
+## Compression
+
+```ray
+small = try compression.compress(data)                          // gzip; `level` 0 to 9, 6 by default
+back = try compression.decompress(small, limit: 1048576)
+```
+
+`decompress` fails when the result would have more than `limit` bytes (16 MiB by default, at most 1 GiB), so a small input cannot fill the memory. Members one after another are read as one. Errors are `compression.Error { message }`.
 
 ## Bounded generics
 

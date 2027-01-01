@@ -598,7 +598,7 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
     let native = f.native.then(|| {
         let path = env.input.modules[module].path.join("_");
         let reaches = uses.iter().any(|p| p.name == "network");
-        let host = f.params.iter().position(|p| reaches && matches!(p.name.as_str(), "url" | "host"));
+        let host = f.params.iter().position(|p| reaches && matches!(p.name.as_str(), "url" | "host" | "path"));
         Native { symbol: format!("ray_{path}_{}", f.name), host }
     });
     let param_spans = f.params.iter().map(|p| p.span).collect();
