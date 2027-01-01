@@ -1,3 +1,5 @@
+import bytes
+
 /// `fill` added before until the text has `width` characters.
 public function padStart(value: Text, width: Integer, fill: Text): Text {
   return "{padding(value: value, width: width, fill: fill)}{value}"
@@ -5,6 +7,21 @@ public function padStart(value: Text, width: Integer, fill: Text): Text {
 
 public function padEnd(value: Text, width: Integer, fill: Text): Text {
   return "{value}{padding(value: value, width: width, fill: fill)}"
+}
+
+/// The text without `prefix` at its start, or as it is.
+public function removePrefix(value: Text, prefix: Text): Text {
+  return if value.startsWith(prefix) { value.slice(prefix.length, value.length) } else { value }
+}
+
+/// The text without `suffix` at its end, or as it is.
+public function removeSuffix(value: Text, suffix: Text): Text {
+  return if value.endsWith(suffix) { value.slice(0, value.length - suffix.length) } else { value }
+}
+
+/// The text as UTF-8.
+public function toBytes(value: Text): Bytes {
+  return bytes.of(value)
 }
 
 function padding(value: Text, width: Integer, fill: Text): Text {

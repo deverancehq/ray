@@ -75,7 +75,7 @@ impl FnContext<'_, '_> {
         if !plain(&checked) {
             self.env.report(
                 Diagnostic::error("type", value.span, "a default is a plain value")
-                    .help("literals, records, variants, constants and operators; no calls"),
+                    .help("literals, records, variants, constants, lambdas and operators; no calls"),
             );
             return unknown(used_at);
         }
@@ -93,7 +93,9 @@ fn plain(e: &Expr) -> bool {
         | ExprKind::Boolean(_)
         | ExprKind::Text(_)
         | ExprKind::None
-        | ExprKind::Constant(_) => true,
+        | ExprKind::Constant(_)
+        // Making a function runs nothing, and it has no locals to capture.
+        | ExprKind::Closure { .. } => true,
         ExprKind::Some(a) | ExprKind::Not(a) | ExprKind::Negate(a) => plain(a),
         ExprKind::Binary { left, right, .. } => plain(left) && plain(right),
         ExprKind::Concat(items)

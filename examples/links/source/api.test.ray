@@ -1,0 +1,61 @@
+import sqlite
+
+import source.store { prepare }
+
+function request(method: Text, path: Text, body: Text, token: Text): Request {
+  return Request(
+    method: method,
+    path: path,
+    query: "",
+    headers: { "authorization": "Bearer {token}" },
+    body: body,
+  )
+}
+
+test "writing needs the token" with random.seeded(1) {
+  database = try prepare(try sqlite.memory())
+  sent = request(method: "POST", path: "/links", body: "", token: "wrong")
+  expect route(database: database, token: "secret", request: sent).status == 401
+}
+
+test "a created link redirects and counts visits" with random.seeded(1) {
+  database = try prepare(try sqlite.memory())
+  body = "\{\"url\": \"https://example.com\", \"slug\": \"home\"}"
+  post = request(method: "POST", path: "/links", body: body, token: "secret")
+  expect route(database: database, token: "secret", request: post).status == 201
+  expect route(database: database, token: "secret", request: post).status == 409
+  visit = request(method: "GET", path: "/home", body: "", token: "")
+  reply = route(database: database, token: "secret", request: visit)
+  expect reply.status == 302
+  expect reply.headers.get("location") == "https://example.com"
+  links = try all(database)
+  expect links.map(link => link.hits) == [1]
+}
+
+test "bad input is refused" with random.seeded(1) {
+  database = try prepare(try sqlite.memory())
+  for body in [
+    "\{\"url\": \"https://a.com/\\r\\nx: 1\"}",
+    "\{\"url\": \"https://a.com\", \"slug\": \"a/b\"}",
+    "\{\"url\": \"https://a.com\", \"slug\": \"links\"}",
+    "",
+    "\{\"url\": \"ftp://x\"}",
+    "\{\"url\": \"https://x.com\", \"slug\": \"a\"}",
+  ] {
+    post = request(method: "POST", path: "/links", body: body, token: "secret")
+    expect route(database: database, token: "secret", request: post).status == 400
+  }
+}
+
+test "a generated slug has six characters" with random.seeded(1) {
+  database = try prepare(try sqlite.memory())
+  post = request(
+    method: "POST",
+    path: "/links",
+    body: "\{\"url\": \"https://example.com\"}",
+    token: "secret",
+  )
+  expect route(database: database, token: "secret", request: post).status == 201
+  links = try all(database)
+  expect links.map(link => link.slug.length) == [6]
+}

@@ -180,7 +180,12 @@ static bool fields(Json *j, const RayVariant *variant, Val *out, bool *seen) {
             ray_free(key.data);
             if (i == variant->count) { if (!skip(j)) return false; continue; }
             if (seen[i]) return fail(j, "duplicate field: ", variant->fields[i].name);
-            if (!value(j, variant->fields[i].type, &out[i])) return false;
+            if (!value(j, variant->fields[i].type, &out[i])) {
+                char inner[sizeof j->message];
+                memcpy(inner, j->message, sizeof inner);
+                snprintf(j->message, sizeof j->message, "field `%s`: %s", variant->fields[i].name, inner);
+                return false;
+            }
             seen[i] = true;
         } while (eat(j, ","));
         if (!eat(j, "}")) return fail(j, "missing `}`", "");

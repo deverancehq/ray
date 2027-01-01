@@ -8,6 +8,10 @@ public type Error { message: Text }
 /// as long as the value.
 public native function open(path: Text): Database fails Error uses files
 
+/// A database in memory, which lasts as long as the value. It reaches no file,
+/// so it needs no permission.
+public native function memory(): Database fails Error
+
 /// Runs a statement; how many rows it changed.
 public function execute(database: Database, sql: Text): Integer fails Error {
   nothing: List<Integer> = []

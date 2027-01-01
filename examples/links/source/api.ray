@@ -1,0 +1,94 @@
+import crypto
+import http { Request, Reply, reply, jsonReply }
+import json
+import random
+import sqlite { Database, Error }
+
+import source.store { Link, Slug, insert, visit, all, delete }
+
+type NewLink { url: Text, slug: Text? }
+
+type Problem { error: Text }
+
+ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
+
+/// Answers one request. Writing needs `authorization: Bearer <token>`.
+public function route(database: Database, token: Text, request: Request): Reply uses random {
+  answer = match dispatch(database, token, request) {
+    sent: Reply => sent
+    error: Error => problem(500, error.message)
+  }
+  return answer
+}
+
+function dispatch(
+  database: Database,
+  token: Text,
+  request: Request,
+): Reply fails Error uses random {
+  slug = request.path.removePrefix("/")
+  if request.method == "GET" and slug == "links" {
+    return jsonReply(status: 200, value: try all(database))
+  }
+  if request.method == "GET" {
+    link = (try visit(database, slug)) or return problem(404, "no such link")
+    return Reply(status: 302, headers: { "location": link.url }, body: "")
+  }
+  if not authorized(token, request) {
+    return problem(401, "missing or wrong token")
+  }
+  if request.method == "POST" and slug == "links" {
+    return try create(database, request.body)
+  }
+  if request.method == "DELETE" {
+    return if try delete(database, slug) {
+      reply(status: 204, body: "")
+    } else {
+      problem(404, "no such link")
+    }
+  }
+  return problem(405, "method not allowed")
+}
+
+function create(database: Database, body: Text): Reply fails Error uses random {
+  wanted = match body.json<NewLink>() {
+    value: NewLink => value
+    error: json.Error => return problem(400, error.message)
+  }
+  if not isWebAddress(wanted.url) {
+    return problem(400, "the url must start with http:// or https://")
+  }
+  written = wanted.slug or randomSlug()
+  if not isName(written) {
+    return problem(400, "a slug has letters, digits, - and _; `links` is taken")
+  }
+  slug = Slug(written) or return problem(400, "a slug has 3 to 32 characters")
+  if not try insert(database, slug, wanted.url) {
+    return problem(409, "that slug is taken")
+  }
+  return jsonReply(status: 201, value: Link(slug: slug, url: wanted.url))
+}
+
+public function isWebAddress(url: Text): Boolean {
+  web = url.startsWith("https://") or url.startsWith("http://")
+  return web and not url.split("").any(c => c == "\r" or c == "\n" or c == " ")
+}
+
+function isName(slug: Text): Boolean {
+  allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
+  return slug != "links" and slug.split("").all(c => allowed.contains(c))
+}
+
+function randomSlug(): Text uses random {
+  letters = ALPHABET.split("")
+  return range(0, 6).map(_ => random.choose(letters) or "a").join("")
+}
+
+function authorized(token: Text, request: Request): Boolean {
+  sent = request.headers.get("authorization") or ""
+  return crypto.equal(sent.toBytes(), "Bearer {token}".toBytes())
+}
+
+function problem(status: Integer, message: Text): Reply {
+  return jsonReply(status: status, value: Problem(error: message))
+}
