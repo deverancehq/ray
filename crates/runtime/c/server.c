@@ -215,7 +215,7 @@ static Val answer(Server *server, Val request) {
     jmp_buf back;
     jmp_buf *outer = ray_recovery;
     if (setjmp(back)) {
-        /* shortcut: what the request had allocated is lost with it. */
+        /* `ray_panic` already released what the request owned. */
         ray_recovery = outer;
         return 0;
     }

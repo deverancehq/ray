@@ -19,18 +19,18 @@ impl Lowering<'_, '_> {
             Change::Assign(e) | Change::Push(e) | Change::Remove(e) => Some((self.value(e), e.ty.clone())),
             Change::Pop => None,
         };
-        if let Some(o) = &operand {
-            self.temps.push(o.clone());
+        let mark = self.temps.len();
+        if let Some((value, ty)) = &operand {
+            self.push_temp(value, ty);
         }
         let mut keys = Vec::new();
         for proj in &place.path {
             if let Proj::Index(e) = proj {
                 let v = self.value(e);
-                self.temps.push((v.clone(), e.ty.clone()));
+                self.push_temp(&v, &e.ty);
                 keys.push((v, e.ty.clone()));
             }
         }
-        self.temps.truncate(self.temps.len() - keys.len() - usize::from(operand.is_some()));
 
         let mut slot = self.locals[place.local].clone();
         let mut next_key = keys.iter();
@@ -59,10 +59,13 @@ impl Lowering<'_, '_> {
                         self.emitter.module.declare(format!("declare ptr @{name}(i64, i64, ptr)"));
                         slot = self.body.value(format!("call ptr @{name}(i64 {object}, i64 {key}, ptr {at})"));
                         self.release(key, key_type);
+                        self.forget_temp(key);
                     }
                 }
             }
         }
+        // Nothing below can stop the program: what was evaluated changes hands.
+        self.drop_temps(mark);
         let mut taken = None;
         match change {
             Change::Assign(_) => {

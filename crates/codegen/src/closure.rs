@@ -69,9 +69,9 @@ impl Lowering<'_, '_> {
 
     pub fn apply(&mut self, callee: &Expr, args: &[Expr], error: Option<&str>) -> String {
         let closure = self.value(callee);
-        self.temps.push((closure.clone(), callee.ty.clone()));
+        let mark = self.temps.len();
+        self.push_temp(&closure, &callee.ty);
         let values = self.arguments(args);
-        self.temps.pop();
         let at = self.field_pointer(&closure, 0, 1);
         let code = self.body.value(format!("load ptr, ptr {at}"));
         let mut list = vec![format!("i64 {closure}")];
@@ -80,6 +80,8 @@ impl Lowering<'_, '_> {
             list.push(format!("ptr {slot}"));
         }
         let result = self.body.value(format!("call i64 {code}({})", list.join(", ")));
+        // The closure is still this frame's while it runs.
+        self.drop_temps(mark);
         self.release(&closure, &callee.ty);
         result
     }

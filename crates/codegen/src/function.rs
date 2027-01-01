@@ -39,6 +39,14 @@ pub struct Loop {
     pub temps: usize,
 }
 
+/// A partial result, owned until the expression it belongs to uses it.
+#[derive(Clone)]
+pub struct Temp {
+    pub value: String,
+    pub ty: Type,
+    spill: Option<String>,
+}
+
 pub struct Lowering<'e, 'a> {
     pub emitter: &'e mut Emitter<'a>,
     pub source: &'e Function,
@@ -51,12 +59,12 @@ pub struct Lowering<'e, 'a> {
     /// Every slot that can own a reference; all are released on early exit.
     pub owned: Vec<Slot>,
     /// Partial results of the expression being evaluated.
-    pub temps: Vec<(String, Type)>,
+    pub temps: Vec<Temp>,
     pub loops: Vec<Loop>,
     /// The debug scope of this function.
     pub scope: Option<usize>,
-    /// Whether this frame registered its owned slots for panic cleanup.
-    has_frame: bool,
+    /// Slots that mirror the partial results, so that a panic releases them.
+    spills: Vec<Slot>,
 }
 
 impl Emitter<'_> {
@@ -76,10 +84,17 @@ impl Emitter<'_> {
         if mode == Mode::Normal && function.fails.is_some() {
             header.push("ptr %error".into());
         }
-        lowering.enter_frame();
+        // The frame is written where the body starts, once it is known which
+        // partial results it has to hold.
+        let (start, location) = (lowering.body.mark(), lowering.body.location.clone());
         lowering.block(&function.body);
         lowering.release_all();
         lowering.leave_frame();
+        let tail = lowering.body.at(start);
+        let end = std::mem::replace(&mut lowering.body.location, location);
+        lowering.enter_frame();
+        lowering.body.location = end;
+        lowering.body.resume(&tail);
         let attached = scope.map_or_else(String::new, |s| format!(" !dbg !{s}"));
         let text = lowering.body.finish(&format!("i64 @ray.{index}({}){attached}", header.join(", ")));
         self.module.add_function(&text);
@@ -159,19 +174,17 @@ impl<'e, 'a> Lowering<'e, 'a> {
             temps: Vec::new(),
             loops: Vec::new(),
             scope: None,
-            has_frame: false,
+            spills: Vec::new(),
         }
     }
 
     /// Registers the owned slots of this function so a panic releases them.
     pub fn enter_frame(&mut self) {
+        // Every slot an early exit releases, and the partial results.
         let mut entries = Vec::new();
-        for (id, local) in self.source.locals.iter().enumerate() {
-            if self.locals[id].is_empty() || !self.emitter.heap(&local.ty) {
-                continue;
-            }
-            let descriptor = self.emitter.descriptor(&local.ty);
-            entries.push((self.locals[id].clone(), descriptor));
+        for slot in self.owned.clone().into_iter().chain(self.spills.clone()) {
+            let descriptor = self.emitter.descriptor(&slot.ty);
+            entries.push((slot.pointer, descriptor));
         }
         if entries.is_empty() {
             return;
@@ -186,13 +199,48 @@ impl<'e, 'a> Lowering<'e, 'a> {
             "ray_frame_enter",
             &[("ptr", &frame), ("i64", &entries.len().to_string()), ("ptr", &slot_array), ("ptr", &type_array)],
         );
-        self.has_frame = true;
+        self.body.framed = true;
+        self.emitter.module.declare("declare void @ray_frame_leave()".into());
+    }
+
+    /// Keeps a partial result while the rest of its expression is evaluated.
+    pub fn push_temp(&mut self, value: &str, ty: &Type) {
+        let spill = self.emitter.heap(ty).then(|| {
+            let pointer = self.body.alloca();
+            self.store(value, &pointer);
+            self.spills.push(Slot { pointer: pointer.clone(), ty: ty.clone() });
+            pointer
+        });
+        self.temps.push(Temp { value: value.to_string(), ty: ty.clone(), spill });
+    }
+
+    /// The partial results after `len` have been handed over.
+    pub fn drop_temps(&mut self, len: usize) {
+        for temp in self.temps.split_off(len) {
+            if let Some(slot) = temp.spill {
+                self.store("0", &slot);
+            }
+        }
+    }
+
+    /// The partial result `value` is gone, though others stay.
+    pub fn forget_temp(&mut self, value: &str) {
+        let spill = self.temps.iter().rev().find(|t| t.value == value).and_then(|t| t.spill.clone());
+        if let Some(slot) = spill {
+            self.store("0", &slot);
+        }
+    }
+
+    /// Releases a partial result on the way out, and forgets it.
+    pub fn release_temp(&mut self, temp: &Temp) {
+        self.release(&temp.value, &temp.ty);
+        if let Some(slot) = &temp.spill {
+            self.store("0", slot);
+        }
     }
 
     pub fn leave_frame(&mut self) {
-        if self.has_frame {
-            self.call_void("ray_frame_leave", &[]);
-        }
+        self.body.leave_frame();
     }
 
     /// Gives the function its debug scope and names its variables.
@@ -319,8 +367,8 @@ impl<'e, 'a> Lowering<'e, 'a> {
 
     /// Leaves the function now with `result` already owned by the caller.
     pub fn exit(&mut self, result: &str) {
-        for (value, ty) in self.temps.clone() {
-            self.release(&value, &ty);
+        for temp in self.temps.clone() {
+            self.release_temp(&temp);
         }
         self.release_all();
         self.leave_frame();

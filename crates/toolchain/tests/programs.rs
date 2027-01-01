@@ -103,3 +103,66 @@ fn the_guide_compiles() {
         assert!(output.status.success(), "{source}\n{}", text(&output));
     }
 }
+
+/// A server goes on after a panic, so what was live has to be given back: the
+/// sandbox counts allocations.
+#[test]
+fn a_panic_releases_what_was_live() {
+    let sandbox = Sandbox::new("panic-release");
+    sandbox.write("p.ray", r#"
+type Item { name: Text, tags: List<Text> }
+type Shape = Dot | Line(name: Text)
+
+function items(): List<Item> {
+  return [Item(name: "a {1}", tags: ["x {2}"])]
+}
+
+function boom(): Text {
+  list: List<Text> = []
+  return list[3]
+}
+
+test "in a for over a temporary" {
+  for item in items() {
+    expect item.name == boom()
+  }
+}
+
+test "in a closure" {
+  prefix = "p {1}"
+  names = items().map(item => "{prefix}{item.name}{boom()}")
+  expect names.length == 1
+}
+
+test "in a match on a temporary" {
+  match Line(name: "n {1}") {
+    Line(name) => expect name == boom()
+    Dot => {}
+  }
+}
+
+test "in a map and a record" {
+  value = {"k {1}": Item(name: "n {2}", tags: [boom()])}
+  expect value.length == 1
+}
+
+test "nested calls" {
+  expect items().map(i => i.name).join("{1}") == ["z {2}", boom()].join(",")
+}
+
+test "decimal division" {
+  zero: Decimal = 0
+  total = [1.5, 2.5].map(v => v * 2 + v / zero)
+  expect total.length == 2
+}
+
+test "assigning through an index" {
+  mutable rows = [["a {1}"]]
+  rows[5] = ["b {2}"]
+  expect rows.length == 1
+}
+"#);
+    let output = sandbox.rayline(".", &["test", "p.ray"]);
+    assert!(text(&output).contains("0 passed, 7 failed"), "{}", text(&output));
+    assert!(!text(&output).contains("leak:"), "{}", text(&output));
+}

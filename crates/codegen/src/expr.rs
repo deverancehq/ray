@@ -141,11 +141,14 @@ impl Lowering<'_, '_> {
                 self.load(&result)
             }
             ExprKind::Binary { op, left, right } => {
+                let mark = self.temps.len();
                 let l = self.value(left);
-                self.temps.push((l.clone(), left.ty.clone()));
+                self.push_temp(&l, &left.ty);
                 let r = self.value(right);
-                self.temps.pop();
+                // Both stay owned while the operator may stop the program.
+                self.push_temp(&r, &right.ty);
                 let out = self.binary(*op, &l, &r, &left.ty, e.span);
+                self.drop_temps(mark);
                 self.release(&l, &left.ty);
                 self.release(&r, &right.ty);
                 out
@@ -231,13 +234,17 @@ impl Lowering<'_, '_> {
         let start = self.temps.len();
         let values: Vec<String> = args
             .iter()
-            .map(|a| {
+            .enumerate()
+            .map(|(i, a)| {
                 let v = self.value(a);
-                self.temps.push((v.clone(), a.ty.clone()));
+                // Nothing is evaluated after the last one before it is used.
+                if i + 1 < args.len() {
+                    self.push_temp(&v, &a.ty);
+                }
                 v
             })
             .collect();
-        self.temps.truncate(start);
+        self.drop_temps(start);
         values
     }
 
@@ -268,9 +275,10 @@ impl Lowering<'_, '_> {
 
     fn index(&mut self, e: &Expr, base: &Expr, index: &Expr) -> String {
         let key = self.value(index);
-        self.temps.push((key.clone(), index.ty.clone()));
+        let mark = self.temps.len();
+        self.push_temp(&key, &index.ty);
         let (owner, owned) = self.borrow(base);
-        self.temps.pop();
+        self.drop_temps(mark);
         let at = self.location(e.span);
         let slot = self.body.fresh("slot");
         let name = match self.emitter.repr(&base.ty) {

@@ -139,7 +139,12 @@ pub struct Body {
     next: usize,
     /// Appended to each instruction: where in the source it comes from.
     pub location: Option<String>,
+    /// Whether the function registers a frame, so leaving it must say so.
+    pub framed: bool,
 }
+
+/// Stands where a frame is left, until it is known whether there is one.
+const LEAVE: &str = "<leave-frame>";
 
 impl Body {
     pub fn fresh(&mut self, prefix: &str) -> String {
@@ -227,7 +232,30 @@ impl Body {
         self.start(&dead);
     }
 
+    pub fn leave_frame(&mut self) {
+        self.line(LEAVE);
+    }
+
+    /// Where the next instruction goes, to write something there later.
+    pub fn mark(&self) -> usize {
+        self.code.len()
+    }
+
+    /// Runs `write` as if it had come at `mark`.
+    pub fn at(&mut self, mark: usize) -> String {
+        self.code.split_off(mark)
+    }
+
+    pub fn resume(&mut self, tail: &str) {
+        self.code.push_str(tail);
+    }
+
     pub fn finish(self, header: &str) -> String {
-        format!("define {header} {{\nentry:\n{}{}  ret i64 0\n}}\n\n", self.allocas, self.code)
+        let code = if self.framed {
+            self.code.replace(LEAVE, "call void @ray_frame_leave()")
+        } else {
+            self.code.split_inclusive('\n').filter(|line| !line.contains(LEAVE)).collect()
+        };
+        format!("define {header} {{\nentry:\n{}{code}  ret i64 0\n}}\n\n", self.allocas)
     }
 }

@@ -82,8 +82,8 @@ impl Lowering<'_, '_> {
                 let inside: Vec<_> = self.scopes[target.depth..].iter().flatten().cloned().collect();
                 // A `match` value can jump out in the middle of an expression.
                 let alive: Vec<_> = self.temps.iter().skip(target.temps).cloned().collect();
-                for (value, ty) in alive {
-                    self.release(&value, &ty);
+                for temp in alive {
+                    self.release_temp(&temp);
                 }
                 for slot in inside {
                     self.clear(&slot);
