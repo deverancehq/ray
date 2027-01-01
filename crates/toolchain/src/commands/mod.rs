@@ -5,9 +5,11 @@ pub mod check;
 pub mod doc;
 pub mod explain;
 pub mod format;
+pub mod guide;
 pub mod hooks;
 pub mod new;
 pub mod run;
+pub mod show;
 pub mod test;
 
 use ray_source::{Diagnostic, Severity, SourceMap};

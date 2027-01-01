@@ -431,6 +431,7 @@ dependencies = [
 name = "rayline"
 version = "0.1.0"
 dependencies = [
+ "ray-check",
  "ray-compiler",
  "ray-format",
  "ray-lsp",

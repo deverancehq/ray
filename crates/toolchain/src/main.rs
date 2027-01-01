@@ -15,10 +15,12 @@ const HELP: &str = "rayline: toolchain for Ray
   build [file] [--json] [-o path] [--explain-cost]
                             builds the optimised binary
   test [file] [--json] [--all | --all-reaching] [--no-cache]
-       [--only name]...
+       [--only name]... [--seed n]
                             runs affected tests; pure unchanged ones use cache
   format [--check]          formats the code
   doc [name]                signatures and documentation
+  guide [topic]             the language, one short card at a time
+  show name [--callers]     a declaration with its body and who uses it
   explain <code>            why a kind of error exists, with an example
   lsp                       language server for editors, over standard input
   add repo@version [--allow permission]
@@ -63,6 +65,8 @@ fn command_line(args: Vec<String>) -> ExitCode {
         "test" => commands::test::run(rest),
         "format" => commands::format::run(rest),
         "doc" => commands::doc::run(rest),
+        "guide" => commands::guide::run(rest),
+        "show" => commands::show::run(rest),
         "explain" => commands::explain::run(rest),
         "lsp" => ray_lsp::run().map(|()| ExitCode::SUCCESS),
         "add" => commands::add::run(rest),
