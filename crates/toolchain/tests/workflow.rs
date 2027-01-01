@@ -564,3 +564,26 @@ fn format_settles_a_long_union_in_one_run() {
     let again = sandbox.rayline(".", &["format", "--check", "a.ray"]);
     assert!(again.status.success(), "{}", text(&again));
 }
+
+#[test]
+fn audit_includes_the_tasks_of_the_workspace() {
+    let sandbox = Sandbox::new("audit-tasks");
+    sandbox.write("rayline.toml", "[workspace]\nmembers = [\"a\"]\n");
+    sandbox.write("a/rayline.toml", "[package]\nname = \"a\"\n");
+    sandbox.write("a/source/index.ray", "function one(): Integer {\n  return 1\n}\n");
+    sandbox.write(
+        "a/tasks/seed.ray",
+        "import console\n\nfunction main() uses console, files(\"data\") {\n  console.write(\"x\")\n}\n",
+    );
+
+    let audit = sandbox.rayline(".", &["audit", "--json"]);
+    assert!(audit.status.success(), "{}", text(&audit));
+    let report: Value = serde_json::from_str(&String::from_utf8_lossy(&audit.stdout)).expect("audit JSON");
+    let functions = report["functions"].as_array().expect("functions");
+    let task = functions.iter().find(|f| f["name"] == "main").expect("the task's main");
+    assert!(task["file"].as_str().is_some_and(|f| f.ends_with("a/tasks/seed.ray")), "{report}");
+    assert_eq!(task["unusedDeclared"], serde_json::json!(["files(\"data\")"]));
+    assert_eq!(functions.iter().filter(|f| f["name"] == "one").count(), 1, "{report}");
+    let declared = report["packages"][0]["declared"].to_string();
+    assert!(declared.contains("console"), "{report}");
+}
