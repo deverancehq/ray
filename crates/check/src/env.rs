@@ -111,6 +111,8 @@ pub struct Env<'a> {
     /// Set in the copy a thread checks with: what it would have allocated.
     pub log: Option<crate::body::parallel::Log>,
     pub input: &'a Input,
+    /// Only diagnostics are wanted: a checked body is dropped at once.
+    pub discard: bool,
     /// Modules whose bodies are trusted without checking this run.
     pub unchanged: std::collections::HashSet<usize>,
     /// Type parameter names in scope.
@@ -205,6 +207,7 @@ impl<'a> Env<'a> {
     pub fn new(input: &'a Input) -> Self {
         Env {
             log: None,
+            discard: false,
             input,
             unchanged: input.unchanged.clone(),
             type_params: HashMap::new(),
@@ -277,6 +280,13 @@ impl<'a> Env<'a> {
             return;
         }
         self.dynamic_targets.push(DynamicTarget { function, permission: permission.to_string(), span });
+    }
+
+    /// Drops the body and the locals of a function nobody will compile.
+    pub fn forget(&mut self, function: usize) {
+        let found = &mut self.program.functions[function];
+        found.body = Default::default();
+        found.locals = Vec::new();
     }
 
     pub fn report(&mut self, diagnostic: Diagnostic) {

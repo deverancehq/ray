@@ -52,7 +52,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
             cache =
                 Some(compiler::profile::time("incremental", || Incremental::plan(&target.root, &mut target.loaded)));
         }
-        let (_, diagnostics) = compiler::check_with(&target.loaded, strict);
+        let diagnostics = compiler::diagnose(&target.loaded, strict);
         if let Some(cache) = &cache {
             cache.save(&failed_modules(&target, &diagnostics));
         }

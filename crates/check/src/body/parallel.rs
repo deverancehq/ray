@@ -114,8 +114,8 @@ fn tasks<'a>(env: &Env<'a>) -> Vec<Task<'a>> {
 fn threads(tasks: usize) -> usize {
     let setting = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<usize>().ok());
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    // Every thread holds a copy of the tables: more would mostly cost memory.
-    let jobs = setting("RAYLINE_JOBS").unwrap_or(cores).clamp(1, 8);
+    // Every thread holds a copy of the tables: past four they mostly cost memory.
+    let jobs = setting("RAYLINE_JOBS").unwrap_or(cores).clamp(1, 4);
     if tasks < setting("RAYLINE_PARALLEL_CHECK").unwrap_or(ENOUGH) {
         return 1;
     }

@@ -63,7 +63,7 @@ pub fn check(input: &Input) -> (Option<Program>, Diagnostics) {
 
 /// With `strict`, unused parameters and `_` locals are also reported as warnings.
 pub fn check_with(input: &Input, strict: bool) -> (Option<Program>, Diagnostics) {
-    let env = run_env_unchanged(input, None, strict, false, None);
+    let env = run_env_unchanged(input, None, strict, false, None, false);
     let (program, diagnostics, _) = finish(env);
     (program, diagnostics)
 }
@@ -74,20 +74,26 @@ pub fn check_with_unchanged(
     strict: bool,
     unchanged: std::collections::HashSet<usize>,
 ) -> (Option<Program>, Diagnostics) {
-    let env = run_env_unchanged(input, None, strict, false, Some(unchanged));
+    let env = run_env_unchanged(input, None, strict, false, Some(unchanged), false);
     let (program, diagnostics, _) = finish(env);
     (program, diagnostics)
 }
 
+/// What `check_with` reports, without keeping the program: each body is
+/// dropped as soon as it has been checked.
+pub fn diagnose(input: &Input, strict: bool, unchanged: Option<std::collections::HashSet<usize>>) -> Diagnostics {
+    finish(run_env_unchanged(input, None, strict, false, unchanged, true)).1
+}
+
 /// Also records what every name means, for editors.
 pub fn analyse(input: &Input) -> (Diagnostics, index::Index) {
-    let env = run_env_unchanged(input, Some(index::Index::default()), false, false, None);
+    let env = run_env_unchanged(input, Some(index::Index::default()), false, false, None, true);
     let (_, diagnostics, index) = finish(env);
     (diagnostics, index.unwrap_or_default())
 }
 
 fn run_env<'a>(input: &'a Input, index: Option<index::Index>, strict: bool, collect_audit: bool) -> env::Env<'a> {
-    run_env_unchanged(input, index, strict, collect_audit, None)
+    run_env_unchanged(input, index, strict, collect_audit, None, false)
 }
 
 fn run_env_unchanged<'a>(
@@ -96,6 +102,7 @@ fn run_env_unchanged<'a>(
     strict: bool,
     collect_audit: bool,
     unchanged: Option<std::collections::HashSet<usize>>,
+    discard: bool,
 ) -> env::Env<'a> {
     let mut env = env::Env::new(input);
     if let Some(unchanged) = unchanged {
@@ -104,6 +111,7 @@ fn run_env_unchanged<'a>(
     env.index = index;
     env.strict = strict;
     env.collect_audit = collect_audit;
+    env.discard = discard;
     collect::collect(&mut env);
     record::globals(&mut env);
     body::check_all(&mut env);

@@ -319,7 +319,11 @@ fn function(env: &mut Env, module: usize, id: usize, f: &ast::Function, signatur
     function.ret = signature.ret;
     function.fails = signature.fails;
     function.body = body;
-    ray_hir::mark_moves(function);
+    if env.discard {
+        env.forget(id);
+    } else {
+        ray_hir::mark_moves(function);
+    }
 }
 
 fn test(env: &mut Env, module: usize, f: &ast::Function) {
@@ -345,5 +349,8 @@ fn test(env: &mut Env, module: usize, f: &ast::Function) {
     };
     ray_hir::mark_moves(&mut function);
     env.program.functions.push(function);
+    if env.discard {
+        env.forget(id);
+    }
     env.program.tests.push(Test { name: f.name.clone(), function: id });
 }

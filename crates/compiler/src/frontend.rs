@@ -97,6 +97,16 @@ pub fn check(loaded: &Loaded) -> (Option<Program>, Diagnostics) {
     check_with(loaded, false)
 }
 
+/// What is wrong with the project, when the program itself is not needed.
+pub fn diagnose(loaded: &Loaded, strict: bool) -> Diagnostics {
+    crate::profile::time("check", || {
+        if !loaded.diagnostics.is_empty() {
+            return loaded.diagnostics.clone();
+        }
+        ray_check::diagnose(&loaded.input, strict, None)
+    })
+}
+
 /// With `strict`, unused parameters and `_` locals are warnings.
 pub fn check_with(loaded: &Loaded, strict: bool) -> (Option<Program>, Diagnostics) {
     crate::profile::time("check", || {
