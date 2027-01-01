@@ -53,7 +53,8 @@ class Reader:
         if not v:
             return "<unset>"
         if kind == 2:
-            n = self.word(v + 16) << 64 | self.word(v + 8) & (1 << 64) - 1
+            # Odd words hold millionths inline; others point to 128 bits (decimal.c).
+            n = (v >> 1) * 10**12 if v & 1 else self.word(v + 16) << 64 | self.word(v + 8) & (1 << 64) - 1
             whole, fraction = divmod(abs(n), 10**18)
             tail = f".{fraction:018}".rstrip("0") if fraction else ""
             return f"{'-' if n < 0 else ''}{whole}{tail}"
