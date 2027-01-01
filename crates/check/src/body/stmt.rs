@@ -107,7 +107,7 @@ impl FnContext<'_, '_> {
         let value = self.expr(e, None);
         if !is_call && value.ty != Type::Unknown {
             self.error("unused", e.span, "this expression does nothing");
-        } else if !matches!(value.ty, Type::Unit | Type::Unknown) {
+        } else if !matches!(value.ty, Type::Unit | Type::Never | Type::Unknown) {
             self.env.report(
                 Diagnostic::error("unused", e.span, "the result is not used")
                     .help("keep it, or discard it with `_ = ...`")
@@ -134,11 +134,15 @@ impl FnContext<'_, '_> {
             }
             Some(e) => {
                 if ret == Type::Unit {
-                    self.env.report(
-                        Diagnostic::error("type", span, "this function returns nothing")
-                            .help("declare the return type after `:`"),
-                    );
-                    return Stmt::Return(Some(self.expr(e, None)));
+                    // `return console.error(...)` leaves after the call.
+                    let value = self.expr(e, None);
+                    if !matches!(value.ty, Type::Unit | Type::Never | Type::Unknown) {
+                        self.env.report(
+                            Diagnostic::error("type", span, "this function returns nothing")
+                                .help("declare the return type after `:`"),
+                        );
+                    }
+                    return Stmt::Return(Some(value));
                 }
                 let before = self.env.diagnostics.len();
                 let value = self.expr(e, Some(&ret));
