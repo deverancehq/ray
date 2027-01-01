@@ -10,6 +10,17 @@ fn programs_print_their_expected_output() {
         let name = file.file_name().expect("name").to_string_lossy().into_owned();
         let source = std::fs::read_to_string(&file).expect("source");
         sandbox.write(&name, &source);
+        // A program that drives C brings the library it drives.
+        if file.with_extension("c").exists() {
+            let stem = file.file_stem().expect("stem").to_string_lossy().into_owned();
+            let built = std::process::Command::new("clang")
+                .args(["-shared", "-fPIC", "-pthread", "-o"])
+                .arg(sandbox.path.join(format!("lib{stem}.so")))
+                .arg(file.with_extension("c"))
+                .status()
+                .expect("run clang");
+            assert!(built.success(), "{name}: the C library");
+        }
 
         let expected = std::fs::read_to_string(file.with_extension("out")).expect("expected output");
         let output = sandbox.rayline(".", &["run", &name, "--", "a", "b c"]);

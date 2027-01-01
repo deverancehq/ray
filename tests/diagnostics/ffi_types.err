@@ -1,0 +1,129 @@
+error[ffi]: `Node` holds itself, so it has no size
+ --> ffi_types.ray:5:14
+  |
+5 | foreign type Node { next: Node, name: Text }
+  |              ^^^^
+  = help: use a `Pointer<...>` for the inner one
+
+error[ffi]: `Text` cannot cross the foreign boundary here
+ --> ffi_types.ray:5:39
+  |
+5 | foreign type Node { next: Node, name: Text }
+  |                                       ^^^^
+  = help: fields are numbers, Boolean, pointers, `foreign type`s and `Array<T, count>`
+
+error[ffi]: `Node` cannot cross the foreign boundary here
+ --> ffi_types.ray:7:29
+  |
+7 | foreign function byValue(): Node from "c"
+  |                             ^^^^
+  = help: foreign results are Unit, numbers, Boolean, Text, Text? or pointers
+
+error[ffi]: `Handle` cannot cross the foreign boundary here
+ --> ffi_types.ray:9:33
+  |
+9 | foreign function opaque(handle: Handle) from "c"
+  |                                 ^^^^^^
+  = help: foreign parameters are numbers, Boolean, Text, Bytes, List<T>, pointers, a `foreign type`, callbacks and UserData
+
+error[ffi]: `Signed32?` cannot cross the foreign boundary here
+  --> ffi_types.ray:11:32
+   |
+11 | foreign function narrow(value: Signed32?) from "c"
+   |                                ^^^^^^^^^
+   = help: foreign parameters are numbers, Boolean, Text, Bytes, List<T>, pointers, a `foreign type`, callbacks and UserData
+
+error[ffi]: `Text` cannot cross the foreign boundary here
+  --> ffi_types.ray:13:38
+   |
+13 | foreign function text(mutable value: Text) from "c"
+   |                                      ^^^^
+   = help: C can change numbers, Boolean, pointers, a `foreign type`, Bytes and List<T>
+
+error[ffi]: `Decimal` cannot cross the foreign boundary: there is no C type for it
+  --> ffi_types.ray:15:33
+   |
+15 | foreign function unknown(value: Decimal) from "c"
+   |                                 ^^^^^^^
+   = help: foreign parameters are numbers, Boolean, Text, Bytes, List<T>, pointers, a `foreign type`, callbacks and UserData
+
+error[ffi]: one callback goes with one `UserData` parameter
+  --> ffi_types.ray:17:18
+   |
+17 | foreign function twice(
+   |                  ^^^^^
+   = help: a foreign function takes at most one callback, and `data: UserData` where C wants its data
+
+error[ffi]: a callback takes exactly one `UserData`
+  --> ffi_types.ray:23:30
+   |
+23 | foreign function lost(visit: (Signed32) => Unit) from "c"
+   |                              ^^^^^^^^^^^^^^^^^^
+   = help: write it where C passes the caller's data back, as in `(Signed32, UserData) => Unit`
+
+error[ffi]: a callback cannot fail
+  --> ffi_types.ray:25:33
+   |
+25 | foreign function failing(visit: (UserData) => Unit fails Text, data: UserData) from "c"
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: C has no errors to pass on: return a status
+
+error[ffi]: a length is an integer
+  --> ffi_types.ray:27:25
+   |
+27 | foreign function length(count: Float = other.length) from "c"
+   |                         ^^^^^
+   = help: write `count: Unsigned64 = data.length`
+
+error[ffi]: `from address` calls its first parameter
+  --> ffi_types.ray:29:23
+   |
+29 | foreign function call(value: Integer) from address
+   |                       ^^^^^
+   = help: make the first parameter `address: Address`
+
+error[ffi]: `Signed32` only exists at the C boundary
+  --> ffi_types.ray:31:23
+   |
+31 | function count(value: Signed32): Integer {
+   |                       ^^^^^^^^
+   = help: write `Integer` in Ray code
+
+error[permission]: missing permission `ffi`
+  --> ffi_types.ray:36:7
+   |
+36 |   _ = ffi.allocate<Integer>()
+   |       ^^^^^^^^^^^^^^^^^^^^^^^ this needs `ffi`
+   = note: a function declares everything it can touch
+   = help: add `uses ffi` to the signature
+   |
+35 | function missing()
+36 |   uses ffi {
+
+error[ffi]: write what to allocate, as in `ffi.allocate<Signed32>()`
+  --> ffi_types.ray:40:7
+   |
+40 |   _ = ffi.allocate()
+   |       ^^^^^^^^^^^^^^
+
+error[ffi]: only C knows how large this is: it cannot be allocated from Ray
+  --> ffi_types.ray:41:20
+   |
+41 |   _ = ffi.allocate<Handle>()
+   |                    ^^^^^^
+
+error[ffi]: C can only call a function that cannot fail, not `Integer`
+  --> ffi_types.ray:42:18
+   |
+42 |   _ = ffi.retain(3)
+   |                  ^
+
+error[type]: `Pointer<Handle>` has no method `read`
+  --> ffi_types.ray:44:18
+   |
+44 |   pointer.read().read()
+   |                  ^^^^
+   = help: the reference lists the methods of each type
+
+18 errors; `rayline check --fix` solves 1
+for more about an error: `rayline explain ffi`
