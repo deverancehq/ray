@@ -256,9 +256,10 @@ impl<'a> FnContext<'_, 'a> {
     ) -> Expr {
         let position = native.host.unwrap_or(0);
         let wanted = signature.params[position].0.clone();
-        let written = args.iter().find(|a| a.name.as_deref() == Some(&wanted)).or_else(|| args.get(position));
-        let hosts = self.require_network(written, wanted == "url", span);
         let skipped = usize::from(receiver.is_some());
+        let named = args.iter().find(|a| a.name.as_deref() == Some(&wanted));
+        let written = named.or_else(|| args.get(position - skipped).filter(|a| a.name.is_none()));
+        let hosts = self.require_network(written, &wanted, span);
         let mut values = self.arguments(name, &signature.params[skipped..], args, span, false);
         values.splice(0..0, receiver);
         let kind = ExprKind::Native { symbol: native.symbol, args: values, describe: Vec::new(), hosts: Some(hosts) };
@@ -269,7 +270,7 @@ impl<'a> FnContext<'_, 'a> {
 
     /// Checks a literal host now; returns the ones to enforce when it runs,
     /// empty when any is allowed.
-    fn require_network(&mut self, written: Option<&ast::Arg>, is_url: bool, span: Span) -> Vec<String> {
+    fn require_network(&mut self, written: Option<&ast::Arg>, param: &str, span: Span) -> Vec<String> {
         let allowed: Vec<String> = if self.uses.iter().any(|p| p.name == "network" && p.host.is_none()) {
             Vec::new()
         } else {
@@ -277,7 +278,10 @@ impl<'a> FnContext<'_, 'a> {
         };
         let host = written.and_then(|a| match &a.value.kind {
             ast::ExprKind::Text(segments) => match segments.first() {
-                Some(ast::TextSegment::Literal(s)) if is_url => perms::literal_host(s, segments.len() == 1),
+                Some(ast::TextSegment::Literal(s)) if param == "url" => perms::literal_host(s, segments.len() == 1),
+                Some(ast::TextSegment::Literal(s)) if segments.len() == 1 && param == "path" => {
+                    Some(format!("unix:{s}"))
+                }
                 Some(ast::TextSegment::Literal(s)) if segments.len() == 1 => Some(s.to_lowercase()),
                 _ => None,
             },
