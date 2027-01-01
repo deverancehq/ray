@@ -3,6 +3,10 @@ use ray_source::{Diagnostic, Span};
 
 pub(super) fn operator(file: u32, src: &str, pos: usize) -> Option<Diagnostic> {
     let rest = &src[pos..];
+    // Every token passes here: most start with none of these.
+    if !rest.starts_with(['=', '!', '&', '|', '+', '-', '*', '/', '%', '\'', '`']) {
+        return None;
+    }
     let at = |len: usize| Span::new(file, pos, pos + len);
     let error = |len: usize, message: &str| Diagnostic::error("syntax", at(len), message);
     for (written, right) in [("===", "=="), ("!==", "!=")] {
@@ -20,30 +24,28 @@ pub(super) fn operator(file: u32, src: &str, pos: usize) -> Option<Diagnostic> {
     if rest.starts_with('!') && !rest.starts_with("!=") {
         return Some(error(1, "Ray writes `not`, not `!`").help("write `not`").fix(at(1), "not "));
     }
-    // The variable on the left, when it is a plain one.
-    let line = src[..pos].rsplit('\n').next().unwrap_or("").trim();
-    let target = (!line.is_empty() && line.chars().all(|c| c.is_alphanumeric() || "_.[]".contains(c))).then_some(line);
-    let spaced = src[..pos].ends_with(' ');
-    for operator in ["+=", "-=", "*=", "/=", "%=", "++", "--"] {
-        if !rest.starts_with(operator) {
-            continue;
-        }
+    let assignments = ["+=", "-=", "*=", "/=", "%=", "++", "--"];
+    if let Some(operator) = assignments.into_iter().find(|operator| rest.starts_with(operator)) {
+        // The variable on the left, when it is a plain one.
+        let line = src[..pos].rsplit('\n').next().unwrap_or("").trim();
+        let plain = !line.is_empty() && line.chars().all(|c| c.is_alphanumeric() || "_.[]".contains(c));
+        let target = plain.then_some(line);
         let symbol = &operator[..1];
         let step = matches!(operator, "++" | "--");
         // `a - -b` and `x + +y` are written with a space; `x++` is not.
-        if step && (spaced || target.is_none()) {
-            continue;
+        if !(step && (src[..pos].ends_with(' ') || target.is_none())) {
+            let diagnostic =
+                error(2, &format!("Ray has no `{operator}`")).note("assignments are always written in full");
+            return Some(match target {
+                Some(target) if step => diagnostic
+                    .help(format!("write `{target} = {target} {symbol} 1`"))
+                    .fix(at(2), format!(" = {target} {symbol} 1")),
+                Some(target) => diagnostic
+                    .help(format!("write `{target} = {target} {symbol} value`"))
+                    .fix(at(2), format!("= {target} {symbol}")),
+                None => diagnostic.help(format!("write `name = name {symbol} value`")),
+            });
         }
-        let diagnostic = error(2, &format!("Ray has no `{operator}`")).note("assignments are always written in full");
-        return Some(match target {
-            Some(target) if step => diagnostic
-                .help(format!("write `{target} = {target} {symbol} 1`"))
-                .fix(at(2), format!(" = {target} {symbol} 1")),
-            Some(target) => diagnostic
-                .help(format!("write `{target} = {target} {symbol} value`"))
-                .fix(at(2), format!("= {target} {symbol}")),
-            None => diagnostic.help(format!("write `name = name {symbol} value`")),
-        });
     }
     if rest.starts_with('\'') || rest.starts_with('`') {
         let quote = rest.chars().next()?;
