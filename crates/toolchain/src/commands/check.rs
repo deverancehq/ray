@@ -71,7 +71,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         let skipped =
             input.unchanged.iter().filter(|&&m| Some(input.modules[m].package) != input.library_package).count();
         let total = input.modules.iter().filter(|m| Some(m.package) != input.library_package).count();
-        let clean = diagnostics.is_empty() && tasks.is_empty();
+        let clean = diagnostics.is_empty() && tasks.iter().all(|(_, found)| found.is_empty());
         if clean && file.is_none() && !fix && !no_cache {
             // A prepared target already carries the stamp.
             let stamp = tasks_stamp(&target.root);

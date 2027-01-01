@@ -423,7 +423,8 @@ fn check_covers_the_tasks_of_a_project() {
     sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
     sandbox.write("source/main.ray", "function main() {}\n");
     sandbox.write("tasks/seed.ray", "function main() {}\n");
-    assert!(sandbox.rayline(".", &["check"]).status.success());
+    let passed = sandbox.rayline(".", &["check"]);
+    assert!(passed.status.success() && text(&passed).contains("no errors"), "{}", text(&passed));
     // Breaking only the task must not be answered from the saved state.
     sandbox.write("tasks/seed.ray", "function main() {\n  missing()\n}\n");
     for _ in 0..2 {
