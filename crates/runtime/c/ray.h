@@ -153,7 +153,21 @@ size_t ray_decimal_format(char *out, Val v);
 void ray_sample_begin(void);
 void ray_sample_end(void);
 const char *ray_sample_used(char *out, size_t room);
+void ray_sample_small(int size, int attempt);
+void ray_sample_restore(const char *described);
+void ray_diagnose_footer(const char *line);
 bool ray_test_failed(void);
+/* What a failed test says (diagnose.c). */
+void ray_diagnose_reset(void);
+const char *ray_diagnose_text(size_t *length);
+Buffer ray_diagnose_take(void);
+void ray_diagnose_put(Buffer kept);
+void ray_test_remark(const char *text);
+void ray_diagnose(const char *message, const char *path, int64_t line, int64_t column, int64_t length);
+void ray_diagnose_panic(const char *message, const char *at);
+void ray_test_mark_failed(void);
+/* Set while a test can take a panic as a result. */
+extern bool ray_panic_captured;
 _Noreturn void ray_permission_denied(const char *permission, const char *what, const char *value, const char *at);
 
 /* system.c */

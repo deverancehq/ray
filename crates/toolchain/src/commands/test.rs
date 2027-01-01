@@ -31,6 +31,13 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 options.no_cache = true;
                 at += 1;
             }
+            // Read by the test binary; 0 is no limit.
+            "--timeout" => {
+                let seconds = args.get(at + 1).filter(|s| s.parse::<u32>().is_ok());
+                let Some(seconds) = seconds else { return Err("`--timeout` needs a number of seconds".into()) };
+                std::env::set_var("RAY_TEST_TIMEOUT", seconds);
+                at += 1;
+            }
             "--only" => {
                 let Some(name) = args.get(at + 1) else {
                     return Err("`--only` needs the name of a test; usage: `rayline test --only <name>`".into());
@@ -176,6 +183,11 @@ fn merge_human(output: &str, cached: &[String]) -> String {
     merged
 }
 
+/// `--only` names a test, or a suite for all of it.
+fn selects(wanted: &str, name: &str) -> bool {
+    name.strip_prefix(wanted).is_some_and(|rest| rest.is_empty() || rest.starts_with(": "))
+}
+
 pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let options = parse(args)?;
     let recipe = test_cache::recipe();
@@ -219,7 +231,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         None
     } else {
         for name in &options.only {
-            if !infos.iter().any(|info| &info.name == name) {
+            if !infos.iter().any(|info| selects(name, &info.name)) {
                 let message = format!("there is no test \"{name}\"");
                 if options.json {
                     super::emit_json(json!({
@@ -238,7 +250,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     };
 
     let considered: Vec<&TestInfo> =
-        infos.iter().filter(|info| only.as_ref().is_none_or(|names| names.contains(&info.name))).collect();
+        infos.iter().filter(|info| only.as_ref().is_none_or(|names| names.iter().any(|n| selects(n, &info.name)))).collect();
     let mut verdicts = if no_cache { BTreeSet::new() } else { test_cache::load_verdicts(&target.root) };
     let use_cache = !no_cache && !options.all && only.is_none();
     let cached: Vec<bool> =

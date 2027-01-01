@@ -1,7 +1,10 @@
 /* Panics, unhandled errors and test results. */
+#include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "ray.h"
 
 _Thread_local jmp_buf *ray_recovery;
@@ -42,9 +45,13 @@ static void unwind_frames(void) {
     }
 }
 
+bool ray_panic_captured;
+
 _Noreturn void ray_panic(const char *message, const char *at) {
     fflush(stdout);
-    fprintf(stderr, "panic: %s%s%s\n", message, *at ? " at " : "", at);
+    /* A test reports it with the rest of what it found. */
+    if (ray_panic_captured) ray_diagnose_panic(message, at);
+    else fprintf(stderr, "panic: %s%s%s\n", message, *at ? " at " : "", at);
     unwind_frames();
     if (ray_recovery) longjmp(*ray_recovery, 1);
     _Exit(101);
@@ -77,8 +84,6 @@ void ray_unhandled(Val error, const RayType *t) {
 static int passed, failed;
 static bool current_failed;
 static const char *current;
-static char *failure_text;
-static size_t failure_len, failure_cap;
 
 static const char *test_report_file(void) { return getenv("RAY_TEST_REPORT"); }
 static const char *test_results_file(void) { return getenv("RAY_TEST_RESULTS"); }
@@ -157,70 +162,25 @@ static bool test_allowed(const char *name) {
     return false;
 }
 
-static void add_failure(const char *at, const char *text, size_t length) {
-    size_t need = strlen(at) + 2 + length + 2;
-    if (failure_len + need + 1 > failure_cap) {
-        size_t cap = failure_cap ? failure_cap * 2 : 256;
-        while (cap < failure_len + need + 1) cap *= 2;
-        char *next = realloc(failure_text, cap);
-        if (!next) return;
-        failure_text = next;
-        failure_cap = cap;
-    }
-    if (failure_len) failure_text[failure_len++] = '\n';
-    memcpy(failure_text + failure_len, at, strlen(at));
-    failure_len += strlen(at);
-    failure_text[failure_len++] = ':';
-    failure_text[failure_len++] = ' ';
-    memcpy(failure_text + failure_len, text, length);
-    failure_len += length;
-    failure_text[failure_len] = 0;
-}
+void ray_test_mark_failed(void) { current_failed = true; }
 
 bool ray_test_failed(void) { return current_failed; }
 
-void ray_test_begin(const char *name) {
+static void begin(const char *name) {
     ray_sample_begin();
     current = name;
     current_failed = false;
-    failure_len = 0;
-    if (failure_text) failure_text[0] = 0;
+    ray_diagnose_reset();
 }
 
-static void fail_header(const char *at) {
-    fflush(stdout);
-    if (!current_failed) printf("FAIL   %s\n", current);
-    current_failed = true;
-    printf("       %s: ", at);
-}
-
-void ray_test_fail(const char *message, const char *at) {
-    if (test_json()) {
-        current_failed = true;
-        add_failure(at, message, strlen(message));
-        return;
-    }
-    fail_header(at);
-    printf("%s\n", message);
-}
-
-void ray_test_error(Val error, const RayType *t, const char *at) {
-    if (test_json()) {
-        current_failed = true;
-        Val text = ray_show(error, t);
-        Buffer message = {0};
-        ray_buffer_str(&message, "unhandled error: ");
-        ray_buffer_add(&message, PTR(Text, text)->data, (size_t)PTR(Text, text)->len);
-        add_failure(at, message.data ? message.data : "unhandled error", message.len);
-        ray_free(message.data);
-        ray_release(text, &ray_type_text);
-        ray_release(error, t);
-        return;
-    }
-    fail_header(at);
-    fputs("unhandled error: ", stdout);
-    print_value(stdout, error, t);
-    fputc('\n', stdout);
+void ray_test_error(Val error, const RayType *t, const char *path, int64_t line, int64_t column, int64_t length) {
+    Val text = ray_show(error, t);
+    Buffer message = {0};
+    ray_buffer_str(&message, "unhandled error: ");
+    ray_buffer_add(&message, PTR(Text, text)->data, (size_t)PTR(Text, text)->len);
+    ray_diagnose(message.data, path, line, column, length);
+    ray_free(message.data);
+    ray_release(text, &ray_type_text);
     ray_release(error, t);
 }
 
@@ -244,37 +204,107 @@ static void write_result(FILE *out, const char *name, bool failed) {
     fputs("{\"name\":", out);
     write_json_string(out, name ? name : "", name ? strlen(name) : 0);
     fprintf(out, ",\"status\":\"%s\",\"message\":", failed ? "failed" : "passed");
-    write_json_string(out, failure_text ? failure_text : "", failure_len);
+    size_t length;
+    const char *text = ray_diagnose_text(&length);
+    write_json_string(out, text, length);
     fputs("}\n", out);
+}
+
+static char deadline_message[1024];
+
+static void expired(int signal_number) {
+    (void)signal_number;
+    const char *path = test_report_file();
+    int out = path ? open(path, O_WRONLY | O_APPEND | O_CREAT, 0644) : 1;
+    if (out >= 0 && write(out, deadline_message, strlen(deadline_message)) < 0) _exit(1);
+    _exit(1);
+}
+
+/* A test that does not end takes the run with it, saying which it was. A null
+ * name calls it off. */
+static void deadline(const char *name) {
+    alarm(0);
+    if (!name) return;
+    const char *set = getenv("RAY_TEST_TIMEOUT");
+    unsigned seconds = set ? (unsigned)strtoul(set, 0, 10) : 60;
+    if (!seconds) return;
+    char plain[256];
+    size_t n = 0;
+    for (const char *c = name; *c && n + 1 < sizeof plain; c++) plain[n++] = *c == '"' || *c == '\\' ? ' ' : *c;
+    plain[n] = 0;
+    const char *format = test_report_file()
+        ? "{\"name\":\"%s\",\"status\":\"failed\",\"message\":\"error: the test ran for more than %u s\"}\n"
+        : "FAIL   %s\n       error: the test ran for more than %u s\n"
+          "         = the run stops here; `rayline test --timeout n` changes the limit\n";
+    snprintf(deadline_message, sizeof deadline_message, format, plain, seconds);
+    signal(SIGALRM, expired);
+    alarm(seconds);
+}
+
+/* One run of the body; a panic ends it and is part of what it found. */
+static void attempt(int64_t (*run)(void)) {
+    jmp_buf back;
+    if (!setjmp(back)) {
+        ray_recovery = &back;
+        ray_panic_captured = true;
+        run();
+    }
+    ray_panic_captured = false;
+    ray_recovery = 0;
+    ray_substitutes_reset();
+}
+
+/* A test with parameters that failed is tried with ever larger small values,
+ * so that what is shown is as little as fails. */
+static void shrink(int64_t (*run)(void)) {
+    enum { SIZES = 12, TRIES = 40 };
+    char first[1024], line[1024];
+    if (!ray_sample_used(first, sizeof first)) return;
+    Buffer kept = ray_diagnose_take();
+    for (int size = 0; size < SIZES; size++) {
+        for (int i = 0; i < TRIES; i++) {
+            current_failed = false;
+            ray_sample_small(size, i);
+            attempt(run);
+            if (current_failed && ray_sample_used(line, sizeof line)) {
+                ray_free(kept.data);
+                ray_test_remark(line);
+                return;
+            }
+            ray_diagnose_reset();
+        }
+    }
+    current_failed = true;
+    ray_sample_restore(first);
+    ray_diagnose_put(kept);
 }
 
 void ray_test_run(const char *name, int64_t (*run)(void)) {
     if (!test_allowed(name)) return;
-    ray_test_begin(name);
-    jmp_buf back;
-    if (setjmp(back)) {
-        if (test_json()) {
-            current_failed = true;
-            add_failure("test", "panicked", 8);
-        } else {
-            fail_header("test");
-            puts("panicked");
-        }
-    } else {
-        ray_recovery = &back;
-        run();
-    }
-    ray_recovery = 0;
-    ray_substitutes_reset();
+    begin(name);
+    deadline(name);
+    attempt(run);
+    if (current_failed) shrink(run);
+    deadline(0);
     ray_test_end();
+}
+
+/* The human report: every line of the diagnostics, under the name. */
+static void print_failure(void) {
+    size_t length;
+    const char *text = ray_diagnose_text(&length);
+    printf("FAIL   %s\n", current);
+    for (size_t at = 0; at < length;) {
+        const char *end = memchr(text + at, '\n', length - at);
+        size_t n = end ? (size_t)(end - text - at) : length - at;
+        printf("       %.*s\n", (int)n, text + at);
+        at += n + 1;
+    }
 }
 
 void ray_test_end(void) {
     char line[1024];
-    const char *sample = current_failed ? ray_sample_used(line, sizeof line) : 0;
-    if (sample && test_json()) add_failure("test", sample, strlen(sample));
-    else if (sample) printf("       %s\n", sample);
-    ray_sample_end();
+    if (current_failed && ray_sample_used(line, sizeof line)) ray_diagnose_footer(line);
     if (current_failed) failed++;
     else passed++;
     const char *path = test_report_file();
@@ -285,7 +315,7 @@ void ray_test_end(void) {
             fclose(out);
         }
     } else if (current_failed) {
-        /* The human report was already written while the test ran. */
+        print_failure();
     } else {
         printf("ok     %s\n", current);
     }
@@ -297,6 +327,9 @@ void ray_test_end(void) {
             fclose(out);
         }
     }
+    fflush(stdout);
+    ray_sample_end();
+    ray_diagnose_reset();
 }
 
 int ray_test_summary(void) {

@@ -384,8 +384,10 @@ impl<'e, 'a> Lowering<'e, 'a> {
             }
             Mode::Test => {
                 let descriptor = self.emitter.descriptor(ty);
-                let at = self.location(span);
-                self.call_void("ray_test_error", &[("i64", error), ("ptr", &descriptor), ("ptr", &at)]);
+                let place = self.place_args(span);
+                let mut args = vec![("i64", error), ("ptr", descriptor.as_str())];
+                args.extend(place.iter().map(|(t, v)| (*t, v.as_str())));
+                self.call_void("ray_test_error", &args);
                 "0"
             }
             Mode::Task => {

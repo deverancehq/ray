@@ -1,7 +1,7 @@
 //! Statements and control flow.
 use crate::function::{Loop, Lowering, Mode};
 use crate::place::Change;
-use ray_hir::{Block, Expr, LocalId, Stmt, Type};
+use ray_hir::{BinaryOp, ExprKind, Block, Expr, LocalId, Stmt, Type};
 use ray_source::Span;
 
 impl Lowering<'_, '_> {
@@ -185,6 +185,39 @@ impl Lowering<'_, '_> {
     }
 
     fn expect(&mut self, cond: &Expr, span: Span) {
+        // `a and b` is both: each is checked, and the one that fails is shown.
+        if let ExprKind::Binary { op: BinaryOp::And, left, right } = &cond.kind {
+            self.expect(left, left.span);
+            self.expect(right, right.span);
+            return;
+        }
+        // A comparison shows what each side was.
+        if let ExprKind::Binary { op, left, right } = &cond.kind {
+            use ray_hir::BinaryOp::*;
+            if matches!(op, Equal | NotEqual | Less | LessEqual | Greater | GreaterEqual) {
+                let mark = self.temps.len();
+                let l = self.value(left);
+                self.push_temp(&l, &left.ty);
+                let r = self.value(right);
+                self.push_temp(&r, &right.ty);
+                let c = self.binary(*op, &l, &r, &left.ty, cond.span);
+                self.drop_temps(mark);
+                let (ok, bad) = (self.body.label("ok"), self.body.label("bad"));
+                self.body.branch_nonzero(&c, &ok, &bad);
+                self.body.start(&bad);
+                self.note("left", left, &l);
+                self.note("right", right, &r);
+                self.release(&l, &left.ty);
+                self.release(&r, &right.ty);
+                self.test_failure("`expect` failed", span);
+                // The block after an exit still has to end somewhere.
+                self.body.jump(&ok);
+                self.body.start(&ok);
+                self.release(&l, &left.ty);
+                self.release(&r, &right.ty);
+                return;
+            }
+        }
         let c = self.value(cond);
         let (ok, bad) = (self.body.label("ok"), self.body.label("bad"));
         self.body.branch_nonzero(&c, &ok, &bad);
@@ -194,10 +227,48 @@ impl Lowering<'_, '_> {
         self.body.start(&ok);
     }
 
+    /// `path, line, column, length` of what is written at `span`, for a
+    /// diagnostic of a test.
+    fn place_of(&mut self, span: Span) -> (String, u32, u32, u32) {
+        let Some(position) = self.emitter.position else {
+            let at = (self.emitter.location)(span);
+            let (path, line) = at.rsplit_once(':').unwrap_or((&at, "0"));
+            let path = self.emitter.module.cstring(path);
+            return (path, line.parse().unwrap_or(0), 0, 0);
+        };
+        let (path, line, column) = position(span);
+        let (_, last, end) = position(Span { start: span.end, ..span });
+        // What goes over several lines is marked to the end of the first.
+        let length = if last == line { end.saturating_sub(column) } else { 200 };
+        (self.emitter.module.cstring(&path), line, column, length)
+    }
+
+    pub(crate) fn place_args(&mut self, span: Span) -> [(&'static str, String); 4] {
+        let (path, line, column, length) = self.place_of(span);
+        [("ptr", path), ("i64", line.to_string()), ("i64", column.to_string()), ("i64", length.to_string())]
+    }
+
+    /// `= `total` is 7` under the next diagnostic.
+    fn note(&mut self, fallback: &str, written: &Expr, value: &str) {
+        // A literal is already in the line shown.
+        use ExprKind as E;
+        if matches!(written.kind, E::Integer(_) | E::Decimal(_) | E::Float(_) | E::Boolean(_) | E::Text(_) | E::None) {
+            return;
+        }
+        let place = self.place_args(written.span);
+        let fallback = self.emitter.module.cstring(fallback);
+        let descriptor = self.emitter.descriptor(&written.ty);
+        let mut args: Vec<(&str, &str)> = place.iter().map(|(t, v)| (*t, v.as_str())).collect();
+        args.extend([("ptr", fallback.as_str()), ("i64", value), ("ptr", descriptor.as_str())]);
+        self.call_void("ray_test_note", &args);
+    }
+
     fn test_failure(&mut self, message: &str, span: Span) {
         let message = self.emitter.module.cstring(message);
-        let at = self.location(span);
-        self.call_void("ray_test_fail", &[("ptr", &message), ("ptr", &at)]);
+        let place = self.place_args(span);
+        let mut args = vec![("ptr", message.as_str())];
+        args.extend(place.iter().map(|(t, v)| (*t, v.as_str())));
+        self.call_void("ray_diagnose", &args);
         self.exit("0");
     }
 
@@ -206,6 +277,9 @@ impl Lowering<'_, '_> {
         let (failed, passed, done) = (self.body.label("failed"), self.body.label("passed"), self.body.label("done"));
         self.body.branch_nonzero(&error, &failed, &passed);
         self.body.start(&passed);
+        if call.ty != Type::Unit {
+            self.note("the result", call, &result);
+        }
         self.release(&result, &call.ty);
         self.test_failure("expected an error, but the call succeeded", span);
         self.body.jump(&done);
@@ -218,7 +292,10 @@ impl Lowering<'_, '_> {
         self.body.branch(&right, &same, &wrong);
         self.body.start(&wrong);
         let ty = call.fails.clone().unwrap_or(Type::Unknown);
-        self.propagate(&error, &ty, span);
+        let shown = Expr { ty: ty.clone(), ..call.clone() };
+        self.note("the error", &shown, &error);
+        self.release(&error, &ty);
+        self.test_failure("the call failed with another error", span);
         self.body.jump(&same);
         self.body.start(&same);
         self.release(&error, &ty);

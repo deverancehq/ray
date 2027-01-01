@@ -156,4 +156,17 @@ pub struct Function {
     /// A function implemented by a C library through FFI.
     pub foreign: Option<Foreign>,
     pub body: Block,
+    /// The `suite` a test is written in.
+    pub suite: Option<Box<Suite>>,
+}
+
+/// `suite "name" with ... uses ... { test ... }`. Each of its tests holds its
+/// name, substitutes and permissions, so that nothing else has to know suites.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Suite {
+    pub name_span: Span,
+    pub span: Span,
+    /// How many leading substitutes and permissions of a test are the suite's.
+    pub with: usize,
+    pub uses: usize,
 }

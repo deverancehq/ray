@@ -105,6 +105,10 @@ public function parse(source: Text): Module fails Failure {
   while not parser.ended() {
     if parser.peekIs("import") {
       imports.push(try importLine(mutable parser))
+    } else if isName(parser.current().kind, word: "suite") and isQuoted(parser.ahead(1)) {
+      for entry in try suite(mutable parser) {
+        items.push(entry)
+      }
     } else {
       items.push(try item(mutable parser))
     }
@@ -568,6 +572,52 @@ function functionDeclaration(mutable parser: Parser, native_: Boolean): Function
     body = try block(mutable parser)
   }
   return FunctionDeclaration(name: name.name, typeParams: generics, bounds: bounds, params: params, ret: ret, raises: fails_, permits: uses_, failsAt: failsAt, signatureEnd: signatureEnd, native_: native_, body: body)
+}
+
+function isQuoted(kind: Kind): Boolean {
+  return match kind {
+    Quoted(_) => true
+    _ => false
+  }
+}
+
+/// `suite "name" { test ... }`: each test takes the name, substitutes and
+/// permissions of its suite.
+function suite(mutable parser: Parser): List<Item> fails Failure {
+  _ = advance(mutable parser)
+  token = advance(mutable parser)
+  name = try literalText(parser, kind: token.kind)
+  mutable substitutes: List<Statement> = []
+  if isName(parser.current().kind, word: "with") {
+    _ = advance(mutable parser)
+    while true {
+      value = try headed(mutable parser)
+      substitutes.push(Statement(kind: Provide(value: value), span: value.span))
+      if not parser.eat(",") {
+        break
+      }
+    }
+  }
+  uses_ = try permissions(mutable parser)
+  try parser.demand("\{")
+  mutable tests: List<Item> = []
+  while not parser.eat("\}") {
+    begin = parser.start()
+    doc = parser.documentation(begin)
+    try parser.demand("test")
+    written = try testDeclaration(mutable parser)
+    mutable statements = substitutes
+    for statement in written.body.statements {
+      statements.push(statement)
+    }
+    mutable permits = uses_
+    for permission in written.permits {
+      permits.push(permission)
+    }
+    whole = written.with(name: "{name}: {written.name}", permits: permits, body: written.body.with(statements: statements))
+    tests.push(Item(public_: false, doc: doc, kind: TestItem(function_: whole), span: parser.from(begin)))
+  }
+  return tests
 }
 
 function testDeclaration(mutable parser: Parser): FunctionDeclaration fails Failure {

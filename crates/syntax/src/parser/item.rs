@@ -1,7 +1,7 @@
 use super::{Parser, Result};
 use crate::ast::*;
 use crate::TokenKind;
-use ray_source::Diagnostic;
+use ray_source::{Diagnostic, Span};
 
 impl Parser<'_> {
     pub(super) fn top_level(&mut self, module: &mut Module) -> Result<()> {
@@ -45,6 +45,13 @@ impl Parser<'_> {
             && matches!(self.peek_at(1), TokenKind::Keyword("function"));
         if substitute {
             self.advance();
+        }
+        // `suite` is a word only here, followed by the name in quotes.
+        if !public
+            && matches!(self.peek(), TokenKind::Ident(w) if w == "suite")
+            && matches!(self.peek_at(1), TokenKind::Text(_))
+        {
+            return self.suite(module, start);
         }
         // Words only here, so that they stay free as names elsewhere.
         let interface = matches!(self.peek(), TokenKind::Ident(w) if w == "interface")
@@ -370,11 +377,13 @@ impl Parser<'_> {
             substitute: false,
             foreign,
             body,
+            suite: None,
         })
     }
 
-    fn test(&mut self) -> Result<Function> {
-        let name_span = self.span();
+    /// The name of a test or a suite: a text without interpolation.
+    fn title(&mut self) -> Result<(String, Span)> {
+        let span = self.span();
         let name = match self.peek().clone() {
             TokenKind::Text(parts) => match parts.as_slice() {
                 [crate::TextPart::Literal(s)] => s.clone(),
@@ -383,10 +392,11 @@ impl Parser<'_> {
             _ => return Err(self.error("expected the test name in quotes")),
         };
         self.advance();
-        // Parameters are generated: the test runs once for each set.
-        let params = if self.is("(") { self.params()? } else { Vec::new() };
-        let mut signature_end = self.previous_span().end;
-        // `with a(), b()`: the substitutes, kept as the first statements.
+        Ok((name, span))
+    }
+
+    /// `with a(), b()`: the substitutes, as the statements they become.
+    fn provided(&mut self) -> Result<Vec<Stmt>> {
         let mut provided = Vec::new();
         if matches!(self.peek(), TokenKind::Ident(w) if w == "with") {
             self.advance();
@@ -398,6 +408,46 @@ impl Parser<'_> {
                 }
             }
         }
+        Ok(provided)
+    }
+
+    fn suite(&mut self, module: &mut Module, start: Span) -> Result<()> {
+        self.advance();
+        let (name, name_span) = self.title()?;
+        let with = self.provided()?;
+        let mut unused = 0;
+        let uses = self.uses(&mut unused)?;
+        self.expect("{")?;
+        let first = module.items.len();
+        while !self.eat("}") {
+            let from = self.span();
+            let doc = self.doc_before(from.start);
+            if !self.eat("test") {
+                return Err(self.error("a suite holds tests").help("write `test \"name\" { ... }`"));
+            }
+            let mut test = self.test()?;
+            test.name = format!("{name}: {}", test.name);
+            test.body.stmts.splice(0..0, with.iter().cloned());
+            test.uses.splice(0..0, uses.iter().cloned());
+            test.suite = Some(Box::new(Suite { name_span, span: from, with: with.len(), uses: uses.len() }));
+            let span = from.to(self.previous_span());
+            module.items.push(Item { public: false, doc, kind: ItemKind::Test(test), span });
+        }
+        let whole = start.to(self.previous_span());
+        for item in &mut module.items[first..] {
+            if let ItemKind::Test(Function { suite: Some(suite), .. }) = &mut item.kind {
+                suite.span = whole;
+            }
+        }
+        Ok(())
+    }
+
+    fn test(&mut self) -> Result<Function> {
+        let (name, name_span) = self.title()?;
+        // Parameters are generated: the test runs once for each set.
+        let params = if self.is("(") { self.params()? } else { Vec::new() };
+        let mut signature_end = self.previous_span().end;
+        let provided = self.provided()?;
         if !provided.is_empty() {
             signature_end = self.previous_span().end;
         }
@@ -419,6 +469,7 @@ impl Parser<'_> {
             substitute: false,
             foreign: None,
             body,
+            suite: None,
         })
     }
 

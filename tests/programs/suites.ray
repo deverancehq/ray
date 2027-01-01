@@ -1,0 +1,37 @@
+import console
+import time
+
+function total(values: List<Integer>): Integer {
+  mutable sum = 0
+  for value in values {
+    sum = sum + value
+  }
+  return sum
+}
+
+// The cart, with a clock that does not move.
+suite "cart" with time.fixed(time.Instant(5000)) {
+  test "adds" {
+    expect total([1, 2]) == 3
+  }
+
+  // Each test takes the substitutes of the suite.
+  test "has the time of the suite" (extra: Integer) {
+    expect Integer(time.now()) == 5000 and extra == extra
+  }
+}
+
+suite "empty values" uses console {
+  test "nothing" {
+    console.write("in a suite")
+    expect total([]) == 0
+  }
+}
+
+test "outside" {
+  expect total([4]) == 4
+}
+
+function main() uses console {
+  console.write(total([1, 2, 3]))
+}

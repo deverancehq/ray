@@ -10,6 +10,7 @@ enum { CASES = 100, ATTEMPTS = 1000, DEPTH = 4 };
 static uint64_t state;
 static int current;
 static Buffer used; /* `a = 1, b = "x"` of the case being run */
+static int limit = -1; /* how large a value may be while looking for a small failure */
 
 /* The name is part of the message, not where the panic happened. */
 static _Noreturn void panic_for(const char *message, const char *name) {
@@ -29,6 +30,7 @@ static int64_t below(int64_t bound) { return (int64_t)(next() % (uint64_t)bound)
 
 /* Mostly small, with the edges now and then. */
 static int64_t whole(void) {
+    if (limit >= 0) return below(2 * limit + 1) - limit;
     static const int64_t edges[] = { 0, 1, -1, 2, INT64_MAX, INT64_MIN };
     switch (below(8)) {
     case 0: return edges[below(sizeof edges / sizeof *edges)];
@@ -42,7 +44,8 @@ static Val text(void) {
     static const char *const pieces[] = { "a", "b", "z", "A", "0", "7", " ", "-", "_", "@", ".", "\"", "\\", "\n",
                                           "ñ", "é", "€", "🌹" };
     Buffer out = {0};
-    for (int64_t i = below(4) ? below(8) : below(40); i > 0; i--)
+    int64_t length = limit >= 0 ? below(limit + 1) : below(4) ? below(8) : below(40);
+    for (int64_t i = length; i > 0; i--)
         ray_buffer_str(&out, pieces[below(sizeof pieces / sizeof *pieces)]);
     Val made = ray_text(out.data ? out.data : "", (int64_t)out.len);
     ray_free(out.data);
@@ -52,7 +55,7 @@ static Val text(void) {
 /* Bytes have the layout of a text. */
 static Val bytes(void) {
     Buffer out = {0};
-    for (int64_t i = below(4) ? below(8) : below(40); i > 0; i--) {
+    for (int64_t i = limit >= 0 ? below(limit + 1) : below(4) ? below(8) : below(40); i > 0; i--) {
         char byte = (char)below(256);
         ray_buffer_add(&out, &byte, 1);
     }
@@ -83,14 +86,15 @@ static int64_t ending(const RayType *t, int64_t tag) {
 static Val value(const RayType *t, int depth);
 
 static Val plain(const RayType *t, int depth) {
-    int64_t length = depth >= DEPTH ? 0 : below(5);
+    int64_t length = depth >= DEPTH ? 0 : below(limit >= 0 && limit < 4 ? limit + 1 : 5);
     switch (t->kind) {
     case K_INTEGER: return whole();
     case K_DECIMAL:
+        if (limit >= 0) return ray_decimal((__int128)whole() * 1000000000000000000);
         return ray_decimal(below(8) ? (__int128)(below(2000001) - 1000000) * 1000000000000000 : 0);
     case K_BOOLEAN: return below(2);
     case K_FLOAT: {
-        double x = below(8) ? (double)(below(2000001) - 1000000) / 1000.0 : 0.0;
+        double x = limit >= 0 ? (double)whole() : below(8) ? (double)(below(2000001) - 1000000) / 1000.0 : 0.0;
         Val bits;
         memcpy(&bits, &x, 8);
         return bits;
@@ -146,6 +150,7 @@ static Val value(const RayType *t, int depth) {
 void ray_sample_begin(void) {
     const char *seed = getenv("RAY_TEST_SEED");
     state = seed ? strtoull(seed, 0, 10) : 0;
+    limit = -1;
     ray_sample_end();
 }
 
@@ -180,9 +185,26 @@ void ray_sample_end(void) {
     current = 0;
 }
 
+/* The next run takes one case with values no larger than `size`. */
+void ray_sample_small(int size, int attempt) {
+    ray_sample_end();
+    limit = size;
+    state = (((uint64_t)size << 32) + (uint64_t)attempt + 1) * 0x9E3779B97F4A7C15ull;
+    current = CASES - 1;
+}
+
+/* Puts back what described a case, as `ray_sample_used` gave it. */
+void ray_sample_restore(const char *described) {
+    ray_sample_end();
+    ray_buffer_str(&used, described);
+    current = -1;
+}
+
 /* What the failing case was, or null for a test without parameters. */
 const char *ray_sample_used(char *out, size_t room) {
     if (!used.len) return 0;
-    snprintf(out, room, "case %d with %.*s", current, (int)used.len, used.data);
+    if (current < 0) snprintf(out, room, "%.*s", (int)used.len, used.data);
+    else if (limit >= 0) snprintf(out, room, "smallest failing case found: %.*s", (int)used.len, used.data);
+    else snprintf(out, room, "case %d with %.*s", current, (int)used.len, used.data);
     return out;
 }

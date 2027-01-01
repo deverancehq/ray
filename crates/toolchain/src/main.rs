@@ -15,7 +15,7 @@ const HELP: &str = "rayline: toolchain for Ray
   build [file] [--json] [-o path] [--explain-cost]
                             builds the optimised binary
   test [file] [--json] [--all | --all-reaching] [--no-cache]
-       [--only name]... [--seed n]
+       [--only test|suite]... [--seed n] [--timeout s]
                             runs affected tests; pure unchanged ones use cache
   format [--check]          formats the code
   doc [name]                signatures and documentation

@@ -21,14 +21,34 @@ impl Printer<'_> {
             }
             self.end_line(import.span.end);
         }
+        let suite_of = |item: &Item| match &item.kind {
+            ItemKind::Test(Function { suite: Some(suite), .. }) => Some((**suite).clone()),
+            _ => None,
+        };
+        // Where the open suite started.
+        let mut open: Option<Suite> = None;
         for (i, item) in module.items.iter().enumerate() {
+            let suite = suite_of(item);
+            let starts = |open: &Option<Suite>| open.as_ref().map(|g| g.span.start);
+            let joins = suite.as_ref().map(|g| g.span.start) == starts(&open);
+            if let Some(done) = open.take_if(|_| !joins) {
+                self.close_suite(done.span.end);
+            }
             // Constants written together stay together.
             let grouped = i > 0
                 && matches!(item.kind, ItemKind::Constant { .. })
                 && matches!(module.items[i - 1].kind, ItemKind::Constant { .. })
                 && self.slice(module.items[i - 1].span.to(item.span)).matches("\n\n").count() == 0;
+            let first = suite.is_some() && !joins;
             if (i > 0 || !module.imports.is_empty()) && !grouped {
                 self.separate();
+            }
+            if let (true, Some(suite), ItemKind::Test(f)) = (first, &suite, &item.kind) {
+                self.flush(suite.span.start);
+                self.newline();
+                self.open_suite(f, suite);
+                self.indent += 1;
+                open = Some(suite.clone());
             }
             // The blank line belongs before the comments of the item.
             self.flush(item.span.start);
@@ -51,6 +71,9 @@ impl Printer<'_> {
                 ItemKind::Test(f) => self.test(f),
             }
             self.end_line(item.span.end);
+        }
+        if let Some(done) = open {
+            self.close_suite(done.span.end);
         }
     }
 
@@ -273,6 +296,36 @@ impl Printer<'_> {
         }
     }
 
+    fn close_suite(&mut self, end: u32) {
+        self.newline();
+        self.flush(end);
+        self.indent -= 1;
+        self.newline();
+        self.push("}");
+        self.end_line(end);
+    }
+
+    /// `suite "name" with ... uses ... {`, from what its first test holds.
+    fn open_suite(&mut self, f: &Function, suite: &Suite) {
+        self.push(&format!("suite {} ", self.slice(suite.name_span)));
+        let provided = f.body.stmts.iter().take(suite.with).filter_map(|s| match &s.kind {
+            StmtKind::With(value) => Some(value),
+            _ => None,
+        });
+        for (index, value) in provided.enumerate() {
+            self.push(if index == 0 { "with " } else { ", " });
+            self.expr(value);
+        }
+        if suite.with > 0 {
+            self.push(" ");
+        }
+        if suite.uses > 0 {
+            self.uses(&f.uses[..suite.uses]);
+            self.push(" ");
+        }
+        self.push("{");
+    }
+
     fn test(&mut self, f: &Function) {
         let name = self.slice(f.name_span);
         self.push(&format!("test {name} "));
@@ -289,6 +342,7 @@ impl Printer<'_> {
             );
             self.push(" ");
         }
+        let (with, uses) = f.suite.as_ref().map_or((0, 0), |g| (g.with, g.uses));
         let provided: Vec<&Expr> = f
             .body
             .stmts
@@ -297,6 +351,7 @@ impl Printer<'_> {
                 StmtKind::With(value) => Some(value),
                 _ => None,
             })
+            .skip(with)
             .collect();
         // A comment among the substitutes needs one line for each.
         let commented = !provided.is_empty() && self.has_comments_before(f.body.span.start);
@@ -322,8 +377,8 @@ impl Printer<'_> {
                 self.push(" ");
             }
         }
-        if !f.uses.is_empty() {
-            self.uses(&f.uses);
+        if f.uses.len() > uses {
+            self.uses(&f.uses[uses..]);
             self.push(" ");
         }
         self.block(&f.body);
