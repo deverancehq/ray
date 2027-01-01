@@ -30,6 +30,44 @@ public function copy(from: Text, to: Text) fails Error uses files {
   try writeBytes(path: to, content: content)
 }
 
+/// An open file, read and written by parts. It closes when nothing holds it.
+public native type File
+
+/// Opens an existing file for reading.
+public native function open(path: Text): File fails Error uses files
+
+/// Creates the file, or empties it, and opens it for writing.
+public native function create(path: Text): File fails Error uses files
+
+/// Opens for writing at the end, creating the file if needed.
+public native function openAppend(path: Text): File fails Error uses files
+
+/// Opens for reading and writing without emptying, creating the file if needed.
+public native function openUpdate(path: Text): File fails Error uses files
+
+/// Up to `limit` bytes, at most 64 MiB; `none` at the end.
+public native function readChunk(file: File, limit: Integer = 65536): Bytes? fails Error
+
+/// The next line without its ending; `none` at the end. A line of more than
+/// `limit` bytes is an error.
+public native function readLine(file: File, limit: Integer = 16777216): Text? fails Error
+
+public native function writeChunk(file: File, data: Bytes): Unit fails Error
+
+/// Writes the line and a newline.
+public native function writeLine(file: File, line: Text): Unit fails Error
+
+/// Goes to `position`, in bytes from the start.
+public native function seek(file: File, position: Integer): Unit fails Error
+
+public native function position(file: File): Integer fails Error
+
+/// The size of the whole file in bytes.
+public native function size(file: File): Integer fails Error
+
+/// Closes it now; using it afterwards fails.
+public native function close(file: File)
+
 /// In the `with` of a test: it runs inside a new directory holding `contents`,
 /// each path with what the file has. Only relative paths inside it work.
 public native substitute function temporary(contents: Map<Text, Text>) uses files

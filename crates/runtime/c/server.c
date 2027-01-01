@@ -50,6 +50,7 @@ static pthread_mutex_t listening_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void ask_to_stop(int number) {
     if (!__atomic_exchange_n(&asked_to_stop, 1, __ATOMIC_SEQ_CST)) return;
+    ray_leave_system();
     signal(number, SIG_DFL);
     raise(number);
 }
@@ -62,7 +63,7 @@ static void watch_signals(void) {
     for (int i = 0; !listening && i < 2; i++) {
         sigaction(stop_signals[i], 0, &before[i]);
         /* One that is ignored, as under `nohup`, stays ignored. */
-        if (before[i].sa_handler == SIG_DFL) sigaction(stop_signals[i], &stop, 0);
+        if (before[i].sa_handler == SIG_DFL || before[i].sa_handler == ray_end_signal) sigaction(stop_signals[i], &stop, 0);
     }
     listening++;
     pthread_mutex_unlock(&listening_lock);

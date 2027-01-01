@@ -733,6 +733,10 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 |---|---|---|
 | `console` | `write(value)`, `warn(value)`, `error(value)`, `readLine(): Text?` | `console` |
 | `files` | `read`, `readBytes`, `write(path:, content:)`, `writeBytes`, `append`, `copy(from:, to:)`, `exists`, `isDirectory`, `list`, `createDirectory`, `remove` | `files` |
+| `files` | `open`, `create`, `openAppend`, `openUpdate`; on a `File` `readChunk`, `readLine`, `writeChunk`, `writeLine`, `seek`, `position`, `size`, `close`; see [Files by parts](#files-by-parts) | `files` to open |
+| `process` | `run(program:, arguments:)`, `arguments()`, `exit(status)` | `process` |
+| `process` | `start(program:, arguments:)`; on a `Child` see [Live processes](#live-processes) | `process` to start |
+| `terminal` | `raw()`, `size()`; on a `RawMode` `readKey`, `close`; see [Raw terminal](#raw-terminal) | `console` |
 | `reflect` | `fields<T>()` | |
 | `paths` | `join(first:, second:)`, `name`, `parent`, `extension`, `isAbsolute` | |
 | `http` | `get(url)`, `post(url:, body:)`, `request(method:, url:, body:, headers:, timeout:)` | `network` |
@@ -765,7 +769,6 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `postgres` | `connect(...)`; `execute`, `executeWith`, `query`, `queryWith` | `network` to open |
 | `random` | `integer(minimum:, maximum:)`, `float`, `boolean`, `choose`, `shuffle` | `random` |
 | `environment` | `get(name)` | `environment` |
-| `process` | `run(program:, arguments:)`, `arguments`, `exit` | `process` |
 | `log` | `info` on standard output; `warning` and `error` on standard error | `console` |
 
 A call that returns nothing and can fail is written `try files.write(...)` on its own line. Errors are records of their library (`files.Error { path, message }`, `http.Error { status, message }`, `net.Error`, `json.Error`, `process.Error`, `time.Error`); naming one needs its import. `crypto` and TLS use the system's OpenSSL; `http` uses libcurl; `compression` uses zlib.
@@ -980,6 +983,64 @@ Reading past the end of a mapped file kills a process (`SIGBUS`), and whoever ho
 `sendWithDescriptors` passes copies of at most 253 descriptors, and needs at least one byte of data, which they travel with. `receiveWithDescriptors` gives a `net.Message { data, descriptors }`: as on any stream, data may arrive in pieces, and the descriptors come with the piece they were sent with. `receive` closes the ones it meets. Descriptors are closed on `process.run`.
 
 A `net.Descriptor` opens nothing by itself: it can only be mapped, sent on a Unix socket or closed. A program cannot make one from a file or a socket, and cannot read, write or connect through one it receives, so a peer cannot hand it what its permissions deny.
+
+## Files by parts
+
+`files.read` holds the whole file in memory. A `files.File` reads and writes it by parts.
+
+```ray
+log = try files.open("server.log")          // reading; also `create`, `openAppend`, `openUpdate`
+mutable line = try log.readLine()           // `none` at the end
+while line != none {
+  console.write(line or "")
+  line = try log.readLine()
+}
+log.close()
+```
+
+`readChunk(limit)` gives up to `limit` bytes (64 KiB by default, at most 64 MiB), which may be fewer before the end, and `none` at the end. `readLine(limit)` gives a UTF-8 line without its `\n` or `\r\n`; a line longer than `limit` bytes (16 MiB by default) is an error, and reading goes on from the middle of it. `writeChunk(data)` and `writeLine(line)` go to the system at once, without a buffer. `seek(position)`, `position()` and `size()` count bytes. `openUpdate` reads and writes; `openAppend` always writes at the end. Errors are `files.Error`.
+
+Only files and character devices open: not directories, named pipes or sockets. `close` closes at once, and otherwise the last holder does; using a closed file fails.
+
+Opening needs `files`, checked as for `files.read`, including a limit such as `files("data")`. An open `File` needs no permission, as an open `net.Connection`: whoever is handed one can use it, and only as it was opened.
+
+## Live processes
+
+`process.run` waits for the program to end. `process.start` gives a `process.Child` to talk to while it runs, without a shell, with pipes as its standard input, output and errors.
+
+```ray
+child = try process.start("sort")
+try child.writeLine("pear")
+try child.writeLine("apple")
+child.closeInput()
+first = try child.readLine(timeout: 5000)   // `none` once the output ends
+status = try child.wait()                   // 128 + the signal when a signal ended it
+```
+
+`writeChunk(data)` and `writeLine(line)` write its input, and `closeInput()` ends it. `readChunk` and `readLine` read its output, `readErrorChunk` and `readErrorLine` its errors, with `limit` as for files. Without `timeout` they wait; with it, in milliseconds up to 3600000, waiting longer is an error. `wait(timeout)` gives `none` if it is still running then, so `wait(timeout: 0)` asks without waiting. It does not end the input: call `closeInput` first when the program waits for it. `terminate()` sends SIGTERM and `kill()` SIGKILL. Errors are `process.Error`.
+
+While one stream is read, written or waited for, the others are collected too, so neither side stops on a full pipe. At most 64 MiB of each unread stream is kept; beyond it the program waits, and waiting for something else is an error. Writing to a program that no longer reads is an error, not the end of this one.
+
+`close` kills it if it still runs, waits for it and closes its pipes, and so does dropping the last reference. When this program ends, by returning, `process.exit`, a panic or a signal, its children are killed. Only the program started is killed, not the ones it started in turn.
+
+Starting needs `process`, and `process("git")` limits it as for `process.run`. A `Child` needs no permission.
+
+## Raw terminal
+
+```ray
+raw = try terminal.raw()                    // uses console
+size = try terminal.size()                  // `columns` and `rows`
+match try raw.readKey(timeout: 100) {
+  key: terminal.Key => console.write(key)
+  none => {}                                // nothing in 100 ms
+}
+```
+
+In raw mode `readKey` gives each key as it is pressed, without showing it. A `terminal.Key` is `Character(text)`, `Enter`, `Escape`, `Backspace`, `Tab`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `Delete`, `Control(letter)` or `Unknown(sequence)`. Ctrl-C, Ctrl-Z and Ctrl-\ keep their usual effect. Output is written as always.
+
+The terminal is restored by `close`, when the last reference goes, and when the program ends: returning, `process.exit`, a panic, or a signal that ends it. Suspending it restores the terminal and resuming it in the foreground sets raw mode again. Nothing can restore it after SIGKILL. `raw` fails when standard input is not a terminal or is already raw, and `size` when there is no terminal or it does not say its size. Errors are `terminal.Error`.
+
+Do not mix `readKey` with `console.readLine`, which reads ahead.
 
 ## Compression
 

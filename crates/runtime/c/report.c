@@ -54,6 +54,7 @@ _Noreturn void ray_panic(const char *message, const char *at) {
     else fprintf(stderr, "panic: %s%s%s\n", message, *at ? " at " : "", at);
     ray_unwind(0);
     if (ray_recovery) longjmp(*ray_recovery, 1);
+    ray_leave_system();
     _Exit(101);
 }
 
@@ -63,6 +64,7 @@ _Noreturn void ray_permission_denied(const char *permission, const char *what, c
     fprintf(stderr, " --> %s\n", *at ? at : "run time");
     fprintf(stderr, "  = note: the caller only granted `%s` with a fixed target\n", permission);
     fprintf(stderr, "  = help: widen the `uses %s(...)` permission in the calling signature\n", permission);
+    ray_leave_system();
     _Exit(102);
 }
 
@@ -214,6 +216,7 @@ static char deadline_message[1024];
 
 static void expired(int signal_number) {
     (void)signal_number;
+    ray_leave_system();
     const char *path = test_report_file();
     int out = path ? open(path, O_WRONLY | O_APPEND | O_CREAT, 0644) : 1;
     if (out >= 0 && write(out, deadline_message, strlen(deadline_message)) < 0) _exit(1);
