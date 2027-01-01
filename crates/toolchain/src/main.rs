@@ -28,6 +28,7 @@ const HELP: &str = "rayline: toolchain for Ray
   update [name] [--latest]  newer versions; `--latest` also ones that may break
   outdated [name]           what has newer versions
   vendor                    copies the downloaded packages into vendor/
+  clean                     removes what builds left in the project
   list                      packages and what each one uses
   why name                  who brings a dependency in
   hooks install             installs the Git hooks of the manifest
@@ -97,6 +98,7 @@ fn command_line(args: Vec<String>) -> ExitCode {
         "update" => commands::deps::update(rest),
         "outdated" => commands::deps::outdated(rest),
         "vendor" => commands::deps::vendor(rest),
+        "clean" => commands::clean::run(rest),
         "list" => commands::deps::list(rest),
         "why" => commands::deps::why(rest),
         "hooks" => commands::hooks::run(rest),

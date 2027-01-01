@@ -337,3 +337,25 @@ fn testing_a_file_of_a_project_builds_with_the_project() {
     }
     assert!(!sandbox.path.join("source/functions/build").exists());
 }
+
+#[test]
+fn clean_removes_build_output_and_nothing_else() {
+    let sandbox = Sandbox::new("workflow-clean");
+    sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
+    sandbox.write("source/main.ray", "function main() {}\n");
+    sandbox.write("source/build/kept.ray", "");
+    sandbox.write("build/other/kept", "");
+    sandbox.write("web/build/release/bundle.js", "");
+    sandbox.write("scripts/build/artifacts/old.bin", "");
+    assert!(sandbox.rayline(".", &["build"]).status.success());
+    assert!(sandbox.path.join("build/release/demo").exists());
+
+    let cleaned = sandbox.rayline(".", &["clean"]);
+    assert!(cleaned.status.success(), "{}", text(&cleaned));
+    assert!(!sandbox.path.join("build/release").exists());
+    assert!(!sandbox.path.join("scripts/build").exists());
+    assert!(sandbox.path.join("build/other/kept").exists());
+    assert!(sandbox.path.join("web/build/release/bundle.js").exists());
+    assert!(sandbox.path.join("source/build/kept.ray").exists());
+    assert!(text(&sandbox.rayline(".", &["clean"])).contains("nothing to clean"));
+}

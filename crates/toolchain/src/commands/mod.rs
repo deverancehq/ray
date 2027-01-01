@@ -2,6 +2,7 @@ pub mod add;
 pub mod audit;
 pub mod build;
 pub mod check;
+pub mod clean;
 pub mod deps;
 pub mod doc;
 pub mod explain;
@@ -29,7 +30,7 @@ fn file_argument(args: &[String]) -> Result<Option<PathBuf>, String> {
 
 /// Where build outputs go.
 fn output_path(target: &ray_compiler::Target, kind: &str) -> PathBuf {
-    target.root.join("target/ray").join(kind).join(&target.name)
+    target.root.join("build").join(kind).join(&target.name)
 }
 
 /// Diagnostics as JSON values, for the machine-readable commands.
