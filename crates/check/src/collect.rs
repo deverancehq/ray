@@ -605,7 +605,18 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
     if f.params.iter().any(|p| p.default.is_some()) {
         env.defaults.insert(env.signatures.len(), (module, f));
     }
-    env.signatures.push(Signature { params, mutable, ret, fails, uses, package, native, foreign, param_spans, substitute: f.substitute });
+    env.signatures.push(Signature {
+        params,
+        mutable,
+        ret,
+        fails,
+        uses,
+        package,
+        native,
+        foreign,
+        param_spans,
+        substitute: f.substitute,
+    });
     env.program.functions.push(Function {
         name: f.name.clone(),
         params: Vec::new(),

@@ -37,7 +37,8 @@ impl Emitter<'_> {
         self.descriptors.insert(ty.clone(), name.clone());
         let shown = self.program.types[id].name.clone();
         let shown = self.module.cstring(&shown);
-        let body = format!("%RayType {{ i64 {code}, ptr {shown}, ptr null, ptr null, i64 0, ptr null, ptr @ray.{valid} }}");
+        let body =
+            format!("%RayType {{ i64 {code}, ptr {shown}, ptr null, ptr null, i64 0, ptr null, ptr @ray.{valid} }}");
         self.module.define_global(&name, &body);
         name
     }
@@ -110,8 +111,10 @@ impl Emitter<'_> {
         let variants = self.variants(&[("captures".into(), fields)], None);
         let name = self.module.global("captures");
         let shown = self.module.cstring("captures");
-        let body =
-            format!("%RayType {{ i64 {}, ptr {shown}, ptr null, ptr null, i64 1, ptr {variants}, ptr null }}", kind("record"));
+        let body = format!(
+            "%RayType {{ i64 {}, ptr {shown}, ptr null, ptr null, i64 1, ptr {variants}, ptr null }}",
+            kind("record")
+        );
         self.module.define_global(&name, &body);
         name
     }

@@ -1,8 +1,8 @@
 use ray_compiler::{compile, open, Entry, Profile};
 use ray_project::test_cache::{self, TestInfo};
 use serde_json::{json, Value};
-use std::io::IsTerminal;
 use std::collections::BTreeSet;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -262,8 +262,10 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         Some(options.only.iter().cloned().collect())
     };
 
-    let considered: Vec<&TestInfo> =
-        infos.iter().filter(|info| only.as_ref().is_none_or(|names| names.iter().any(|n| selects(n, &info.name)))).collect();
+    let considered: Vec<&TestInfo> = infos
+        .iter()
+        .filter(|info| only.as_ref().is_none_or(|names| names.iter().any(|n| selects(n, &info.name))))
+        .collect();
     let mut verdicts = if no_cache { BTreeSet::new() } else { test_cache::load_verdicts(&target.root) };
     let use_cache = !no_cache && !options.all && only.is_none();
     let cached: Vec<bool> =

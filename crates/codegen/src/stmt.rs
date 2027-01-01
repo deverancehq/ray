@@ -1,7 +1,7 @@
 //! Statements and control flow.
 use crate::function::{Loop, Lowering, Mode};
 use crate::place::Change;
-use ray_hir::{BinaryOp, ExprKind, Block, Expr, LocalId, Stmt, Type};
+use ray_hir::{BinaryOp, Block, Expr, ExprKind, LocalId, Stmt, Type};
 use ray_source::Span;
 
 impl Lowering<'_, '_> {

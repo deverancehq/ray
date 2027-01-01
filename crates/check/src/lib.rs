@@ -32,9 +32,10 @@ pub fn parent_of(input: &Input, module: usize) -> Option<usize> {
     let found = &input.modules[module];
     let (last, folders) = found.path.split_last()?;
     let name = last.strip_suffix(".test")?;
-    input.modules.iter().position(|m| {
-        m.package == found.package && m.path.split_last().is_some_and(|(l, f)| l == name && f == folders)
-    })
+    input
+        .modules
+        .iter()
+        .position(|m| m.package == found.package && m.path.split_last().is_some_and(|(l, f)| l == name && f == folders))
 }
 
 pub fn imports_of(input: &Input) -> Vec<Vec<usize>> {

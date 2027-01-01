@@ -81,8 +81,7 @@ fn make(env: &mut Env, refinement: Refinement, id: usize, base: Type) {
     let some = expr(ExprKind::Some(Box::new(value(named))), optional.clone());
     let then = Block { stmts: vec![Stmt::Return(Some(some))], locals: Vec::new() };
     let mut function = empty(span);
-    function.locals =
-        vec![Local { name: "value".into(), ty: base, mutable: false, pinned: false, reference: false }];
+    function.locals = vec![Local { name: "value".into(), ty: base, mutable: false, pinned: false, reference: false }];
     function.params = vec![0];
     function.ret = optional.clone();
     function.body = Block {

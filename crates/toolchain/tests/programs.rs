@@ -109,7 +109,9 @@ fn the_guide_compiles() {
 #[test]
 fn a_panic_releases_what_was_live() {
     let sandbox = Sandbox::new("panic-release");
-    sandbox.write("p.ray", r#"
+    sandbox.write(
+        "p.ray",
+        r#"
 type Item { name: Text, tags: List<Text> }
 type Shape = Dot | Line(name: Text)
 
@@ -161,7 +163,8 @@ test "assigning through an index" {
   rows[5] = ["b {2}"]
   expect rows.length == 1
 }
-"#);
+"#,
+    );
     let output = sandbox.rayline(".", &["test", "p.ray"]);
     assert!(text(&output).contains("0 passed, 7 failed"), "{}", text(&output));
     assert!(!text(&output).contains("leak:"), "{}", text(&output));

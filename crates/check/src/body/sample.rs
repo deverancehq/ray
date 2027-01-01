@@ -8,12 +8,8 @@ impl FnContext<'_, '_> {
     /// `while next() { with ...; a: A = sample(); ...; body }`, with the
     /// substitutes of the test put in place again for each case.
     pub(super) fn generated(&mut self, module: usize, f: &ast::Function) -> Block {
-        let builtin = |builtin, args, ty| Expr {
-            kind: ExprKind::Builtin { builtin, args },
-            ty,
-            fails: None,
-            span: f.name_span,
-        };
+        let builtin =
+            |builtin, args, ty| Expr { kind: ExprKind::Builtin { builtin, args }, ty, fails: None, span: f.name_span };
         let provided = f.body.stmts.iter().take_while(|s| matches!(s.kind, ast::StmtKind::With(_))).count();
         let (provided, rest) = f.body.stmts.split_at(provided);
         self.cases = true;
@@ -37,12 +33,7 @@ impl FnContext<'_, '_> {
                 );
             }
             let local = self.declare_parameter(&param.name, param.span, ty.clone(), false);
-            let name = Expr {
-                kind: ExprKind::Text(param.name.clone()),
-                ty: Type::Text,
-                fails: None,
-                span: param.span,
-            };
+            let name = Expr { kind: ExprKind::Text(param.name.clone()), ty: Type::Text, fails: None, span: param.span };
             stmts.push(Stmt::Let { local, value: builtin(Builtin::Sample, vec![name], ty) });
         }
         let body = self.block(&ast::Block { stmts: rest.to_vec(), span: f.body.span });

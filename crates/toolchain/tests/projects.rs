@@ -587,7 +587,10 @@ fn a_workspace_shares_filters_and_looks_after_its_dependencies() {
     );
     sandbox.write("mono/rayline.toml", &root);
     sandbox.write("mono/packages/old/rayline.toml", "not a manifest");
-    sandbox.write("mono/packages/util/rayline.toml", "[package]\nname = \"util\"\n\n[dependencies]\ncolour = { workspace = true }\n");
+    sandbox.write(
+        "mono/packages/util/rayline.toml",
+        "[package]\nname = \"util\"\n\n[dependencies]\ncolour = { workspace = true }\n",
+    );
     sandbox.write(
         "mono/packages/util/source/index.ray",
         "import colour\n\npublic function label(): Text {\n  return colour.colour()\n}\n\ntest \"labels\" {\n  expect label() != \"\"\n}\n",

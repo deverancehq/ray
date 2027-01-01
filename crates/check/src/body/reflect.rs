@@ -34,9 +34,7 @@ pub fn fields(env: &mut Env, id: usize, subject: &Type, signature: Signature, sp
             let default = declared.and_then(|f| f.default.as_ref());
             let shown = default.and_then(literal);
             let shown = match shown {
-                Some(value) => {
-                    node(ExprKind::Some(Box::new(text(value))), Type::Optional(Box::new(Type::Text)))
-                }
+                Some(value) => node(ExprKind::Some(Box::new(text(value))), Type::Optional(Box::new(Type::Text))),
                 None => node(ExprKind::None, Type::Optional(Box::new(Type::Text))),
             };
             let help = declared.and_then(|f| f.doc.clone()).unwrap_or_default();

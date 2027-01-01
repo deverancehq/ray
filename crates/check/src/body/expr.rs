@@ -1,8 +1,8 @@
 //! Expressions and implicit conversions.
-use crate::refine::Value;
 use super::context::FnContext;
 use crate::env::ModuleRef;
 use crate::index::{SymbolKind, CURSOR};
+use crate::refine::Value;
 use crate::types::repr;
 use ray_hir::{Builtin, Expr, ExprKind, OnError, Type, TypeKind};
 use ray_source::{Diagnostic, Span};

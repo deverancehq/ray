@@ -40,8 +40,7 @@ pub fn vendor(directory: &Path) -> Result<usize> {
         let ours = hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit());
         if ours && !kept.contains(&hash) {
             let path = entry.path();
-            let removed =
-                if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+            let removed = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
             removed.map_err(|e| format!("{}: {e}", path.display()))?;
         }
     }
