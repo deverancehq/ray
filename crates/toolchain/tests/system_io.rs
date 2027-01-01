@@ -379,3 +379,26 @@ fn raw_terminal_reads_keys_and_is_always_restored() {
     );
     expect(&output, 0, "standard input is not a terminal\n");
 }
+
+#[test]
+fn a_line_too_long_keeps_its_end() {
+    let sandbox = Sandbox::new("system_long_line");
+    let output = run(
+        &sandbox,
+        r#"import console
+import process
+
+function main() fails process.Error uses console, process {
+  child = try process.start("printf", ["abcdefgh\nxx\n"])
+  _ = try child.wait(timeout: 5000)
+  match child.readLine(limit: 5, timeout: 5000) {
+    _: Text? => console.write("read")
+    error: process.Error => console.write(error.message)
+  }
+  console.write((try child.readLine(timeout: 5000)) or "end")
+  console.write((try child.readLine(timeout: 5000)) or "end")
+}
+"#,
+    );
+    expect(&output, 0, "the line is longer than `limit`\nabcdefgh\nxx\n");
+}
