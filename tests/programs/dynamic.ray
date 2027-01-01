@@ -1,0 +1,65 @@
+import console
+import json
+
+type Envelope { id: Integer, data: json.Value, rest: List<json.Value> }
+
+function describe(input: json.Value): Text {
+  return match input {
+    Null => "null"
+    Flag(value) => "flag {value}"
+    Numeric(value) => "number {value}"
+    String(value) => "text {value}"
+    Array(items) => "list of {items.length}"
+    Object(fields) => "object {fields.keys()}"
+  }
+}
+
+function best<T: Ordered>(a: T, b: T): T {
+  return if a > b { a } else { b }
+}
+
+function main() fails json.Error uses console {
+  source = "[null,true,-1.5,1e3,2.50e-1,\"h\\u00e9\",[],\{\},\{\"kind\":\"x\",\"a\":[null]\}]"
+  value = try source.json<json.Value>()
+  written = json.encode(value)
+  console.write(written)
+  console.write((try written.json<json.Value>()) == value)
+  match value {
+    Array(items) => {
+      for item in items {
+        console.write(describe(item))
+      }
+    }
+    _ => console.write("not a list")
+  }
+  text = "\{\"id\":1,\"data\":\{\"x\":[1]\},\"rest\":[\"a\",null]\}"
+  console.write(json.encode(try text.json<Envelope>()))
+  console.write(json.encode(json.Object(fields: { "a": json.Numeric(value: 2), "b": json.Null })))
+  for bad in ["tru", "[1,]", "1e40", ""] {
+    match bad.json<json.Value>() {
+      parsed: json.Value => console.write(json.encode(parsed))
+      error: json.Error => console.write(error.message)
+    }
+  }
+
+  console.write(best(1, 2))
+  for character in "héllo" {
+    console.write(character)
+  }
+  for i, character in "añ€" {
+    console.write("{i} {character}")
+  }
+
+  // A function used up by a call may be followed by a change.
+  mutable total = 1
+  mapped = [1, 2].map(x => x + total)
+  total = total + 1
+  fresh = () => total
+  console.write("{mapped} {fresh()}")
+  total = 10
+  for _ in range(0, 2) {
+    again = () => total
+    total = total + again()
+  }
+  console.write(total)
+}

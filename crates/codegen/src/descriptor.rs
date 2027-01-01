@@ -87,7 +87,14 @@ impl Emitter<'_> {
                         let name = def.name.split('<').next().unwrap_or_default().to_string();
                         ("record", vec![(name, fields.clone())])
                     }
-                    TypeKind::Union(v) => ("union", v.iter().map(|v| (v.name.clone(), v.fields.clone())).collect()),
+                    TypeKind::Union(v) => {
+                        let mut list: Vec<_> = v.iter().map(|v| (v.name.clone(), v.fields.clone())).collect();
+                        // The runtime takes an unnamed field to be the whole value.
+                        if self.program.bare.contains(id) {
+                            list.iter_mut().flat_map(|v| &mut v.1).for_each(|f| f.name.clear());
+                        }
+                        ("union", list)
+                    }
                     TypeKind::Newtype(_) => ("unit", Vec::new()),
                     TypeKind::Handle => ("handle", Vec::new()),
                 };

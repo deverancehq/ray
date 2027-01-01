@@ -27,13 +27,6 @@ error[permission]: there is no permission `consol`
 14 | function main() uses console {
    |                      ~~~~~~~
 
-error[type]: cannot infer the type parameter `T`
-  --> guesses.ray:16:3
-   |
-16 |   console.write(user.nmae.lenght)
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: annotate the variable that receives the result
-
 error[type]: `User` has no field `nmae`
   --> guesses.ray:16:22
    |
@@ -45,5 +38,5 @@ error[type]: `User` has no field `nmae`
 16 |   console.write(user.name.lenght)
    |                      ~~~~
 
-5 errors
+4 errors
 for more about an error: `rayline explain match`

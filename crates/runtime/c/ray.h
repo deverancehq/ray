@@ -76,6 +76,9 @@ void ray_leak_report(void);
 bool ray_heap(const RayType *t);
 /* A variant that only carries the value of an interface. */
 #define RAY_WRAPS(variant) ((variant)->count == 1 && !(variant)->fields[0].name[0])
+/* A union written in JSON as the value alone: an interface, or `json.Value`,
+ * whose variant without fields comes first and is `null`. */
+#define RAY_BARE(t) ((t)->count && RAY_WRAPS(&(t)->variants[(t)->count - 1]))
 
 /* text.c */
 Val ray_text(const char *data, int64_t len);

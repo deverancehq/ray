@@ -1,4 +1,14 @@
 /// Why a text could not be read as the type asked for with `.json<Type>()`.
 public type Error { message: Text }
 
+/// JSON of any shape. It is written and read as the value alone: `Null` is
+/// `null`, `Flag` a boolean, `Numeric` a number, `String` a text.
+public type Value =
+  | Null
+  | Flag(value: Boolean)
+  | Numeric(value: Decimal)
+  | String(value: Text)
+  | Array(items: List<Value>)
+  | Object(fields: Map<Text, Value>)
+
 public native function encode<T>(value: T): Text

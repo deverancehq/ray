@@ -6,12 +6,5 @@ error[type]: Ray has no object literals
   = note: braces write a `Map`, whose keys are values: `{"name": value}`
   = help: build the record: `User(name: ...)`
 
-error[type]: cannot infer the type parameter `T`
- --> object.ray:7:3
-  |
-7 |   console.write(user)
-  |   ^^^^^^^^^^^^^^^^^^^
-  = help: annotate the variable that receives the result
-
-2 errors
+1 error
 for more about an error: `rayline explain type`

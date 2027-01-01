@@ -664,7 +664,9 @@ impl<'a> FnContext<'_, 'a> {
             };
             let (name, ty) = &params[index];
             let conventional = in_conventional_pair(params, index);
-            let shared = !conventional && params.iter().filter(|p| p.1 == *ty).count() > 1;
+            // A bare type parameter says nothing about which value is which.
+            let generic = !is_data && matches!(ty, Type::Named(id) if variables.contains(id));
+            let shared = !conventional && !generic && params.iter().filter(|p| p.1 == *ty).count() > 1;
             if arg.name.is_none() && shared {
                 self.env.report(
                     Diagnostic::error("name", arg.value.span, format!("name the argument `{name}`"))
@@ -699,7 +701,11 @@ impl<'a> FnContext<'_, 'a> {
             }
         }
         if let Some(unbound) = variables.iter().find(|v| !bound.contains_key(v)) {
-            if missing.is_empty() {
+            // Something unknown was already reported: this would only repeat it.
+            let reported = !self.env.diagnostics.is_empty()
+                && (values.iter().flatten().any(|v| generics::unknown_inside(&v.ty))
+                    || self.hint.as_ref().is_some_and(generics::unknown_inside));
+            if missing.is_empty() && !reported {
                 let name = self.env.program.types[*unbound].name.clone();
                 self.env.report(
                     Diagnostic::error("type", span, format!("cannot infer the type parameter `{name}`"))

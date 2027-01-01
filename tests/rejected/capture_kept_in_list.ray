@@ -1,0 +1,14 @@
+// expect: capture
+import console
+
+function main() uses console {
+  mutable handlers: List<() => Integer> = []
+  mutable next = 0
+  while next < 2 {
+    handlers.push(() => next)
+    next = next + 1
+  }
+  for handler in handlers {
+    console.write(handler())
+  }
+}

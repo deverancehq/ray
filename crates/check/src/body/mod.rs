@@ -1,6 +1,7 @@
 //! Second pass: function and test bodies.
 mod assign;
 mod call;
+mod capture;
 mod complete;
 mod constant;
 mod context;
@@ -313,6 +314,7 @@ fn function(env: &mut Env, module: usize, id: usize, f: &ast::Function, signatur
         ctx.env.report(d);
     }
     let locals = ctx.finish();
+    capture::check(env, &locals, &body);
     let function = &mut env.program.functions[id];
     function.params = params;
     function.locals = locals;
@@ -337,6 +339,7 @@ fn test(env: &mut Env, module: usize, f: &ast::Function) {
     if example {
         return;
     }
+    capture::check(env, &locals, &body);
     let id = env.program.functions.len();
     let mut function = ray_hir::Function {
         name: f.name.clone(),

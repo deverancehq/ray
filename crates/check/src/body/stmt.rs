@@ -168,6 +168,13 @@ impl FnContext<'_, '_> {
         body: &ast::Block,
     ) -> Stmt {
         let mut value = self.expr(iterable, None);
+        // A text is walked as the list of its characters.
+        if repr(self.env, &value.ty) == Type::Text {
+            let span = value.span;
+            let separator = node(ExprKind::Text(String::new()), Type::Text, span);
+            let kind = ExprKind::Builtin { builtin: Builtin::TextSplit, args: vec![value, separator] };
+            value = node(kind, Type::List(Box::new(Type::Text)), span);
+        }
         if let Some(second) = second {
             return self.for_entries((name, name_span), second, value, body);
         }
@@ -187,8 +194,12 @@ impl FnContext<'_, '_> {
             Type::Unknown => Type::Unknown,
             _ => {
                 self.env.report(
-                    Diagnostic::error("type", iterable.span, "`for` iterates over a `List`, a `Set` or a `Channel`")
-                        .help("for a `Map` use `for key, value in map`; for numbers, `range(0, n)`"),
+                    Diagnostic::error(
+                        "type",
+                        iterable.span,
+                        "`for` iterates over a `List`, a `Set`, a `Text` or a `Channel`",
+                    )
+                    .help("for a `Map` use `for key, value in map`; for numbers, `range(0, n)`"),
                 );
                 Type::Unknown
             }
