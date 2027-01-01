@@ -6,6 +6,8 @@
 
 No `;`, `let`, classes or exceptions. Blocks use `{}`, `return` is written,
 names do not change unless `mutable`. Words, not symbols: `and`, `or`, `not`.
+Anonymous functions copy what they capture: create them after the last change.
+`for c in text` walks the characters.
 
 ```ray
 import console
@@ -53,6 +55,25 @@ function main() uses console {
   }
   port = [8080].get(1) or 80
   console.write(port)
+}
+```
+
+## json
+
+`text.json<T>()` reads a known shape and `json.encode(value)` writes. For an
+unknown shape read `json.Value`: `Null`, `Flag`, `Numeric`, `String`, `Array`,
+`Object`.
+
+```ray
+import console
+import json
+
+function main() fails json.Error uses console {
+  value = try "[1, true]".json<json.Value>()
+  match value {
+    Array(items) => console.write(items.length)
+    _ => console.write(json.encode(value))
+  }
 }
 ```
 

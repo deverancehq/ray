@@ -118,6 +118,23 @@ static bool number(Json *j, const char **from, const char **to) {
     return true;
 }
 
+/* JSON may write an exponent, which `Decimal` takes only while it stays exact. */
+static bool decimal(const char *text, size_t n, Val *out) {
+    size_t mantissa = strcspn(text, "eE");
+    if (mantissa == n) return ray_parse_decimal(text, text + n, out);
+    __int128 value;
+    if (!ray_decimal_read(text, mantissa, &value)) return false;
+    long exponent = strtol(text + mantissa + 1, 0, 10);
+    for (; exponent > 0 && value; exponent--)
+        if (__builtin_mul_overflow(value, 10, &value)) return false;
+    for (; exponent < 0 && value; exponent++) {
+        if (value % 10) return false;
+        value /= 10;
+    }
+    *out = ray_decimal(value);
+    return true;
+}
+
 /* Consumes any value; used for fields the type does not have. */
 static bool skip(Json *j) {
     if (++j->depth > MAX_DEPTH) return fail(j, "JSON nested too deeply", "");
@@ -183,6 +200,19 @@ static bool structure(Json *j, const RayVariant *variant, Val *slots) {
     return ok;
 }
 
+/* Without `kind`, the shape of what is written picks the variant. */
+static bool shape_of(Json *j, const RayType *t, int64_t *tag) {
+    space(j);
+    char c = j->at < j->end ? *j->at : 0;
+    int64_t kind = c == 'n' ? K_UNIT : c == 't' || c == 'f' ? K_BOOLEAN : c == '"' ? K_TEXT
+                 : c == '[' ? K_LIST : c == '{' ? K_MAP : K_DECIMAL;
+    for (int64_t i = 0; i < t->count; i++) {
+        const RayVariant *v = &t->variants[i];
+        if (v->count ? v->fields[0].type->kind == kind : kind == K_UNIT) { *tag = i; return true; }
+    }
+    return fail(j, "unexpected value for ", t->name);
+}
+
 /* The `kind` field picks the variant; it may appear anywhere in the object. */
 static bool variant_of(Json *j, const RayType *t, int64_t *tag) {
     Json probe = *j;
@@ -226,7 +256,7 @@ static bool raw_value(Json *j, const RayType *t, Val *out) {
         memcpy(text, from, n);
         text[n] = 0;
         char *end = text;
-        if (t->kind == K_DECIMAL) ok = ray_parse_decimal(text, text + n, out);
+        if (t->kind == K_DECIMAL) ok = decimal(text, n, out);
         else if (t->kind == K_INTEGER) {
             errno = 0;
             long long v = strtoll(text, &end, 10);
@@ -329,12 +359,15 @@ static bool raw_value(Json *j, const RayType *t, Val *out) {
     }
     case K_UNION: {
         int64_t tag = 0;
-        if (!variant_of(j, t, &tag)) break;
+        bool bare = RAY_BARE(t);
+        if (!(bare ? shape_of(j, t, &tag) : variant_of(j, t, &tag))) break;
         const RayVariant *variant = &t->variants[tag];
         Union *u = ray_alloc(sizeof(Union) + (size_t)variant->count * sizeof(Val));
         u->rc = 1;
         u->tag = tag;
-        ok = structure(j, variant, u->fields);
+        if (!bare) ok = structure(j, variant, u->fields);
+        else if (variant->count) ok = value(j, variant->fields[0].type, &u->fields[0]);
+        else ok = eat(j, "null") || fail(j, "expected null", "");
         if (ok) *out = VAL(u);
         else ray_release(VAL(u), t);
         break;

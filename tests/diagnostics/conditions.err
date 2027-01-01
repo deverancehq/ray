@@ -9,13 +9,6 @@ error[type]: expected `Boolean`, found `Integer`
 5 |   if x != 0 {
   |       +++++
 
-error[type]: cannot infer the type parameter `T`
- --> conditions.ray:6:5
-  |
-6 |     console.write(1 + 2.5)
-  |     ^^^^^^^^^^^^^^^^^^^^^^
-  = help: annotate the variable that receives the result
-
 error[type]: expected `Integer`, found `Decimal`
  --> conditions.ray:6:23
   |
@@ -24,5 +17,5 @@ error[type]: expected `Integer`, found `Decimal`
   = note: numbers never convert by themselves
   = help: make the other side `Decimal` with `Decimal(...)`; `Integer(...)` here would drop the decimals
 
-3 errors
+2 errors
 for more about an error: `rayline explain type`

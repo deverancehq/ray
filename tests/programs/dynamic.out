@@ -1,0 +1,28 @@
+[null,true,-1.5,1000,0.25,"hé",[],{},{"kind":"x","a":[null]}]
+true
+null
+flag true
+number -1.5
+number 1000
+number 0.25
+text hé
+list of 0
+object []
+object ["kind", "a"]
+{"id":1,"data":{"x":[1]},"rest":["a",null]}
+{"a":2,"b":null}
+expected true or false
+expected a number
+invalid number for Decimal
+expected a number
+2
+h
+é
+l
+l
+o
+0 a
+1 ñ
+2 €
+[2, 3] 2
+40

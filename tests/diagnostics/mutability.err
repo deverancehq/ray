@@ -10,13 +10,6 @@ error[mutability]: `total` is not mutable
 4 |   mutable total = 0
   |   ++++++++
 
-error[type]: cannot infer the type parameter `T`
- --> mutability.ray:6:3
-  |
-6 |   console.write(totl)
-  |   ^^^^^^^^^^^^^^^^^^^
-  = help: annotate the variable that receives the result
-
 error[name]: `totl` does not exist
  --> mutability.ray:6:17
   |
@@ -27,5 +20,5 @@ error[name]: `totl` does not exist
 6 |   console.write(total)
   |                 ~~~~~
 
-3 errors
+2 errors
 for more about an error: `rayline explain mutability`

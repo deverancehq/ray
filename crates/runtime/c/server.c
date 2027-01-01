@@ -21,6 +21,8 @@
 /* shortcut: a thread per connection; an event loop if thousands must stay open. */
 #define CONNECTIONS 512
 #define REQUESTS_PER_CONNECTION 100
+/* How long requests in flight may take once the process is asked to stop. */
+#define GRACE_SECONDS 10
 
 typedef Val (*Handler)(Val closure, Val request);
 
@@ -37,6 +39,55 @@ typedef struct {
     void *tls;
     Server *server;
 } Connection;
+
+/* SIGINT and SIGTERM stop every server while one is listening, and keep their
+ * usual effect otherwise. A second one ends the process at once. */
+static const int stop_signals[] = { SIGINT, SIGTERM };
+static struct sigaction before[2];
+static int asked_to_stop;
+static int listening;
+static pthread_mutex_t listening_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void ask_to_stop(int number) {
+    if (!__atomic_exchange_n(&asked_to_stop, 1, __ATOMIC_SEQ_CST)) return;
+    signal(number, SIG_DFL);
+    raise(number);
+}
+
+static bool stop_asked(void) { return __atomic_load_n(&asked_to_stop, __ATOMIC_SEQ_CST); }
+
+static void watch_signals(void) {
+    struct sigaction stop = { .sa_handler = ask_to_stop, .sa_flags = SA_RESTART };
+    pthread_mutex_lock(&listening_lock);
+    for (int i = 0; !listening && i < 2; i++) {
+        sigaction(stop_signals[i], 0, &before[i]);
+        /* One that is ignored, as under `nohup`, stays ignored. */
+        if (before[i].sa_handler == SIG_DFL) sigaction(stop_signals[i], &stop, 0);
+    }
+    listening++;
+    pthread_mutex_unlock(&listening_lock);
+}
+
+static void unwatch_signals(void) {
+    pthread_mutex_lock(&listening_lock);
+    if (!--listening) {
+        for (int i = 0; i < 2; i++) sigaction(stop_signals[i], &before[i], 0);
+        __atomic_store_n(&asked_to_stop, 0, __ATOMIC_SEQ_CST);
+    }
+    pthread_mutex_unlock(&listening_lock);
+}
+
+/* Waits for the next request of a connection; false when the server stops
+ * first, or the client stays silent as long as a read would wait. */
+static bool next_request(const Connection *c) {
+    struct pollfd ready = { c->socket, POLLIN, 0 };
+    for (int waited = 0; waited < 50; waited++) {
+        if (c->tls && ray_tls_pending(c->tls)) return true;
+        if (poll(&ready, 1, 200) > 0) return true;
+        if (__atomic_load_n(&c->server->stopping, __ATOMIC_RELAXED)) return false;
+    }
+    return false;
+}
 
 /* The layout of `http.Reply`, to release what a handler returns. */
 static const RayField reply_fields[] = {
@@ -235,6 +286,7 @@ static void *serve(void *argument) {
     for (int served = 0; (!server->tls || c->tls) && served < REQUESTS_PER_CONNECTION; served++) {
         Val request;
         bool keep = false;
+        if (!input.len && !next_request(c)) break;
         int status = read_request(c, &input, &request, &keep);
         if (status) {
             if (status > 0) respond_status(c, status);
@@ -269,7 +321,11 @@ static void *serve(void *argument) {
     /* Read what the client still has to say, so it gets the answer. */
     shutdown(c->socket, SHUT_WR);
     char rest[4096];
-    for (int i = 0; i < 16 && recv(c->socket, rest, sizeof rest, 0) > 0; i++) {}
+    for (int i = 0; i < 16; i++) {
+        /* A stopping server does not wait for a client that keeps it open. */
+        int flags = __atomic_load_n(&server->stopping, __ATOMIC_RELAXED) ? MSG_DONTWAIT : 0;
+        if (recv(c->socket, rest, sizeof rest, flags) <= 0) break;
+    }
     close(c->socket);
     sem_post(&server->slots);
     free(c);
@@ -277,7 +333,20 @@ static void *serve(void *argument) {
     return 0;
 }
 
-/* Only returns when it cannot listen or the task is cancelled. */
+/* Waits for every connection to end; false if `seconds` pass first. Zero waits
+ * without limit. */
+static bool drain(Server *server, int seconds) {
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += seconds;
+    for (int i = 0; i < CONNECTIONS; i++)
+        while (seconds ? sem_timedwait(&server->slots, &until) : sem_wait(&server->slots))
+            if (errno != EINTR) return false;
+    return true;
+}
+
+/* Returns when it cannot listen, the task is cancelled, or a signal asks the
+ * process to stop; only the last is not an error. */
 static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t timeout, Val *error) {
     if (timeout < 1 || timeout > 3600000) return ray_status_error("the timeout must be between 1 and 3600000", error);
     if (port < 1 || port > 65535) return ray_status_error("the port must be between 1 and 65535", error);
@@ -298,11 +367,17 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t 
     freeaddrinfo(found);
 
     ray_start_threads();
-    Server server = { .handler = handler, .tls = tls, .timeout = (timeout + 999) / 1000 };
-    sem_init(&server.slots, 0, CONNECTIONS);
+    Server *server = ray_alloc(sizeof *server);
+    *server = (Server){ .handler = handler, .tls = tls, .timeout = (timeout + 999) / 1000 };
+    sem_init(&server->slots, 0, CONNECTIONS);
     signal(SIGPIPE, SIG_IGN);
+    watch_signals();
+    /* Connections and what they start leave the signals to this thread. */
+    sigset_t stops, previous;
+    sigemptyset(&stops);
+    for (int i = 0; i < 2; i++) sigaddset(&stops, stop_signals[i]);
     fflush(stdout);
-    while (!ray_cancelled()) {
+    while (!ray_cancelled() && !stop_asked()) {
         struct pollfd ready = { listener, POLLIN, 0 };
         if (poll(&ready, 1, 200) <= 0) continue;
         int socket = accept4(listener, 0, 0, SOCK_CLOEXEC);
@@ -311,30 +386,39 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t 
         setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &idle, sizeof idle);
         setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &idle, sizeof idle);
         bool free_slot = false;
-        while (!free_slot && !ray_cancelled()) {
+        while (!free_slot && !ray_cancelled() && !stop_asked()) {
             struct timespec until;
             clock_gettime(CLOCK_REALTIME, &until);
             until.tv_sec++;
-            free_slot = !sem_timedwait(&server.slots, &until);
+            free_slot = !sem_timedwait(&server->slots, &until);
         }
         if (!free_slot) {
             close(socket);
             break;
         }
         Connection *c = malloc(sizeof *c);
-        if (!c) { close(socket); sem_post(&server.slots); continue; }
-        *c = (Connection){ socket, 0, &server };
+        if (!c) { close(socket); sem_post(&server->slots); continue; }
+        *c = (Connection){ socket, 0, server };
         pthread_t thread;
         __atomic_add_fetch(&ray_running, 1, __ATOMIC_SEQ_CST);
-        if (pthread_create(&thread, 0, serve, c)) serve(c);
+        pthread_sigmask(SIG_BLOCK, &stops, &previous);
+        int failed = pthread_create(&thread, 0, serve, c);
+        pthread_sigmask(SIG_SETMASK, &previous, 0);
+        if (failed) serve(c);
         else pthread_detach(thread);
     }
     close(listener);
-    __atomic_store_n(&server.stopping, true, __ATOMIC_RELAXED);
+    __atomic_store_n(&server->stopping, true, __ATOMIC_RELAXED);
     ray_websockets_stop();
-    for (int i = 0; i < CONNECTIONS; i++) sem_wait(&server.slots); /* let requests finish */
-    sem_destroy(&server.slots);
-    return ray_status_error("cancelled: another task failed", error);
+    bool asked = !ray_cancelled() && stop_asked();
+    if (drain(server, asked ? GRACE_SECONDS : 0)) {
+        sem_destroy(&server->slots);
+        ray_free(server);
+    } else {
+        ray_retain(handler); /* the connections left behind still use both */
+    }
+    unwatch_signals();
+    return asked ? 0 : ray_status_error("cancelled: another task failed", error);
 }
 
 Val ray_http_serve(Val address, int64_t port, Val handler, int64_t timeout, Val *error) {

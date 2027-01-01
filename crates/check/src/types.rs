@@ -1,5 +1,5 @@
 //! Type expressions.
-use crate::env::Env;
+use crate::env::{Env, ModuleRef};
 use crate::generics;
 use crate::index::SymbolKind;
 use ray_hir::{Type, TypeKind};
@@ -260,14 +260,23 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
                 let builtins = ["Text", "Integer", "Decimal", "Float", "Boolean", "List", "Map", "Set"];
                 let known: Vec<&str> =
                     scope.types.keys().chain(env.prelude.types.keys()).map(String::as_str).chain(builtins).collect();
-                let library = expr
-                    .path
-                    .first()
-                    .filter(|first| expr.path.len() == 2 && env.library_names().contains(&first.as_str()));
+                let prefix = expr.path.first().filter(|_| expr.path.len() == 2);
+                let imported = prefix.and_then(|p| env.imports[module].get(p)).map(|&(ModuleRef::User(m), _)| m);
+                let library = prefix.filter(|p| imported.is_none() && env.library_names().contains(&p.as_str()));
                 let mut d = Diagnostic::error("type", expr.span, format!("the type `{name}` does not exist"));
-                d = match library {
-                    Some(library) => d.help(format!("add `import {library}`")),
-                    None => d.help(help).did_you_mean(written, &name, known),
+                d = match (library, imported) {
+                    (Some(library), _) => d.help(format!("add `import {library}`")),
+                    (None, Some(target)) => {
+                        let prefix = &expr.path[0];
+                        let public = env.scopes[target].types.iter().filter(|t| t.1.public);
+                        let public: Vec<String> = public.map(|t| format!("{prefix}.{}", t.0)).collect();
+                        d.help(format!("`{prefix}` has no public type `{}`", expr.path[1])).did_you_mean(
+                            written,
+                            &name,
+                            public.iter().map(String::as_str),
+                        )
+                    }
+                    (None, None) => d.help(help).did_you_mean(written, &name, known),
                 };
                 env.report(d);
                 Type::Unknown

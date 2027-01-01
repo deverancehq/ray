@@ -1,75 +1,121 @@
-# Ray
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/social/png/readme-header-dark.png">
+  <img alt="Ray" src="assets/brand/social/png/readme-header-light.png">
+</picture>
 
-A language compiled to native binaries and designed for agents. Toolchain: **Rayline**.
+<p align="center">
+  A compiled language where every function says how it can fail and what it can touch.
+</p>
 
-```ray
+<p align="center">
+  <a href="docs/get-started.md">Get started</a> ·
+  <a href="docs/guide.md">Guide</a> ·
+  <a href="examples/README.md">Examples</a> ·
+  <a href="SPEC.md">Reference</a>
+</p>
+
+> [!WARNING]
+> Ray is at version 0.1.0. The language can change between 0.x versions.
+
+```ts
 import console
+import files
 
-function main() uses console {
-  console.write("hello")
+type Config { name: Text, port: Integer = 8080 }
+
+type ConfigError = Missing(path: Text) | Invalid(reason: Text)
+
+function load(path: Text): Config fails ConfigError uses files {
+  content = try files.read(path) or fail Missing(path: path)
+  return try content.json<Config>()
+    or error => fail Invalid(reason: error.message)
+}
+
+function main() uses console, files {
+  match load("config.json") {
+    config: Config => console.write("{config.name} on port {config.port}")
+    Missing(path) => console.write("no file at {path}")
+    Invalid(reason) => console.write("bad config: {reason}")
+  }
 }
 ```
 
-- What can fail (`fails`) or touch the system (`uses`) is in the signature.
-- No `null`, exceptions, classes or memory annotations.
-- Generics, anonymous functions, `match` as a value, constants and methods.
-- Libraries written in Ray: files, HTTP client and server, TCP with TLS, JSON, time, cryptography and more.
-- C FFI behind the `ffi` permission (`foreign function ... from "c"`).
-- Every compiler error says how to fix it, also as JSON.
-
-The language reference is in [SPEC.md](SPEC.md), the architecture in [docs/architecture.md](docs/architecture.md) and the agent workflow in [docs/agents.md](docs/agents.md).
+```console
+$ rayline run
+api on port 8080
+```
 
 ## Install
 
-Needs Linux, `clang` and Rust. `git` for dependencies and `libcurl` for `http` and OpenSSL for `crypto` and TLS.
-
 ```bash
-cargo install --locked --path crates/toolchain
+curl -fsSL https://raw.githubusercontent.com/deverancehq/ray/main/install.sh | sh
 ```
 
-## Use
+Ray runs on Linux x86-64. Building programs needs `clang`. The rest are loaded
+only by the programs that use them:
+
+| Needs | For |
+|---|---|
+| libcurl (`libcurl.so.4`) | `http` requests |
+| OpenSSL 3 (`libssl.so.3`, `libcrypto.so.3`) | `crypto`, TLS, WebSockets, `postgres` |
+| SQLite (`libsqlite3.so.0`) | `sqlite` |
+| PCRE2 (`libpcre2-8.so.0`) | `regex` |
+| `git` | adding dependencies |
 
 ```bash
-rayline new hello
+rayline new hello && cd hello && rayline run
 ```
 
-```bash
-cd hello && rayline run
+Or paste this into your coding agent:
+
+```text
+Set up Ray from https://github.com/deverancehq/ray, then read `rayline guide`.
 ```
 
-`rayline help` lists the commands.
+## The compiler explains itself
 
-## Editor
+Forget `uses files` and the build stops with the fix:
 
-`rayline lsp` serves any editor. For VS Code, see [editors/vscode](editors/vscode/README.md).
-
-## Develop
-
-```bash
-cargo test
+```text
+error[permission]: missing permission `files`
+ --> main.ray:9:17
+  |
+9 |   content = try files.read(path) or fail Missing(path: path)
+  |                 ^^^^^^^^^^^^^^^^ this needs `files`
+  = note: a function declares everything it can touch
+  = help: add `uses files` to the signature
 ```
 
-The programs in `tests/programs` are compiled and run with AddressSanitizer and a leak detector; those in `tests/rejected` must fail with the code on their first line.
+The same report comes as JSON, and `rayline check --fix` applies it.
 
-Useful variables: `RAYLINE_CACHE`, `RAYLINE_SANITIZE`, `RAY_LEAKCHECK`,
-`RAY_PARALLEL_LIMIT`, `RAYLINE_JOBS`, `RAYLINE_NO_CACHE`, `RAYLINE_SHARD_SIZE`,
-`RAYLINE_SELF_PROFILE`.
+## Why Ray
 
-`rayline build/run/test` reuse verified artifacts and shard objects; pass
-`RAYLINE_NO_CACHE=1` to force a full rebuild, and `--self-profile-json` for
-phase timings. Projects also keep source fingerprints, full and stripped AST
-caches, module interface hashes and per-recipe build manifests under
-`build/`: unchanged commands avoid parsing, `check` loads stripped ASTs
-for unchanged modules, and body-only edits reuse the previous shard layout and
-recompile only the affected shards. Release builds use per-shard native objects
-for fast relinks.
+- **Read a signature, know the risk.** `fails` lists the errors, `uses` lists the permissions.
+- **Dependencies stay in their box.** A package cannot exceed the permissions you allow it.
+- **Less to get wrong.** No `null`, exceptions, classes or memory annotations. `match` is exhaustive.
+- **Built for agents.** Compact docs with `rayline guide`, JSON from every reporting command.
+- **Native binaries.** Compiled through LLVM.
 
-`rayline test` selects affected tests automatically. A pure test (no `uses`, no `with` and
-no `parallel`) is cached by the source of its module and every module reachable
-through imports. Only passing verdicts are stored, and older verdicts are kept
-so reverting an edit reuses them. Tests with permissions, `parallel`, new
-sources or failures always run. Repeatable `--only <name>` runs the named tests
-without cache hits (and combines with the runtime filter), `--all` and
-`--all-reaching` run every test, and `--no-cache` (or `RAYLINE_NO_CACHE=1`)
-disables verdict reads, writes and selection. `test --json` reports `cached`
-alongside `passed` and `failed`.
+## One tool
+
+| Command | Does |
+|---|---|
+| `rayline check` | types, errors and permissions |
+| `rayline test` | runs the affected tests |
+| `rayline run` | builds and runs |
+| `rayline build` | optimised native binary |
+| `rayline format` | one style, no options |
+| `rayline add` | adds a dependency from a Git repository |
+| `rayline lsp` | language server for your editor |
+
+## Learn more
+
+[Working with agents](docs/agents.md) · [VS Code](editors/vscode/README.md) · [Architecture](docs/architecture.md)
+
+## Contributing
+
+Build and test with `cargo test`. [Development notes](docs/development.md).
+
+## License
+
+[MIT](LICENSE)

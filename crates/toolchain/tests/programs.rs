@@ -169,3 +169,16 @@ test "assigning through an index" {
     assert!(text(&output).contains("0 passed, 7 failed"), "{}", text(&output));
     assert!(!text(&output).contains("leak:"), "{}", text(&output));
 }
+
+/// A mistake is reported where it is made, and nowhere after it.
+#[test]
+fn an_unknown_type_of_a_module_is_reported_without_echoes() {
+    let sandbox = Sandbox::new("echoes");
+    sandbox.write(
+        "e.ray",
+        "import console\nimport json\n\nfunction main() uses console {\n  for c in 5 {\n    console.write(c)\n  }\n  match \"1\".json<json.Parsed>() {\n    value: json.Parsed => console.write(value)\n    error: json.Error => console.write(error.message)\n  }\n}\n",
+    );
+    let output = text(&sandbox.rayline(".", &["check", "e.ray"]));
+    assert!(output.contains("`json` has no public type `Parsed`"), "{output}");
+    assert!(!output.contains("add `import json`") && !output.contains("cannot infer"), "{output}");
+}

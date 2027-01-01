@@ -111,6 +111,18 @@ Keywords can name functions and members after a dot (`console.error`), while
 `fail Variant` keeps its meaning. The reference of the language is SPEC.md.",
     ),
     (
+        "capture",
+        "An anonymous function copies what it captures when it is created.
+
+    mutable total = 0
+    add = (n: Integer) => { return n + total }   // `total` is copied: 0
+    total = 4
+    add(1)                                       // error: it would give 1, not 5
+
+Create the function after the last change, or pass the value as a parameter.
+A function used up by a call, as in `items.map(x => x + total)`, is fine.",
+    ),
+    (
         "parallel",
         "The tasks of a `parallel` block are independent calls.
 

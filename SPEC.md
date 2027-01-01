@@ -203,7 +203,7 @@ function load(id: UserId): User fails LoadError
 - Types are required in the signature and inferred inside.
 - A parameter may have a default, `port: Integer = 443`: a plain value, as a constant is. A call may leave it out.
 - A function that gives nothing back has no `: Type`. As a function type it is written `() => Unit`.
-- Arguments must be named when two parameters share a type, except pairs with only one possible order (`start, end`, `from, to`, `minimum, maximum`).
+- Arguments must be named when two parameters share a type, except pairs with only one possible order (`start, end`, `from, to`, `minimum, maximum`) and parameters whose shared type is a bare type parameter: `function best<T: Ordered>(a: T, b: T)` is called `best(1, 2)`.
 - Blocks always use `{}`. No `;`.
 
 A `mutable` parameter is the caller's own variable, not a copy. The call says so too:
@@ -317,6 +317,7 @@ build = (name: Text) => {
 - A function type is written `(A, B) => C`. A named function is also a value.
 - Parameter types come from the context, or are written.
 - They capture by value: captured variables are read-only inside.
+- A `mutable` variable that a function captured cannot change while that function is still to be used: it would see the old value, so that is an error. A function is kept when a variable holds it, directly or inside a list, record or other value; one used up by a call that gives no function back, as in `items.map(x => x + total)`, does not count. Reading plain fields or the length of what holds it is not using it. A function handed to a call that keeps it without giving it back or changing an argument, such as a channel `send`, is not followed.
 - Their permissions are charged to the function that writes them, which is where the value is created.
 
 ## Generics
@@ -624,6 +625,8 @@ for item in list { ... }
 for i in range(0, n) { ... }           // 0 to n - 1
 for key, value in map { ... }          // in insertion order
 for job in jobs { ... }                // a channel, until it is closed and empty
+for character in text { ... }          // each one as a text, as `text.split("")`
+for i, character in text { ... }       // with its position
 while n > 0 { ... }
 ```
 
@@ -711,7 +714,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `http` | `serveSecure(address:, port:, certificate:, key:, handler:)` | `listen`, `files` |
 | `http` | `reply(status:, body:)`, `jsonReply(status:, value:)` | |
 | `net` | `connect(host:, port:, timeout:)`, `secure(...)` (TLS); on a connection `send`, `receive`, `close` | `network` to open |
-| `json` | `encode(value)`; reading is `text.json<T>()` | |
+| `json` | `encode(value)`; reading is `text.json<T>()`; `Value` for JSON of any shape | |
 | `time` | `now`, `sleep(duration)` | `clock` |
 | `time` | `seconds`, `hours`, `days`...; `add`, `subtract`, `between`; `calendar`, `calendarIn(instant:, zone:)`, `fromCalendar`, `offset`; `format`, `parse` | |
 | `math` | `minimum`, `maximum`, `clamp`, `absolute`, `sum(values:, start:)`, `pi`, `squareRoot`, `power`, `logarithm`, `exponential`, `sine`, `cosine`, `tangent`, `floor`, `ceiling`, `round` | |
@@ -734,6 +737,25 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `log` | `info` on standard output; `warning` and `error` on standard error | `console` |
 
 A call that returns nothing and can fail is written `try files.write(...)` on its own line. Errors are records of their library (`files.Error { path, message }`, `http.Error { status, message }`, `net.Error`, `json.Error`, `process.Error`, `time.Error`); naming one needs its import. `crypto` and TLS use the system's OpenSSL; `http` uses libcurl.
+
+## JSON of unknown shape
+
+`json.Value` holds any JSON. It is read with `text.json<json.Value>()`, written with `json.encode`, and may be a field or an item of what is read or written:
+
+```ray
+import json
+
+type Value = Null | Flag(value: Boolean) | Numeric(value: Decimal) | String(value: Text)
+  | Array(items: List<Value>) | Object(fields: Map<Text, Value>)   // as `json` declares it
+
+match try body.json<json.Value>() {
+  Object(fields) => console.write(fields.keys())
+  Array(items) => console.write(items.length)
+  _ => console.write("a single value")
+}
+```
+
+A variant is built with its module, as `json.Flag(true)` or `json.Null`. A number is a `Decimal`: one outside its range or with more than 18 places is a `json.Error`. Of two equal keys the last one stays. In a `json.Value?`, `null` is `none`.
 
 ## Databases
 
@@ -794,6 +816,7 @@ match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.repl
 - One thread per connection, at most 512 at once. A connection stays open for up to 100 requests.
 - Limits: 64 KiB of headers, 10 MiB of body, `timeout` to send a request (30000 milliseconds by default). `Transfer-Encoding` is rejected.
 - `serveSecure(address:, port:, certificate:, key:, handler:)` is the same over TLS 1.2 or later, with PEM files.
+- SIGINT or SIGTERM stop `serve` and `serveSecure`: they accept no more, requests in flight have 10 seconds to finish, and the call returns, so the code after it runs. A second signal ends the program at once. Both keep their usual effect when no server is listening, and one that is ignored, as under `nohup`, stays ignored.
 - A panic in a handler answers 500 and the server goes on; what it had allocated is released, except inside the tasks of a `parallel` block and the arguments of a library function that stops it. Running out of stack still ends the program.
 
 ## WebSockets

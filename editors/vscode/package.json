@@ -13,8 +13,8 @@
   "activationEvents": ["workspaceContains:**/rayline.toml"],
   "contributes": {
     "languages": [
-      { "id": "ray", "aliases": ["Ray", "ray"], "extensions": [".ray"], "configuration": "./language-configuration.json", "icon": { "light": "./icons/ray.svg", "dark": "./icons/ray.svg" } },
-      { "id": "ray-test", "aliases": ["Ray test"], "filenamePatterns": ["*.test.ray"], "configuration": "./language-configuration.json", "icon": { "light": "./icons/ray-test.svg", "dark": "./icons/ray-test.svg" } }
+      { "id": "ray", "aliases": ["Ray", "ray"], "extensions": [".ray"], "configuration": "./language-configuration.json", "icon": { "light": "./icons/ray-light.svg", "dark": "./icons/ray.svg" } },
+      { "id": "ray-test", "aliases": ["Ray test"], "filenamePatterns": ["*.test.ray"], "configuration": "./language-configuration.json", "icon": { "light": "./icons/ray-test-light.svg", "dark": "./icons/ray-test.svg" } }
     ],
     "grammars": [
       { "language": "ray", "scopeName": "source.ray", "path": "./syntaxes/ray.tmLanguage.json" },

@@ -69,8 +69,15 @@ fn emit_json(value: Value) {
 /// Runs a built binary and forwards its exit status.
 fn execute(binary: &Path, args: &[String]) -> Result<std::process::ExitCode, String> {
     let binary = binary.canonicalize().map_err(|e| format!("{}: {e}", binary.display()))?;
-    let status =
-        std::process::Command::new(&binary).args(args).status().map_err(|e| format!("{}: {e}", binary.display()))?;
+    let mut command = std::process::Command::new(&binary);
+    command.args(args);
+    // The program takes this process over, so that signals such as Ctrl-C reach
+    // it alone and the command ends when it does. A profile is reported after.
+    if !ray_compiler::profile::is_enabled() {
+        let error = std::os::unix::process::CommandExt::exec(&mut command);
+        return Err(format!("{}: {error}", binary.display()));
+    }
+    let status = command.status().map_err(|e| format!("{}: {e}", binary.display()))?;
     let code = status.code().unwrap_or(134);
     Ok(std::process::ExitCode::from(code as u8))
 }

@@ -1,0 +1,27 @@
+// Reading JSON whose shape is not known before it arrives.
+import console
+import json
+
+function describe(value: json.Value): Text {
+  return match value {
+    Null => "nothing"
+    Flag(flag) => "a boolean, {flag}"
+    Numeric(number) => "a number, {number}"
+    String(written) => "a text, {written}"
+    Array(items) => "a list of {items.length}"
+    Object(fields) => "an object with {fields.keys().join(", ")}"
+  }
+}
+
+function main() fails json.Error uses console {
+  document = "\{\"name\": \"ray\", \"tags\": [\"fast\", \"small\"], \"stars\": null\}"
+  value = try document.json<json.Value>()
+  match value {
+    Object(fields) => {
+      for key, field in fields {
+        console.write("{key}: {describe(field)}")
+      }
+    }
+    _ => console.write(describe(value))
+  }
+}

@@ -1,0 +1,20 @@
+// An HTTP server. Ctrl-C lets the requests in flight finish.
+import console
+import http
+
+type Status { path: Text, ok: Boolean }
+
+function handle(request: http.Request): http.Reply {
+  if request.path == "/health" {
+    return http.jsonReply(status: 200, value: Status(path: request.path, ok: true))
+  }
+  return http.reply(status: 404, body: "not found\n")
+}
+
+function main() uses console, listen {
+  console.write("listening on http://127.0.0.1:8080/health")
+  match http.serve(address: "127.0.0.1", port: 8080, handler: handle) {
+    _ => console.write("stopped")
+    error: http.Error => console.error(error.message)
+  }
+}

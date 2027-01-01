@@ -77,6 +77,7 @@ impl FnContext<'_, '_> {
             body: block,
             span,
         };
+        super::capture::check(self.env, &function.locals, &function.body);
         ray_hir::mark_moves(&mut function);
         let index = self.env.program.functions.len();
         self.env.program.functions.push(function);

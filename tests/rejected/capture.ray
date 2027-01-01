@@ -1,0 +1,11 @@
+// expect: capture
+import console
+
+function main() uses console {
+  mutable total = 0
+  add = (n: Integer) => { return n + total }
+  for i in range(0, 3) {
+    total = total + add(i)
+  }
+  console.write(total)
+}

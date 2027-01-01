@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Match the tag with the version
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+
+      # Static, so it does not depend on the glibc of the machine that installs it.
+      - name: Build the binary
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools  # jemalloc is C
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --locked --release --target x86_64-unknown-linux-musl -p rayline
+          mkdir dist
+          tar -czf dist/rayline-x86_64-linux.tar.gz -C target/x86_64-unknown-linux-musl/release rayline
+          (cd dist && sha256sum rayline-x86_64-linux.tar.gz > rayline-x86_64-linux.tar.gz.sha256)
+
+      - name: Install from the archive
+        run: |
+          RAYLINE_BASE_URL="file://$PWD/dist" RAYLINE_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Package the VS Code extension
+        working-directory: editors/vscode
+        run: |
+          npm ci --no-audit --no-fund
+          npm run package
+          cp ./*.vsix ../../dist/
+
+      - name: Write the release notes
+        uses: orhun/git-cliff-action@v4
+        with:
+          args: --latest --strip header
+        env:
+          OUTPUT: notes.md
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md

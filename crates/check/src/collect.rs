@@ -49,11 +49,12 @@ pub fn collect(env: &mut Env) {
                     _ => {}
                 }
                 // Library types show where they come from: `http.Error`.
-                let shown = if Some(module.package) == input.library_package {
-                    format!("{}.{}", module.path.join("."), decl.name)
-                } else {
-                    decl.name.clone()
-                };
+                let library = Some(module.package) == input.library_package;
+                if library && module.path == ["json"] && decl.name == "Value" {
+                    env.program.bare.insert(id);
+                }
+                let shown =
+                    if library { format!("{}.{}", module.path.join("."), decl.name) } else { decl.name.clone() };
                 env.program.types.push(TypeDef { name: shown, kind: TypeKind::Record(Vec::new()) });
                 if env.scopes[index].types.insert(decl.name.clone(), Symbol { item: id, public: item.public }).is_some()
                 {
