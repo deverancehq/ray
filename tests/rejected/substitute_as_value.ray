@@ -1,0 +1,7 @@
+// expect: substitute
+import environment
+
+function main() {
+  fake = environment.fake
+  _ = fake
+}

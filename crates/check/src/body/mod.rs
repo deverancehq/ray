@@ -4,16 +4,17 @@ mod call;
 mod complete;
 mod constant;
 mod context;
-mod expr;
+pub(crate) mod expr;
 mod lambda;
 mod matching;
 mod methods;
 mod operators;
+mod sample;
 mod stmt;
 mod value;
 
 use crate::env::{Env, Signature};
-use context::FnContext;
+pub(crate) use context::FnContext;
 use ray_hir::{Expr, ExprKind, Test, Type};
 use ray_source::{Diagnostic, Span};
 use ray_syntax::ast::{self, ItemKind};
@@ -34,6 +35,7 @@ pub fn check_all(env: &mut Env) {
             FnContext::bare(env, constant.module).constant(id, constant.name_span);
         }
     }
+    crate::refine::prepare(env);
     let mut id = 0;
     // Same order as `collect` declared them.
     for (index, module) in input.modules.iter().enumerate() {
@@ -314,7 +316,7 @@ fn test(env: &mut Env, module: usize, f: &ast::Function) {
     let uses = crate::perms::declared(env, &f.uses);
     // A test may fail with any error type.
     let mut ctx = FnContext::new(env, module, Type::Unit, Some(Type::Unknown), uses, f);
-    let body = ctx.block(&f.body);
+    let body = if f.params.is_empty() { ctx.block(&f.body) } else { ctx.generated(module, f) };
     // A documentation example is type checked and never run.
     let example = f.name.starts_with(EXAMPLE);
     let locals = if example { ctx.finish_lenient() } else { ctx.finish() };

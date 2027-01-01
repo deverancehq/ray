@@ -19,6 +19,7 @@ static uint64_t mix(uint64_t h, uint64_t value) {
 /* Equal values hash the same: it follows ray_equals. */
 static uint64_t hash(uint64_t h, Val v, const RayType *t) {
     switch (t->kind) {
+    case K_DECIMAL: return mix(mix(h, PTR(Decimal, v)->low), (uint64_t)PTR(Decimal, v)->high);
     case K_BYTES:
     case K_TEXT:
         for (int64_t i = 0; i < PTR(Text, v)->len; i++) h = mix(h, (unsigned char)PTR(Text, v)->data[i]);
@@ -49,7 +50,7 @@ static uint64_t hash(uint64_t h, Val v, const RayType *t) {
 }
 
 /* Keys that are their own value need no walk of their type. */
-static bool scalar(const RayType *t) { return t->kind == K_INTEGER || t->kind == K_DECIMAL || t->kind == K_BOOLEAN; }
+static bool scalar(const RayType *t) { return t->kind == K_INTEGER || t->kind == K_BOOLEAN; }
 
 static uint64_t bucket(const Map *m, Val key) {
     if (scalar(m->key)) {

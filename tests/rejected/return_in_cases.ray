@@ -1,0 +1,7 @@
+// expect: type
+test "early" (n: Integer) {
+  if n > 0 {
+    return
+  }
+  expect n < 1000
+}

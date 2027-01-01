@@ -71,6 +71,10 @@ impl Printer<'_> {
             TypeDef::Alias(t) => {
                 self.push(" = ");
                 self.type_expr(t);
+                if let Some(condition) = &decl.condition {
+                    self.push(" where ");
+                    self.expr(condition);
+                }
             }
             TypeDef::Record(fields) => {
                 self.push(" ");
@@ -272,6 +276,30 @@ impl Printer<'_> {
     fn test(&mut self, f: &Function) {
         let name = self.slice(f.name_span);
         self.push(&format!("test {name} "));
+        if !f.params.is_empty() {
+            self.list(
+                ("(", ")"),
+                &f.params,
+                false,
+                |p| p.span.to(p.ty.span),
+                |printer, p| {
+                    printer.push(&format!("{}: ", p.name));
+                    printer.type_expr(&p.ty);
+                },
+            );
+            self.push(" ");
+        }
+        let provided = f.body.stmts.iter().map_while(|s| match &s.kind {
+            StmtKind::With(value) => Some(value),
+            _ => None,
+        });
+        for (index, value) in provided.enumerate() {
+            self.push(if index == 0 { "with " } else { ", " });
+            self.expr(value);
+        }
+        if matches!(f.body.stmts.first(), Some(Stmt { kind: StmtKind::With(_), .. })) {
+            self.push(" ");
+        }
         if !f.uses.is_empty() {
             self.uses(&f.uses);
             self.push(" ");

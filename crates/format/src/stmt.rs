@@ -3,13 +3,15 @@ use ray_syntax::ast::*;
 
 impl Printer<'_> {
     pub fn block(&mut self, block: &Block) {
-        if block.stmts.is_empty() && !self.has_comments_before(block.span.end) {
+        // The substitutes of a test are written in its header.
+        let stmts: Vec<&Stmt> = block.stmts.iter().filter(|s| !matches!(s.kind, StmtKind::With(_))).collect();
+        if stmts.is_empty() && !self.has_comments_before(block.span.end) {
             self.push("{}");
             return;
         }
         self.push("{");
         self.indent += 1;
-        for stmt in &block.stmts {
+        for stmt in stmts {
             self.start_line(stmt.span.start);
             self.stmt(stmt);
             self.end_line(stmt.span.end);
@@ -83,6 +85,7 @@ impl Printer<'_> {
             StmtKind::Break => self.push("break"),
             StmtKind::Continue => self.push("continue"),
             StmtKind::Match { subject, arms } => self.match_block(subject, arms, stmt.span.end),
+            StmtKind::With(value) => self.expr(value),
             StmtKind::Parallel(block) => {
                 self.push("parallel ");
                 self.block(block);

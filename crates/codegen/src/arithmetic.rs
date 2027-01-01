@@ -3,8 +3,6 @@ use crate::function::Lowering;
 use ray_hir::{BinaryOp, Type};
 use ray_source::Span;
 
-const SCALE: &str = "1000000";
-
 impl Lowering<'_, '_> {
     fn checked(&mut self, operation: &str, l: &str, r: &str, span: Span) -> String {
         let intrinsic = format!("llvm.{operation}.with.overflow.i64");
@@ -37,6 +35,9 @@ impl Lowering<'_, '_> {
     pub fn binary(&mut self, op: BinaryOp, l: &str, r: &str, ty: &Type, span: Span) -> String {
         use BinaryOp::*;
         let repr = self.emitter.repr(ty);
+        if repr == Type::Decimal {
+            return self.decimal(op, l, r, span);
+        }
         match op {
             Add | Subtract | Multiply | Divide | Remainder => match repr {
                 Type::Float => {
@@ -50,7 +51,7 @@ impl Lowering<'_, '_> {
                     let out = self.body.value(format!("{instruction} double {a}, {b}"));
                     self.body.value(format!("bitcast double {out} to i64"))
                 }
-                _ => self.exact(op, l, r, repr == Type::Decimal, span),
+                _ => self.exact(op, l, r, span),
             },
             Equal | NotEqual => {
                 let equal = if repr == Type::Text {
@@ -93,32 +94,49 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// `Integer` and `Decimal` arithmetic.
-    fn exact(&mut self, op: BinaryOp, l: &str, r: &str, decimal: bool, span: Span) -> String {
+    fn exact(&mut self, op: BinaryOp, l: &str, r: &str, span: Span) -> String {
         use BinaryOp::*;
         match op {
             Add => self.checked("sadd", l, r, span),
             Subtract => self.checked("ssub", l, r, span),
-            Multiply if !decimal => self.checked("smul", l, r, span),
-            Multiply => {
-                let a = self.body.value(format!("sext i64 {l} to i128"));
-                let b = self.body.value(format!("sext i64 {r} to i128"));
-                let product = self.body.value(format!("mul i128 {a}, {b}"));
-                let scaled = self.body.value(format!("sdiv i128 {product}, {SCALE}"));
-                self.narrow(&scaled, span)
-            }
+            Multiply => self.checked("smul", l, r, span),
             _ => {
                 let nonzero = self.body.value(format!("icmp ne i64 {r}, 0"));
                 self.panic_unless(&nonzero, "division by zero", span);
                 let a = self.body.value(format!("sext i64 {l} to i128"));
                 let b = self.body.value(format!("sext i64 {r} to i128"));
-                let dividend = if decimal { self.body.value(format!("mul i128 {a}, {SCALE}")) } else { a };
                 // 128 bits: `MIN / -1` overflows instead of being undefined.
                 let instruction = if op == Remainder { "srem" } else { "sdiv" };
-                let out = self.body.value(format!("{instruction} i128 {dividend}, {b}"));
+                let out = self.body.value(format!("{instruction} i128 {a}, {b}"));
                 self.narrow(&out, span)
             }
         }
+    }
+
+    /// `Decimal` lives behind a pointer: the runtime does its arithmetic.
+    fn decimal(&mut self, op: BinaryOp, l: &str, r: &str, span: Span) -> String {
+        use BinaryOp::*;
+        let name = match op {
+            Add => "ray_decimal_add",
+            Subtract => "ray_decimal_subtract",
+            Multiply => "ray_decimal_multiply",
+            Divide => "ray_decimal_divide",
+            _ => {
+                let order = self.call("ray_decimal_compare", &[("i64", l), ("i64", r)]);
+                let condition = match op {
+                    Equal => "eq",
+                    NotEqual => "ne",
+                    Less => "slt",
+                    LessEqual => "sle",
+                    Greater => "sgt",
+                    _ => "sge",
+                };
+                let out = self.body.value(format!("icmp {condition} i64 {order}, 0"));
+                return self.boolean(&out);
+            }
+        };
+        let at = self.location(span);
+        self.call(name, &[("i64", l), ("i64", r), ("ptr", &at)])
     }
 
     pub fn negate(&mut self, v: &str, ty: &Type, span: Span) -> String {
@@ -127,11 +145,11 @@ impl Lowering<'_, '_> {
             let out = self.body.value(format!("fneg double {a}"));
             return self.body.value(format!("bitcast double {out} to i64"));
         }
+        if self.emitter.repr(ty) == Type::Decimal {
+            let at = self.location(span);
+            return self.call("ray_decimal_negate", &[("i64", v), ("ptr", &at)]);
+        }
         self.checked("ssub", "0", v, span)
-    }
-
-    pub fn integer_to_decimal(&mut self, v: &str, span: Span) -> String {
-        self.checked("smul", v, SCALE, span)
     }
 
     pub fn float_to_integer(&mut self, v: &str, span: Span) -> String {
@@ -143,11 +161,8 @@ impl Lowering<'_, '_> {
         self.body.value(format!("fptosi double {a} to i64"))
     }
 
-    pub fn float_of(&mut self, v: &str, decimal: bool) -> String {
-        let mut out = self.body.value(format!("sitofp i64 {v} to double"));
-        if decimal {
-            out = self.body.value(format!("fdiv double {out}, 1.0e6"));
-        }
+    pub fn float_of(&mut self, v: &str) -> String {
+        let out = self.body.value(format!("sitofp i64 {v} to double"));
         self.body.value(format!("bitcast double {out} to i64"))
     }
 }

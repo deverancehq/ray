@@ -177,7 +177,10 @@ static void add_failure(const char *at, const char *text, size_t length) {
     failure_text[failure_len] = 0;
 }
 
+bool ray_test_failed(void) { return current_failed; }
+
 void ray_test_begin(const char *name) {
+    ray_sample_begin();
     current = name;
     current_failed = false;
     failure_len = 0;
@@ -262,10 +265,16 @@ void ray_test_run(const char *name, int64_t (*run)(void)) {
         run();
     }
     ray_recovery = 0;
+    ray_substitutes_reset();
     ray_test_end();
 }
 
 void ray_test_end(void) {
+    char line[1024];
+    const char *sample = current_failed ? ray_sample_used(line, sizeof line) : 0;
+    if (sample && test_json()) add_failure("test", sample, strlen(sample));
+    else if (sample) printf("       %s\n", sample);
+    ray_sample_end();
     if (current_failed) failed++;
     else passed++;
     const char *path = test_report_file();

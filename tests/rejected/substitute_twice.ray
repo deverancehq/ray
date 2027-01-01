@@ -1,0 +1,6 @@
+// expect: substitute
+import environment
+
+test "twice" with environment.fake({"A": "1"}), environment.fake({"B": "2"}) {
+  expect true
+}

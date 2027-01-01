@@ -124,6 +124,11 @@ impl FnContext<'_, '_> {
         let written = Span { start: span.end.saturating_sub(name.len() as u32), ..span };
         self.env.record(written, symbol);
         let mut signature = self.env.signatures[function].clone();
+        if signature.substitute {
+            let message = format!("`{name}` is a substitute: it is only called in the `with` of a test");
+            self.error("substitute", span, message);
+            return unknown(span);
+        }
         let mut target = function;
         if let Some(generic) = self.env.generics.get(&function).cloned() {
             // The expected function type says which instance is meant.

@@ -293,6 +293,7 @@ static void destroy(Handle *h) {
 
 Val ray_postgres_connect(Val host, int64_t port, Val database, Val user, Val password, int64_t secure,
                           int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
+    ray_refuse_unfaked(PTR(Text, host)->data);
     pthread_once(&once, load);
     if (!loaded) return ray_error("could not load libcrypto.so.3", error);
     int socket = ray_dial(host, port, timeout, hosts, count, error);

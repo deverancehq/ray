@@ -202,7 +202,7 @@ impl Parser<'_> {
     }
 
     /// The condition of `if` or `while`.
-    fn condition(&mut self) -> Result<Expr> {
+    pub(super) fn condition(&mut self) -> Result<Expr> {
         let cond = self.bare(true, Self::expr)?;
         if self.is("=") {
             let at = self.span();

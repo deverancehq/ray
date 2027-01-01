@@ -17,6 +17,10 @@ pub enum Builtin {
     TextSlice,
     TextToInteger,
     TextToDecimal,
+    /// Whether a test with parameters has another case to run.
+    SampleNext,
+    /// A generated value of the type of the expression; the argument names it.
+    Sample,
     TextToFloat,
     ToText,
     ListLength,
@@ -51,8 +55,8 @@ pub struct OnError {
 #[derive(Clone, Debug)]
 pub enum ExprKind {
     Integer(i64),
-    /// Scaled by 1_000_000.
-    Decimal(i64),
+    /// Scaled by 10^18.
+    Decimal(i128),
     Float(f64),
     Boolean(bool),
     Text(String),

@@ -29,3 +29,6 @@ public function shuffle<T>(values: List<T>): List<T> uses random {
   }
   return result
 }
+
+/// In the `with` of a test: the same seed gives the same values.
+public native substitute function seeded(seed: Integer) uses random

@@ -9,5 +9,5 @@ public function warning(message: Text) uses console {
 }
 
 public function error(message: Text) uses console {
-  console.fail(message)
+  console.error(message)
 }

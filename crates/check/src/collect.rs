@@ -355,7 +355,7 @@ pub fn resolve_import(input: &Input, package: usize, path: &[String]) -> Option<
     find(rest)
 }
 
-fn define_type(env: &mut Env, module: usize, id: usize, public: bool, decl: &ast::TypeDecl) {
+fn define_type<'a>(env: &mut Env<'a>, module: usize, id: usize, public: bool, decl: &'a ast::TypeDecl) {
     let fields = |env: &mut Env, list: &[ast::Field]| {
         let mut out: Vec<Field> = Vec::new();
         for f in list {
@@ -372,7 +372,12 @@ fn define_type(env: &mut Env, module: usize, id: usize, public: bool, decl: &ast
             require_library(env, module, decl.name_span);
             TypeKind::Handle
         }
-        ast::TypeDef::Alias(t) => TypeKind::Newtype(types::resolve(env, module, t)),
+        ast::TypeDef::Alias(t) => {
+            if let Some(condition) = &decl.condition {
+                env.conditions.push((id, module, &**condition));
+            }
+            TypeKind::Newtype(types::resolve(env, module, t))
+        }
         // Its variants are the types that declare it: `interfaces` adds them.
         ast::TypeDef::Interface(_) => TypeKind::Union(Vec::new()),
         ast::TypeDef::Record(list) => TypeKind::Record(fields(env, list)),
@@ -575,7 +580,7 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
     if f.params.iter().any(|p| p.default.is_some()) {
         env.defaults.insert(env.signatures.len(), (module, f));
     }
-    env.signatures.push(Signature { params, mutable, ret, fails, uses, package, native, foreign, param_spans });
+    env.signatures.push(Signature { params, mutable, ret, fails, uses, package, native, foreign, param_spans, substitute: f.substitute });
     env.program.functions.push(Function {
         name: f.name.clone(),
         params: Vec::new(),

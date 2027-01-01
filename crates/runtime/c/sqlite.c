@@ -75,6 +75,7 @@ static int authorize(void *unused, int action, const char *file, const char *b, 
 Val ray_sqlite_open(Val path, Val *error) {
     pthread_once(&once, load);
     if (!loaded) return ray_error("could not load libsqlite3.so.0", error);
+    ray_confine_path(PTR(Text, path)->data);
     void *opened = 0;
     if (strlen(PTR(Text, path)->data) != (size_t)PTR(Text, path)->len)
         return ray_error("the path holds a NUL character", error);

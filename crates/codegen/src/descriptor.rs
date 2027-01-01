@@ -22,7 +22,32 @@ impl Emitter<'_> {
         ray_hir::heap(self.program, ty)
     }
 
+    /// The representation of a refined type, plus its condition.
+    fn refined_descriptor(&mut self, ty: &Type, id: usize, valid: usize) -> String {
+        if let Some(found) = self.descriptors.get(ty) {
+            return found.clone();
+        }
+        let code = kind(match self.repr(ty) {
+            Type::Integer => "integer",
+            Type::Decimal => "decimal",
+            Type::Float => "float",
+            _ => "text",
+        });
+        let name = self.module.global("type");
+        self.descriptors.insert(ty.clone(), name.clone());
+        let shown = self.program.types[id].name.clone();
+        let shown = self.module.cstring(&shown);
+        let body = format!("%RayType {{ i64 {code}, ptr {shown}, ptr null, ptr null, i64 0, ptr null, ptr @ray.{valid} }}");
+        self.module.define_global(&name, &body);
+        name
+    }
+
     pub fn descriptor(&mut self, ty: &Type) -> String {
+        if let Type::Named(id) = ty {
+            if let Some(&valid) = ray_hir::refined_id(self.program, ty).and_then(|r| self.program.refined.get(&r)) {
+                return self.refined_descriptor(ty, *id, valid);
+            }
+        }
         let ty = self.repr(ty);
         if let Some(found) = self.descriptors.get(&ty) {
             return found.clone();
@@ -72,7 +97,7 @@ impl Emitter<'_> {
         };
         let shown = self.module.cstring(&shown);
         let body = format!(
-            "%RayType {{ i64 {}, ptr {shown}, ptr {a}, ptr {b}, i64 {count}, ptr {variants} }}",
+            "%RayType {{ i64 {}, ptr {shown}, ptr {a}, ptr {b}, i64 {count}, ptr {variants}, ptr null }}",
             kind(kind_name)
         );
         self.module.define_global(&name, &body);
@@ -86,7 +111,7 @@ impl Emitter<'_> {
         let name = self.module.global("captures");
         let shown = self.module.cstring("captures");
         let body =
-            format!("%RayType {{ i64 {}, ptr {shown}, ptr null, ptr null, i64 1, ptr {variants} }}", kind("record"));
+            format!("%RayType {{ i64 {}, ptr {shown}, ptr null, ptr null, i64 1, ptr {variants}, ptr null }}", kind("record"));
         self.module.define_global(&name, &body);
         name
     }

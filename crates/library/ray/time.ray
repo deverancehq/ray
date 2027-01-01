@@ -22,6 +22,9 @@ public type Error { message: Text }
 
 public native function now(): Instant uses clock
 
+/// In the `with` of a test: the clock starts at `at` and only `sleep` moves it.
+public native substitute function fixed(at: Instant) uses clock
+
 public native function sleep(duration: Duration) uses clock
 
 public function milliseconds(count: Integer): Duration {

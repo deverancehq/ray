@@ -1,1 +1,4 @@
 public native function get(name: Text): Text? uses environment
+
+/// In the `with` of a test: the only variables there are.
+public native substitute function fake(values: Map<Text, Text>) uses environment

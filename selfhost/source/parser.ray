@@ -50,6 +50,7 @@ import source.ast {
   Stop,
   Skip,
   Choose,
+  Provide,
   Together,
   Check,
   Arm,
@@ -337,8 +338,11 @@ function item(mutable parser: Parser): Item fails Failure {
     return Item(public_: public_, doc: doc, kind: kind, span: parser.from(begin))
   }
   next = parser.ahead(1)
-  native_ = isName(parser.current().kind, word: "native") and (spells(next, text: "type") or spells(next, text: "function"))
+  native_ = isName(parser.current().kind, word: "native") and (spells(next, text: "type") or spells(next, text: "function") or isName(next, word: "substitute"))
   if native_ {
+    _ = advance(mutable parser)
+  }
+  if native_ and isName(parser.current().kind, word: "substitute") and spells(parser.ahead(1), text: "function") {
     _ = advance(mutable parser)
   }
   mutable kind: Declaration = TestItem(function_: emptyFunction())
@@ -398,6 +402,11 @@ function typeDeclaration(mutable parser: Parser): TypeDeclaration fails Failure 
     } else {
       definition = Alias(annotation: try typeName(mutable parser))
     }
+  }
+  if isName(parser.current().kind, word: "where") {
+    // The condition of a refined type is not part of the tree printed.
+    _ = advance(mutable parser)
+    _ = try headed(mutable parser)
   }
   mutable implements: List<TypeName> = []
   if not parser.newline() and isName(parser.current().kind, word: "is") {
@@ -564,13 +573,30 @@ function functionDeclaration(mutable parser: Parser, native_: Boolean): Function
 function testDeclaration(mutable parser: Parser): FunctionDeclaration fails Failure {
   token = advance(mutable parser)
   name = try literalText(parser, kind: token.kind)
-  mutable signatureEnd = token.end
+  params: List<Param> = if spells(parser.current().kind, text: "(") { try parameters(mutable parser) } else { [] }
+  mutable signatureEnd = parser.lastEnd
+  mutable statements: List<Statement> = []
+  if isName(parser.current().kind, word: "with") {
+    _ = advance(mutable parser)
+    while true {
+      value = try headed(mutable parser)
+      statements.push(Statement(kind: Provide(value: value), span: value.span))
+      if not parser.eat(",") {
+        break
+      }
+    }
+    signatureEnd = parser.lastEnd
+  }
   uses_ = try permissions(mutable parser)
   if uses_.length > 0 {
     signatureEnd = parser.lastEnd
   }
-  body = try block(mutable parser)
-  return FunctionDeclaration(name: name, typeParams: [], bounds: [], params: [], ret: none, raises: none, permits: uses_, failsAt: signatureEnd, signatureEnd: signatureEnd, native_: false, body: body)
+  written = try block(mutable parser)
+  for statement in written.statements {
+    statements.push(statement)
+  }
+  body = written.with(statements: statements)
+  return FunctionDeclaration(name: name, typeParams: [], bounds: [], params: params, ret: none, raises: none, permits: uses_, failsAt: signatureEnd, signatureEnd: signatureEnd, native_: false, body: body)
 }
 
 // ---- Types

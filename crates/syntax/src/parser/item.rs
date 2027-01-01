@@ -33,10 +33,17 @@ impl Parser<'_> {
             return Ok(());
         }
         let native = matches!(self.peek(), TokenKind::Ident(w) if w == "native")
-            && matches!(self.peek_at(1), TokenKind::Keyword("type" | "function"));
+            && (matches!(self.peek_at(1), TokenKind::Keyword("type" | "function"))
+                || matches!(self.peek_at(1), TokenKind::Ident(w) if w == "substitute"));
         let foreign = matches!(self.peek(), TokenKind::Ident(w) if w == "foreign")
             && matches!(self.peek_at(1), TokenKind::Keyword("function"));
         if native || foreign {
+            self.advance();
+        }
+        let substitute = native
+            && matches!(self.peek(), TokenKind::Ident(w) if w == "substitute")
+            && matches!(self.peek_at(1), TokenKind::Keyword("function"));
+        if substitute {
             self.advance();
         }
         // Words only here, so that they stay free as names elsewhere.
@@ -48,11 +55,11 @@ impl Parser<'_> {
         } else if native && self.eat("type") {
             let (name, name_span) = self.ident("the type name")?;
             let type_params = self.type_params()?;
-            ItemKind::Type(TypeDecl { name, name_span, type_params, def: TypeDef::Native, implements: Vec::new() })
+            ItemKind::Type(TypeDecl { name, name_span, type_params, def: TypeDef::Native, implements: Vec::new(), condition: None })
         } else if self.eat("type") {
             ItemKind::Type(self.type_decl()?)
         } else if self.eat("function") {
-            ItemKind::Function(self.function(native, foreign)?)
+            ItemKind::Function(Function { substitute, ..self.function(native, foreign)? })
         } else if self.eat("test") {
             ItemKind::Test(self.test()?)
         } else {
@@ -139,6 +146,11 @@ impl Parser<'_> {
                 TypeDef::Alias(self.soft(ty).unwrap_or(unwritten))
             }
         };
+        let mut condition = None;
+        if matches!(def, TypeDef::Alias(_)) && matches!(self.peek(), TokenKind::Ident(w) if w == "where") {
+            self.advance();
+            condition = Some(Box::new(self.condition()?));
+        }
         let mut implements = Vec::new();
         if !self.newline_before() && matches!(self.peek(), TokenKind::Ident(w) if w == "is") {
             self.advance();
@@ -149,7 +161,7 @@ impl Parser<'_> {
                 }
             }
         }
-        Ok(TypeDecl { name, name_span, type_params, def, implements })
+        Ok(TypeDecl { name, name_span, type_params, def, implements, condition })
     }
 
     fn interface(&mut self) -> Result<TypeDecl> {
@@ -166,7 +178,7 @@ impl Parser<'_> {
             methods.push(self.method()?);
         }
         let def = TypeDef::Interface(methods);
-        Ok(TypeDecl { name, name_span, type_params, def, implements: Vec::new() })
+        Ok(TypeDecl { name, name_span, type_params, def, implements: Vec::new(), condition: None })
     }
 
     /// `name(self, a: A): R fails E uses p`
@@ -355,6 +367,7 @@ impl Parser<'_> {
             signature_end,
             bounds,
             native,
+            substitute: false,
             foreign,
             body,
         })
@@ -370,14 +383,32 @@ impl Parser<'_> {
             _ => return Err(self.error("expected the test name in quotes")),
         };
         self.advance();
-        let mut signature_end = name_span.end;
+        // Parameters are generated: the test runs once for each set.
+        let params = if self.is("(") { self.params()? } else { Vec::new() };
+        let mut signature_end = self.previous_span().end;
+        // `with a(), b()`: the substitutes, kept as the first statements.
+        let mut provided = Vec::new();
+        if matches!(self.peek(), TokenKind::Ident(w) if w == "with") {
+            self.advance();
+            loop {
+                let value = self.condition()?;
+                provided.push(Stmt { span: value.span, kind: StmtKind::With(value) });
+                if !self.eat(",") {
+                    break;
+                }
+            }
+        }
+        if !provided.is_empty() {
+            signature_end = self.previous_span().end;
+        }
         let uses = self.uses(&mut signature_end)?;
-        let body = self.block()?;
+        let mut body = self.block()?;
+        body.stmts.splice(0..0, provided);
         Ok(Function {
             name,
             name_span,
             type_params: Vec::new(),
-            params: Vec::new(),
+            params,
             ret: None,
             fails: None,
             uses,
@@ -385,6 +416,7 @@ impl Parser<'_> {
             signature_end,
             bounds: Vec::new(),
             native: false,
+            substitute: false,
             foreign: None,
             body,
         })

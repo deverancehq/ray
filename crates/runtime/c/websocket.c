@@ -358,6 +358,7 @@ static const char *upgraded(Socket *s, const char *expected) {
 }
 
 Val ray_websockets_connect(Val url, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
+    ray_refuse_unfaked(PTR(Text, url)->data);
     const char *at = PTR(Text, url)->data;
     bool secure = !strncmp(at, "wss://", 6);
     if (!secure && strncmp(at, "ws://", 5)) return ray_error("the address starts with ws:// or wss://", error);

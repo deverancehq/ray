@@ -1,7 +1,7 @@
 //! Scopes and locals of the body being checked.
 use crate::env::{Env, Perm};
 use crate::perms;
-use ray_hir::{Local, LocalId, Type};
+use ray_hir::{Expr, Local, LocalId, Type};
 use ray_source::{Diagnostic, Span};
 use ray_syntax::ast;
 use std::collections::HashMap;
@@ -73,6 +73,12 @@ pub struct FnContext<'e, 'a> {
     file: u32,
     missing: Vec<Perm>,
     has_uses: bool,
+    /// While in the header of a test: whether a substitute was called.
+    pub providing: Option<bool>,
+    /// While in the header of a test: the substitutes already in its `with`.
+    pub provided: Vec<usize>,
+    /// In the body of a test with parameters, which runs once for each case.
+    pub cases: bool,
 }
 
 impl<'e, 'a> FnContext<'e, 'a> {
@@ -100,6 +106,9 @@ impl<'e, 'a> FnContext<'e, 'a> {
             file: 0,
             missing: Vec::new(),
             has_uses: false,
+            providing: None,
+            provided: Vec::new(),
+            cases: false,
         }
     }
 
@@ -149,6 +158,9 @@ impl<'e, 'a> FnContext<'e, 'a> {
             file: f.name_span.file,
             missing: Vec::new(),
             has_uses: !f.uses.is_empty(),
+            providing: None,
+            provided: Vec::new(),
+            cases: false,
         }
     }
 
@@ -309,6 +321,11 @@ impl<'e, 'a> FnContext<'e, 'a> {
         id
     }
 
+    /// Whether a `return` here leaves the test itself, and so ends every case.
+    pub fn ends_cases(&self) -> bool {
+        self.cases && self.outer.is_empty()
+    }
+
     /// Starts the body of a lambda returning `ret`.
     pub fn enter(&mut self, ret: Type) -> Saved {
         self.outer.push(std::mem::take(&mut self.frame));
@@ -354,6 +371,40 @@ impl<'e, 'a> FnContext<'e, 'a> {
     /// Records a target that is only known when the program runs.
     pub fn dynamic(&mut self, permission: &str, span: Span) {
         self.env.record_dynamic(self.function, permission, span);
+    }
+
+    /// One entry of `with`: what it stands in for is allowed to the whole test.
+    pub fn provide(&mut self, value: &ast::Expr) -> Expr {
+        self.providing = Some(false);
+        let expr = self.expr(value, None);
+        if self.providing.take() != Some(true) {
+            self.env.report(
+                Diagnostic::error("substitute", value.span, "`with` takes substitutes")
+                    .help("such as `with time.fixed(time.Instant(0))` or `with http.fake([])`"),
+            );
+        }
+        expr
+    }
+
+    /// A call to a substitute, which only `with` may make.
+    pub fn substitute(&mut self, function: usize, uses: &[Perm], span: Span) {
+        if self.providing.is_none() {
+            self.env.report(
+                Diagnostic::error("substitute", span, "a substitute is only used in the `with` of a test")
+                    .help("write `test \"name\" with ... { }`"),
+            );
+            return;
+        }
+        if self.provided.contains(&function) {
+            self.env.report(
+                Diagnostic::error("substitute", span, "this substitute is already in the `with` of the test")
+                    .help("a second one would overwrite the first: keep one"),
+            );
+            return;
+        }
+        self.provided.push(function);
+        self.providing = Some(true);
+        self.uses.extend_from_slice(uses);
     }
 
     /// Reports once per function each permission that is used but not declared.

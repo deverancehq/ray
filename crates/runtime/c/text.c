@@ -252,24 +252,10 @@ Val ray_text_to_integer(Val v) {
     return ray_box(n);
 }
 
-/* At most six decimals: anything longer would lose precision. */
 int ray_parse_decimal(const char *s, const char *stop, Val *out) {
-    bool negative = s < stop && *s == '-';
-    if (negative) s++;
-    if (s >= stop || !isdigit((unsigned char)*s)) return 0;
-    int64_t n = 0;
-    int decimals = -1;
-    for (; s < stop; s++) {
-        if (*s == '.' && decimals < 0) { decimals = 0; continue; }
-        if (!isdigit((unsigned char)*s)) return 0;
-        if (decimals >= 6) return 0;
-        if (__builtin_mul_overflow(n, 10, &n) || __builtin_add_overflow(n, *s - '0', &n)) return 0;
-        if (decimals >= 0) decimals++;
-    }
-    if (decimals == 0) return 0;
-    for (int i = decimals < 0 ? 0 : decimals; i < 6; i++)
-        if (__builtin_mul_overflow(n, 10, &n)) return 0;
-    *out = negative ? -n : n;
+    __int128 value;
+    if (!ray_decimal_read(s, (size_t)(stop - s), &value)) return 0;
+    *out = ray_decimal(value);
     return 1;
 }
 

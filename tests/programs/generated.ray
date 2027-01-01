@@ -1,0 +1,23 @@
+import console
+
+type Expr = Num(v: Integer) | Add(a: Expr, b: Expr)
+
+type Month = Integer where self >= 1 and self <= 12
+
+type Birth = Month
+
+test "sets and bytes are generated" (s: Set<Integer>, b: Bytes) {
+  expect s.length >= 0 and b.length >= 0
+}
+
+test "recursive unions end" (e: Expr) {
+  expect e == e
+}
+
+test "a nominal refined type keeps its condition" (born: Birth) {
+  expect born >= 1 and born <= 12
+}
+
+function main() uses console {
+  console.write("generated")
+}

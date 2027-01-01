@@ -60,22 +60,21 @@ fn cost_reports_explain_and_measure_copies() {
 }
 
 #[test]
-fn fixtures_drive_clock_randomness_and_http() {
-    let sandbox = Sandbox::new("workflow-fixtures");
+fn substitutes_replace_clock_randomness_and_http() {
+    let sandbox = Sandbox::new("workflow-substitutes");
     sandbox.write(
-        "fixture.ray",
-        "import console\nimport http\nimport random\nimport time\n\nfunction main() uses console, network(\"example.com\"), random, clock {\n  console.write(time.now())\n  console.write(random.integer(minimum: 1, maximum: 100))\n  match http.get(\"https://example.com/hello\") {\n    reply: http.Response => console.write(\"{reply.status} {reply.body}\")\n    error: http.Error => console.write(error.message)\n  }\n}\n",
+        "with.ray",
+        "import http\nimport random\nimport time\n\ntest \"substituted\" with http.fake([http.fakeReply(url: \"https://example.com/hello\", status: 201, body: \"hello\")]), time.fixed(time.Instant(1700000000000)), random.seeded(7) {\n  expect Integer(time.now()) == 1700000000000\n  first = random.integer(minimum: 1, maximum: 1000000)\n  expect first > 0\n  match http.get(\"https://example.com/hello\") {\n    reply: http.Response => expect reply.status == 201\n    error: http.Error => expect error.message == \"\"\n  }\n}\n",
     );
-    sandbox.write("responses.txt", "GET\thttps://example.com/hello\t201\thello fixture\n");
-    let fixtures = sandbox.path.join("responses.txt").display().to_string();
-    let env = [("RAY_CLOCK", "1700000000000"), ("RAY_RANDOM_SEED", "7"), ("RAY_HTTP_FIXTURES", fixtures.as_str())];
-    let first = sandbox.rayline_with(".", &["run", "fixture.ray"], &env);
+    let first = sandbox.rayline(".", &["test", "with.ray"]);
     assert!(first.status.success(), "{}", text(&first));
-    let output = String::from_utf8_lossy(&first.stdout).into_owned();
-    assert!(output.contains("1700000000000"), "{output}");
-    assert!(output.contains("201 hello fixture"), "{output}");
-    let second = sandbox.rayline_with(".", &["run", "fixture.ray"], &env);
-    assert_eq!(String::from_utf8_lossy(&second.stdout), output, "{}", text(&second));
+    // A binary built for release has no way in: the variables do nothing.
+    sandbox.write(
+        "main.ray",
+        "import console\nimport time\n\nfunction main() uses console, clock {\n  console.write(Integer(time.now()) > 1700000000000)\n}\n",
+    );
+    let run = sandbox.rayline_with(".", &["run", "main.ray"], &[("RAY_CLOCK", "0")]);
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "true\n", "{}", text(&run));
 }
 
 #[test]

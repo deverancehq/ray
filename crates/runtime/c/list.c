@@ -111,13 +111,13 @@ static void radix(uint64_t *keys, int64_t *at, int64_t n) {
 }
 
 /* Stable merge sort of positions by their text. */
-static void merge(int64_t *at, int64_t *scratch, int64_t n, const Val *keys) {
+static void merge(int64_t *at, int64_t *scratch, int64_t n, const Val *keys, int64_t (*compare)(Val, Val)) {
     if (n < 2) return;
     int64_t half = n / 2;
-    merge(at, scratch, half, keys);
-    merge(at + half, scratch, n - half, keys);
+    merge(at, scratch, half, keys, compare);
+    merge(at + half, scratch, n - half, keys, compare);
     int64_t i = 0, j = half, k = 0;
-    while (i < half && j < n) scratch[k++] = ray_text_compare(keys[at[j]], keys[at[i]]) < 0 ? at[j++] : at[i++];
+    while (i < half && j < n) scratch[k++] = compare(keys[at[j]], keys[at[i]]) < 0 ? at[j++] : at[i++];
     while (i < half) scratch[k++] = at[i++];
     while (j < n) scratch[k++] = at[j++];
     __builtin_memcpy(at, scratch, (size_t)n * sizeof *at);
@@ -140,9 +140,9 @@ static Val sorted(Val items, Val keys, const RayType *list, int64_t kind) {
     if (!n) return ray_list_new(0);
     int64_t *at = ray_alloc((size_t)n * sizeof *at);
     for (int64_t i = 0; i < n; i++) at[i] = i;
-    if (kind == K_TEXT) {
+    if (kind == K_TEXT || kind == K_DECIMAL) {
         int64_t *scratch = ray_alloc((size_t)n * sizeof *scratch);
-        merge(at, scratch, n, L(keys)->items);
+        merge(at, scratch, n, L(keys)->items, kind == K_TEXT ? ray_text_compare : ray_decimal_compare);
         ray_free(scratch);
     } else {
         uint64_t *numbers = ray_alloc((size_t)n * sizeof *numbers);
@@ -158,7 +158,7 @@ static Val sorted(Val items, Val keys, const RayType *list, int64_t kind) {
 /* Numbers sorted by themselves need no positions: the keys are the result. */
 Val ray_list_sort(Val items, const RayType *t) {
     int64_t kind = t->a->kind, n = L(items)->len;
-    if (kind == K_TEXT || !n) return sorted(items, items, t, kind);
+    if (kind == K_TEXT || kind == K_DECIMAL || !n) return sorted(items, items, t, kind);
     Val out = ray_list_new(n);
     uint64_t *numbers = (uint64_t *)L(out)->items;
     for (int64_t i = 0; i < n; i++) numbers[i] = ordinal(L(items)->items[i], kind);

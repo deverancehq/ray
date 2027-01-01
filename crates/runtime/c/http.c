@@ -122,7 +122,7 @@ static bool url_host(const char *url, char out[256]) {
     return true;
 }
 
-static bool fixture_allowed(const char *url, const char *const *hosts, int64_t count) {
+static bool fake_allowed(const char *url, const char *const *hosts, int64_t count) {
     if (!count) return true;
     char host[256];
     if (!url_host(url, host)) return false;
@@ -131,44 +131,19 @@ static bool fixture_allowed(const char *url, const char *const *hosts, int64_t c
     return false;
 }
 
-/* RAY_HTTP_FIXTURES: lines of `METHOD URL STATUS BODY` separated by tabs. */
-static Val fixture_response(const char *url, Options options, Val *error) {
-    const char *file = getenv("RAY_HTTP_FIXTURES");
+/* The reply a test gave with `http.fake`. */
+static Val fake_response(const char *url, Options options, Val *error) {
     const char *method = options.method ? options.method : (options.body ? "POST" : "GET");
-    FILE *f = fopen(file, "r");
-    if (!f) return ray_status_error("could not read HTTP fixtures", error);
-    char *line = 0;
-    size_t capacity = 0;
-    Val result = 0;
-    while (getline(&line, &capacity, f) >= 0) {
-        size_t n = strlen(line);
-        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
-        if (!n || line[0] == '#') continue;
-        char *first = strchr(line, '\t');
-        if (!first) continue;
-        *first = 0;
-        char *second = strchr(first + 1, '\t');
-        if (!second) continue;
-        *second = 0;
-        char *third = strchr(second + 1, '\t');
-        if (!third) continue;
-        *third = 0;
-        if (strcmp(line, "*") && strcmp(line, method)) continue;
-        if (strcmp(first + 1, "*") && strcmp(first + 1, url)) continue;
-        char *end = 0;
-        long status = strtol(second + 1, &end, 10);
-        if (!end || *end) continue;
-        const char *body = third + 1;
-        result = ray_record(3);
-        PTR(Record, result)->fields[0] = status;
-        PTR(Record, result)->fields[1] = ray_text(body, (int64_t)strlen(body));
-        PTR(Record, result)->fields[2] = ray_map_new(&ray_type_text);
-        break;
-    }
-    free(line);
-    fclose(f);
-    if (result) return result;
-    return ray_status_error("no HTTP fixture matched", error);
+    long status;
+    const char *body;
+    size_t length;
+    if (!ray_fake_reply(method, url, &status, &body, &length))
+        return ray_status_error("no fake reply matched", error);
+    Val result = ray_record(3);
+    PTR(Record, result)->fields[0] = status;
+    PTR(Record, result)->fields[1] = ray_text(body, (int64_t)length);
+    PTR(Record, result)->fields[2] = ray_map_new(&ray_type_text);
+    return result;
 }
 
 /* NULL when a header could smuggle another line into the request. */
@@ -194,12 +169,11 @@ static void *header_list(Val headers, bool *valid) {
 static Val request(Val url, Options options, const char *const *hosts, int64_t count, Val *error) {
     const char *address = PTR(Text, url)->data;
     if (strlen(address) != (size_t)PTR(Text, url)->len) return ray_status_error("invalid URL", error);
-    const char *fixtures = getenv("RAY_HTTP_FIXTURES");
-    if (fixtures && *fixtures) {
+    if (ray_http_faked()) {
         if (ray_cancelled()) return ray_status_error("cancelled: another task failed", error);
-        if (!fixture_allowed(address, hosts, count))
+        if (!fake_allowed(address, hosts, count))
             return ray_status_error("host not allowed by `uses network(...)`", error);
-        return fixture_response(address, options, error);
+        return fake_response(address, options, error);
     }
     pthread_once(&once, load);
     if (!ready) return ray_status_error("could not load libcurl.so.4", error);

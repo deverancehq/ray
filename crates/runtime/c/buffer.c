@@ -45,11 +45,7 @@ size_t ray_format_scalar(char *out, Val v, int64_t kind) {
     } else if (kind == K_BOOLEAN) {
         snprintf(out, RAY_SCALAR, "%s", v ? "true" : "false");
     } else if (kind == K_DECIMAL) {
-        uint64_t magnitude = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
-        int n = snprintf(out, RAY_SCALAR, "%s%llu.%06llu", v < 0 ? "-" : "",
-                         (unsigned long long)(magnitude / DECIMAL_SCALE), (unsigned long long)(magnitude % DECIMAL_SCALE));
-        while (out[n - 1] == '0') out[--n] = 0;
-        if (out[n - 1] == '.') out[--n] = 0;
+        return ray_decimal_format(out, v);
     } else if (kind == K_FLOAT) {
         double d;
         memcpy(&d, &v, sizeof d);

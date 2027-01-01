@@ -167,6 +167,7 @@ int ray_dial(Val host, int64_t port, int64_t timeout, const char *const *hosts, 
 }
 
 Val ray_net_connect(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
+    ray_refuse_unfaked(PTR(Text, host)->data);
     int s = open_socket(host, port, timeout, hosts, count, error);
     return s < 0 ? 0 : wrap(s, 0);
 }

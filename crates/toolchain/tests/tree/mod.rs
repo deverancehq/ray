@@ -156,6 +156,7 @@ impl Dump<'_> {
                 format!("choose {} {}", self.expr(subject), all(arms, |a| self.arm(a), " "))
             }
             StmtKind::Parallel(b) => format!("parallel {}", self.block(b)),
+            StmtKind::With(value) => format!("with {}", self.expr(value)),
             StmtKind::Expect { expr, fails } => format!("expect {} {}", self.expr(expr), self.maybe_named(fails)),
         };
         format!("({} {body})", self.at(s.span))

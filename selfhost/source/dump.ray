@@ -160,6 +160,7 @@ function statement(value: Statement): Text {
     Stop => "break"
     Skip => "continue"
     Choose(subject, arms) => "choose {expression(subject)} {arms.map(one => arm(one)).join(" ")}"
+    Provide(inner) => "with {expression(inner)}"
     Together(inner) => "parallel {block(inner)}"
     Check(inner, raises) => "expect {expression(inner)} {maybeNamed(raises)}"
   }

@@ -26,6 +26,8 @@ struct RayType {
     const RayType *b;
     int64_t count;
     const RayVariant *variants;
+    /* The `where` of a refined type; null otherwise. */
+    int64_t (*valid)(Val);
 };
 
 /* `len` counts bytes. `characters` is -1 until asked for; `cursor` remembers a
@@ -49,12 +51,13 @@ static inline bool ray_entry(const Map *m, int64_t slot) { return !m->gone || !m
 typedef struct { int64_t rc; Val fields[]; } Record;
 typedef struct { int64_t rc; int64_t tag; Val fields[]; } Union;
 typedef struct { int64_t rc; Val value; } Box;
+/* `Decimal`: its 128 bits in two halves (decimal.c). */
+typedef struct { int64_t rc; uint64_t low; int64_t high; } Decimal;
 /* A resource: `close` runs when the last reference goes. */
 typedef struct Handle { int64_t rc; void (*close)(struct Handle *); int64_t descriptor; } Handle;
 
 #define PTR(type, v) ((type *)(intptr_t)(v))
 #define VAL(p) ((Val)(intptr_t)(p))
-#define DECIMAL_SCALE 1000000
 
 /* memory.c */
 extern bool ray_threaded;
@@ -64,6 +67,8 @@ void *ray_realloc(void *p, size_t size);
 void ray_free(void *p);
 void ray_retain(Val v);
 void ray_release(Val v, const RayType *t);
+/* Whether a value read from outside holds the `where` of its type. */
+bool ray_holds(Val v, const RayType *t);
 void ray_unique(Val *slot, const RayType *t);
 Val ray_box(Val v);
 Val ray_record(int64_t fields);
@@ -127,6 +132,28 @@ _Noreturn void ray_panic(const char *message, const char *at);
 Val ray_error(const char *message, Val *error);
 /* The same for `http.Error { status, message }`, with no status. */
 Val ray_status_error(const char *message, Val *error);
+/* The substitutes of a test (substitute.c). */
+void ray_substitutes_reset(void);
+bool ray_http_faked(void);
+bool ray_fake_reply(const char *method, const char *url, long *status, const char **body, size_t *body_len);
+void ray_refuse_unfaked(const char *what);
+bool ray_clock_faked(int64_t *now);
+bool ray_clock_advance(int64_t milliseconds);
+bool ray_random_faked(uint64_t *out);
+bool ray_environment_faked(const char *name, const char **value);
+void ray_confine_path(const char *path);
+/* decimal.c */
+__int128 ray_decimal_value(Val v);
+Val ray_decimal(__int128 value);
+Val ray_decimal_from_integer(int64_t v);
+int64_t ray_decimal_compare(Val a, Val b);
+bool ray_decimal_read(const char *s, size_t length, __int128 *out);
+size_t ray_decimal_format(char *out, Val v);
+/* Generated test values (sample.c). */
+void ray_sample_begin(void);
+void ray_sample_end(void);
+const char *ray_sample_used(char *out, size_t room);
+bool ray_test_failed(void);
 _Noreturn void ray_permission_denied(const char *permission, const char *what, const char *value, const char *at);
 
 /* system.c */

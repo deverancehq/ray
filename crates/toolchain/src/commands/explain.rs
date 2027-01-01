@@ -42,6 +42,18 @@ Unit or Text?. Every call needs the `ffi` permission, which bypasses Ray's
 memory safety; accept it only for libraries you trust.",
     ),
     (
+        "substitute",
+        "A test puts a substitute in place of what it would touch.
+
+    test \"an unknown user\" with http.fake([http.fakeReply(url: \"*\", status: 404)]) {
+      expect load(\"0\") fails NotFound
+    }
+
+`with` takes `http.fake`, `time.fixed`, `random.seeded`, `environment.fake` and
+`files.temporary`. Each one allows the whole test what it stands in for, so the
+test needs no `uses` for it. Nothing else may call them.",
+    ),
+    (
         "mutability",
         "Names do not change unless they say so.
 
@@ -95,7 +107,7 @@ Adding a variant to a union then shows every place that must handle it.",
         "There is one way to write each thing.
 
 No `;`, `let`, `class`, `+=`, `===` or `await`. Blocks always use `{}`.
-Keywords can name functions and members after a dot (`console.fail`), while
+Keywords can name functions and members after a dot (`console.error`), while
 `fail Variant` keeps its meaning. The reference of the language is SPEC.md.",
     ),
     (

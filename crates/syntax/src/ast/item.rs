@@ -49,6 +49,8 @@ pub struct TypeDecl {
     pub def: TypeDef,
     /// The interfaces named after `is`.
     pub implements: Vec<TypeExpr>,
+    /// `where ...` after an alias: what every value holds.
+    pub condition: Option<Box<super::Expr>>,
 }
 
 /// One method an interface asks for. `self` is not in `params`.
@@ -149,6 +151,8 @@ pub struct Function {
     pub bounds: Vec<(String, String)>,
     /// Declared without a body: the runtime implements it.
     pub native: bool,
+    /// A library function that stands in for a permission in a test.
+    pub substitute: bool,
     /// A function implemented by a C library through FFI.
     pub foreign: Option<Foreign>,
     pub body: Block,

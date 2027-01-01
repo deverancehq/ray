@@ -43,6 +43,11 @@ impl Lowering<'_, '_> {
             B::ListJoin => self.call("ray_list_join", &a),
             B::MapHas => self.call("ray_map_has", &a),
             B::Range => self.call("ray_range", &a),
+            B::SampleNext => self.call("ray_sample_next", &[]),
+            B::Sample => {
+                let descriptor = self.emitter.descriptor(&e.ty);
+                self.call("ray_sample", &[("ptr", &descriptor), ("i64", &v[0])])
+            }
             B::ListLength | B::MapLength => {
                 let pointer = self.field_pointer(&v[0], 0, 1);
                 self.load(&pointer)
@@ -82,11 +87,14 @@ impl Lowering<'_, '_> {
                 full.extend(error);
                 self.call("ray_json_parse", &full)
             }
-            B::IntegerToFloat => self.float_of(&v[0], false),
-            B::DecimalToFloat => self.float_of(&v[0], true),
-            B::IntegerToDecimal => self.integer_to_decimal(&v[0], e.span),
+            B::IntegerToFloat => self.float_of(&v[0]),
+            B::DecimalToFloat => self.call("ray_decimal_to_float", &a),
+            B::IntegerToDecimal => self.call("ray_decimal_from_integer", &a),
             B::FloatToInteger => self.float_to_integer(&v[0], e.span),
-            B::DecimalToInteger => self.body.value(format!("sdiv i64 {}, 1000000", v[0])),
+            B::DecimalToInteger => {
+                let at = self.location(e.span);
+                self.call("ray_decimal_to_integer", &[("i64", &v[0]), ("ptr", &at)])
+            }
         };
         self.release_values(&v, args);
         out

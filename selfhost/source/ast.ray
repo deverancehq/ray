@@ -23,7 +23,7 @@ public type Statement { kind: Action, span: Span }
 
 public type Block { statements: List<Statement>, span: Span }
 
-public type Action = Declare(mutable_: Boolean, name: Text, annotation: TypeName?, value: Expression) | Assign(target: Expression, value: Expression) | Evaluate(value: Expression) | Give(value: Expression?) | Raise(value: Expression) | When(condition: Expression, then: Block, otherwise: Statement?) | Nested(block: Block) | Each(name: Text, second: Named?, iterable: Expression, body: Block) | During(condition: Expression, body: Block) | Stop | Skip | Choose(subject: Expression, arms: List<Arm>) | Together(block: Block) | Check(value: Expression, raises: Named?)
+public type Action = Declare(mutable_: Boolean, name: Text, annotation: TypeName?, value: Expression) | Assign(target: Expression, value: Expression) | Evaluate(value: Expression) | Give(value: Expression?) | Raise(value: Expression) | When(condition: Expression, then: Block, otherwise: Statement?) | Nested(block: Block) | Each(name: Text, second: Named?, iterable: Expression, body: Block) | During(condition: Expression, body: Block) | Stop | Skip | Choose(subject: Expression, arms: List<Arm>) | Provide(value: Expression) | Together(block: Block) | Check(value: Expression, raises: Named?)
 
 public type Arm { pattern: Pattern, body: Block, braced: Boolean }
 

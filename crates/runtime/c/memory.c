@@ -107,7 +107,13 @@ void ray_leak_report(void) {
 
 __attribute__((constructor)) static void start_counting(void) { counting = getenv("RAY_LEAKCHECK") != 0; }
 
-bool ray_heap(const RayType *t) { return t->kind >= K_TEXT; }
+bool ray_holds(Val v, const RayType *t) {
+    if (!t->valid) return true;
+    if (ray_heap(t)) ray_retain(v); /* the condition releases what it is given */
+    return t->valid(v) != 0;
+}
+
+bool ray_heap(const RayType *t) { return t->kind >= K_TEXT || t->kind == K_DECIMAL; }
 
 /* Set before the first thread starts and never cleared: until then counters
  * need no atomic operations, which are far slower than plain ones. */

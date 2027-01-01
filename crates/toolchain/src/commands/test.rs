@@ -22,6 +22,15 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--json" => options.json = true,
             "--all" | "--all-reaching" => options.all = true,
             "--no-cache" => options.no_cache = true,
+            // Other generated values; the test binary reads it, and a verdict
+            // of one seed says nothing about another.
+            "--seed" => {
+                let seed = args.get(at + 1).filter(|s| s.parse::<u64>().is_ok());
+                let Some(seed) = seed else { return Err("`--seed` needs a number".into()) };
+                std::env::set_var("RAY_TEST_SEED", seed);
+                options.no_cache = true;
+                at += 1;
+            }
             "--only" => {
                 let Some(name) = args.get(at + 1) else {
                     return Err("`--only` needs the name of a test; usage: `rayline test --only <name>`".into());

@@ -80,6 +80,8 @@ pub struct Signature {
     pub uses: Vec<Perm>,
     pub native: Option<Native>,
     pub foreign: Option<Foreign>,
+    /// Only callable in the header of a test.
+    pub substitute: bool,
     pub param_spans: Vec<Span>,
     pub package: usize,
 }
@@ -120,6 +122,9 @@ pub struct Env<'a> {
     pub interfaces_ready: bool,
     /// Fields with default values, by type and variant.
     pub field_defaults: HashMap<(usize, Option<usize>), Declared<'a>>,
+    /// `where` clauses, until their functions are made.
+    pub conditions: Vec<(usize, usize, &'a ray_syntax::ast::Expr)>,
+    pub refined: HashMap<usize, crate::refine::Refinement<'a>>,
     /// Constant to the function that builds its value.
     pub constant_functions: HashMap<usize, usize>,
     /// Types whose field defaults are already made.
@@ -201,6 +206,8 @@ impl<'a> Env<'a> {
             types_defined: false,
             interfaces_ready: false,
             field_defaults: HashMap::new(),
+            conditions: Vec::new(),
+            refined: HashMap::new(),
             defaulting: 0,
             constant_functions: HashMap::new(),
             defaulted: Default::default(),

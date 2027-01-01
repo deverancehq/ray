@@ -157,7 +157,8 @@ fn stmt_parallel(stmt: &ast::Stmt) -> bool {
         StmtKind::Match { subject, arms } => {
             expr_parallel(subject) || arms.iter().any(|arm| pattern_parallel(&arm.pattern) || has_parallel(&arm.body))
         }
-        StmtKind::Parallel(_) => true,
+        // Substitutes are impure state, like concurrency.
+        StmtKind::Parallel(_) | StmtKind::With(_) => true,
         StmtKind::Expect { expr, .. } => expr_parallel(expr),
     }
 }

@@ -101,7 +101,6 @@ impl Debug {
             Type::Integer => self.basic("Integer", "DW_ATE_signed"),
             Type::Float => self.basic("Float", "DW_ATE_float"),
             Type::Boolean => self.basic("Boolean", "DW_ATE_unsigned"),
-            Type::Decimal => self.basic("Decimal (millionths)", "DW_ATE_signed"),
             Type::Text => self.text(),
             // A reference to something the debugger cannot take apart yet.
             _ => self.basic("value", "DW_ATE_address"),

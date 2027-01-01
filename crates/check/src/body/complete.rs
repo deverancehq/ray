@@ -43,9 +43,9 @@ const METHODS: &[(&str, &[&str])] = &[
     ("List", &["length", "push(item)", "pop()", "get(index)", "contains(item)", "join(separator)", "sort()"]),
     ("Map", &["length", "get(key)", "has(key)", "keys()", "values()", "remove(key)"]),
     ("Set", &["length", "add(item)", "has(item)", "remove(item)", "items()"]),
-    ("Integer", &["toString()", "toDecimal()", "toFloat()"]),
-    ("Decimal", &["toString()", "toInteger()", "toFloat()"]),
-    ("Float", &["toString()", "toInteger()"]),
+    ("Integer", &["toString()"]),
+    ("Decimal", &["toString()"]),
+    ("Float", &["toString()"]),
     ("Boolean", &["toString()"]),
 ];
 

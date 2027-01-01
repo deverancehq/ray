@@ -33,3 +33,7 @@ public function copy(from: Text, to: Text) fails Error uses files {
   content = try readBytes(from)
   try writeBytes(path: to, content: content)
 }
+
+/// In the `with` of a test: it runs inside a new directory holding `contents`,
+/// each path with what the file has. Only relative paths inside it work.
+public native substitute function temporary(contents: Map<Text, Text>) uses files

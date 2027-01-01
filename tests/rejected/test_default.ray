@@ -1,0 +1,4 @@
+// expect: type
+test "default" (a: Integer = 5) {
+  expect a > 0
+}

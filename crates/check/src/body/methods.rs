@@ -16,11 +16,6 @@ fn signature(receiver: &Type, name: &str) -> Option<Method> {
     let optional = |t: Type| Type::Optional(Box::new(t));
     Some(match (receiver, name) {
         (Integer | Type::Decimal | Type::Float | Boolean, "toString") => (B::ToText, vec![], Text),
-        (Integer, "toDecimal") => (B::IntegerToDecimal, vec![], Type::Decimal),
-        (Integer, "toFloat") => (B::IntegerToFloat, vec![], Type::Float),
-        (Type::Decimal, "toInteger") => (B::DecimalToInteger, vec![], Integer),
-        (Type::Decimal, "toFloat") => (B::DecimalToFloat, vec![], Type::Float),
-        (Type::Float, "toInteger") => (B::FloatToInteger, vec![], Integer),
         (Text, "contains") => (B::TextContains, vec![("part", Text)], Boolean),
         (Text, "startsWith") => (B::TextStartsWith, vec![("prefix", Text)], Boolean),
         (Text, "endsWith") => (B::TextEndsWith, vec![("suffix", Text)], Boolean),
@@ -253,6 +248,9 @@ impl FnContext<'_, '_> {
                 "push" | "pop" | "remove" | "add" => "it changes a variable, so it goes on its own line",
                 "length" => "it is a property: no parentheses",
                 "forEach" => "use `for item in list`",
+                "toInteger" => "write `Integer(value)`",
+                "toDecimal" => "write `Decimal(value)`",
+                "toFloat" => "write `Float(value)`",
                 "toString" => "only numbers and `Boolean` have it: write `\"{value}\"`",
                 _ => "the reference lists the methods of each type",
             });

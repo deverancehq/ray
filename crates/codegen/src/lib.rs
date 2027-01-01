@@ -32,6 +32,7 @@ fn roots(program: &Program, entry: Entry) -> Vec<usize> {
         Entry::Tests => roots.extend(program.tests.iter().map(|t| t.function)),
     }
     roots.extend(program.defaults.values().copied());
+    roots.extend(program.refined.values().copied());
     roots
 }
 

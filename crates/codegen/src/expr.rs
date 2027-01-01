@@ -7,7 +7,8 @@ impl Lowering<'_, '_> {
     pub fn value(&mut self, e: &Expr) -> String {
         self.at(e.span);
         match &e.kind {
-            ExprKind::Integer(v) | ExprKind::Decimal(v) => v.to_string(),
+            ExprKind::Integer(v) => v.to_string(),
+            ExprKind::Decimal(v) => self.emitter.module.decimal(*v),
             ExprKind::Float(v) => (v.to_bits() as i64).to_string(),
             ExprKind::Boolean(v) => i64::from(*v).to_string(),
             ExprKind::Text(s) => self.emitter.module.text(s),
@@ -117,7 +118,9 @@ impl Lowering<'_, '_> {
             }
             ExprKind::Negate(inner) => {
                 let v = self.value(inner);
-                self.negate(&v, &e.ty, e.span)
+                let out = self.negate(&v, &e.ty, e.span);
+                self.release(&v, &inner.ty);
+                out
             }
             ExprKind::Binary { op: op @ (BinaryOp::And | BinaryOp::Or), left, right } => {
                 let result = self.body.alloca();

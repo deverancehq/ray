@@ -180,8 +180,11 @@ impl<'a> FnContext<'_, 'a> {
             self.defaults = self.parameter_defaults(function, usize::from(receiver.is_some()));
             return self.host_call(native, &signature, receiver, name, args, span);
         }
+        if signature.substitute {
+            self.substitute(function, &signature.uses, span);
+        }
         let guards = self.guards(&signature);
-        for need in &signature.uses {
+        for need in signature.uses.iter().filter(|_| !signature.substitute) {
             if !guards.iter().any(|g| g.0 == need.name) {
                 self.require(need.clone(), span);
             }
@@ -401,6 +404,12 @@ impl<'a> FnContext<'_, 'a> {
                     let params = [("value".to_string(), inner)];
                     let mut values = self.arguments(&shown, &params, args, span, false);
                     let value = values.pop().unwrap_or_else(|| unknown(span));
+                    // A literal was judged when it took this type.
+                    if let Some(refinement) = self.env.refined.get(&id) {
+                        let made = Type::Optional(Box::new(Type::Named(id)));
+                        let call = ExprKind::Call { function: refinement.make, args: vec![value] };
+                        return node(call, made, span);
+                    }
                     return Expr { ty: Type::Named(id), span, ..value };
                 }
                 TypeKind::Handle => {
@@ -523,7 +532,7 @@ impl<'a> FnContext<'_, 'a> {
         for (variable, ty) in generic.params.iter().zip(&types) {
             let base = repr(self.env, ty);
             let (ok, wanted) = match self.env.bounds.get(variable) {
-                Some(Bound::Number) => (self.env.is_number(&base), "a number"),
+                Some(Bound::Number) => (self.env.is_number(&base) && self.env.unrefined(ty.clone()) == *ty, "a number"),
                 Some(Bound::Ordered) => (self.env.is_ordered(&base), "a number or a text"),
                 Some(Bound::Interface(interface)) => {
                     (crate::interfaces::satisfies(self.env, ty, *interface), "a type of that interface")

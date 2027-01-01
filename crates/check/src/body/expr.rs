@@ -1,4 +1,5 @@
 //! Expressions and implicit conversions.
+use crate::refine::Value;
 use super::context::FnContext;
 use crate::env::ModuleRef;
 use crate::index::{SymbolKind, CURSOR};
@@ -149,14 +150,39 @@ impl FnContext<'_, '_> {
     }
 
     /// Literals also adapt to nominal wrappers of their type.
-    fn literal(&mut self, kind: ExprKind, base: Type, expected: Option<&Type>, span: Span) -> Expr {
+    pub fn literal(&mut self, kind: ExprKind, base: Type, expected: Option<&Type>, span: Span) -> Expr {
         let target = match expected {
             Some(Type::Optional(inner)) => Some(&**inner),
             other => other,
         };
         match target {
-            Some(t @ Type::Named(_)) if repr(self.env, t) == base => node(kind, t.clone(), span),
+            Some(t @ Type::Named(id)) if repr(self.env, t) == base => {
+                self.judge(*id, &kind, span);
+                node(kind, t.clone(), span)
+            }
             _ => node(kind, base, span),
+        }
+    }
+
+    /// Whether a literal holds the condition of the refined type it takes.
+    fn judge(&mut self, id: usize, kind: &ExprKind, span: Span) {
+        let Some(refined) = ray_hir::refined_id(&self.env.program, &Type::Named(id)) else { return };
+        let Some(refinement) = self.env.refined.get(&refined).copied() else { return };
+        let known = match kind {
+            ExprKind::Integer(v) => Some((Value::Integer(i128::from(*v)), 1)),
+            ExprKind::Decimal(v) => Some((Value::Integer(*v), 10i128.pow(18))),
+            ExprKind::Float(v) => Some((Value::Float(*v), 1)),
+            ExprKind::Text(v) => Some((Value::Text(v.clone()), 1)),
+            _ => None,
+        };
+        let name = self.env.type_name(&Type::Named(id));
+        match known.and_then(|(value, scale)| crate::refine::evaluate(refinement.condition, &value, scale)) {
+            Some(Value::Boolean(true)) => {}
+            Some(_) => self.error("type", span, format!("this value is not a `{name}`")),
+            None => self.env.report(
+                Diagnostic::error("type", span, format!("whether this is a `{name}` is only known at run time"))
+                    .help(format!("write `{name}(value) or ...`")),
+            ),
         }
     }
 
@@ -185,7 +211,7 @@ impl FnContext<'_, '_> {
             return self.literal(ExprKind::Float(value), Type::Float, expected, span);
         }
         let value = parse_decimal(digits).unwrap_or_else(|| {
-            self.error("type", span, "`Decimal` holds 6 decimal places and values up to 9 trillion");
+            self.error("type", span, "`Decimal` holds 18 decimal places and values up to 170 quintillion");
             0
         });
         self.literal(ExprKind::Decimal(value), Type::Decimal, expected, span)
@@ -598,12 +624,12 @@ fn is_number(ty: &Type) -> bool {
     matches!(ty, Type::Integer | Type::Decimal | Type::Float)
 }
 
-/// Six decimal places, scaled into an `i64`.
-fn parse_decimal(digits: &str) -> Option<i64> {
+/// Eighteen decimal places, scaled into an `i128`.
+pub(crate) fn parse_decimal(digits: &str) -> Option<i128> {
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-    if fraction.len() > 6 {
+    if fraction.len() > 18 {
         return None;
     }
-    let fraction: i64 = format!("{fraction:0<6}").parse().ok()?;
-    whole.parse::<i64>().ok()?.checked_mul(1_000_000)?.checked_add(fraction)
+    let fraction: i128 = format!("{fraction:0<18}").parse().ok()?;
+    whole.parse::<i128>().ok()?.checked_mul(10i128.pow(18))?.checked_add(fraction)
 }

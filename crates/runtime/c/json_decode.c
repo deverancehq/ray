@@ -207,7 +207,7 @@ static bool variant_of(Json *j, const RayType *t, int64_t *tag) {
     return fail(j, "missing `kind` in ", t->name);
 }
 
-static bool value(Json *j, const RayType *t, Val *out) {
+static bool raw_value(Json *j, const RayType *t, Val *out) {
     if (++j->depth > MAX_DEPTH) return fail(j, "JSON nested too deeply", "");
     bool ok = false;
     switch (t->kind) {
@@ -299,6 +299,11 @@ static bool value(Json *j, const RayType *t, Val *out) {
                 ok = ok && value(j, t->b, &v);
                 if (ok && t->a->kind == K_TEXT) k = ray_text(key.data ? key.data : "", (int64_t)key.len);
                 ray_free(key.data);
+                if (ok && !ray_holds(k, t->a)) {
+                    ok = fail(j, "this key is not a ", t->a->name);
+                    ray_release(k, t->a);
+                    ray_release(v, t->b);
+                }
                 if (ok) ray_map_set(map, k, v, t);
             } while (ok && eat(j, ","));
             ok = ok && (eat(j, "}") || fail(j, "missing `}`", ""));
@@ -337,6 +342,14 @@ static bool value(Json *j, const RayType *t, Val *out) {
     }
     j->depth--;
     return ok;
+}
+
+static bool value(Json *j, const RayType *t, Val *out) {
+    if (!raw_value(j, t, out)) return false;
+    if (ray_holds(*out, t)) return true;
+    ray_release(*out, t);
+    *out = 0; /* it may be a field of a record that is released next */
+    return fail(j, "this value is not a ", t->name);
 }
 
 Val ray_json_parse(Val body, const RayType *t, Val *error) {

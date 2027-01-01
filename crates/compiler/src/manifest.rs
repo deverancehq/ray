@@ -257,7 +257,7 @@ pub fn save_from_build(
     if base_functions > program.functions.len() {
         return;
     }
-    let mut incremental = program.defaults.is_empty();
+    let mut incremental = program.defaults.is_empty() && program.refined.is_empty();
     if !program.tests.iter().enumerate().all(|(offset, test)| test.function == test_start + offset) {
         incremental = false;
     }
@@ -448,6 +448,7 @@ fn collect_shadowed_stmt(statement: &Stmt, names: &mut HashSet<String>) {
                 collect_shadowed_block(&arm.body, names);
             }
         }
+        StmtKind::With(value) => collect_shadowed_expr(value, names),
         StmtKind::Parallel(block) => collect_shadowed_block(block, names),
         StmtKind::Expect { expr, .. } => collect_shadowed_expr(expr, names),
     }
@@ -546,7 +547,7 @@ fn allowed_stmt(statement: &Stmt, resolver: &Resolver) -> bool {
     match &statement.kind {
         StmtKind::Declare { value, .. } => allowed_expr(value, resolver),
         StmtKind::Assign { target, value } => allowed_expr(target, resolver) && allowed_expr(value, resolver),
-        StmtKind::Expr(value) => allowed_expr(value, resolver),
+        StmtKind::Expr(value) | StmtKind::With(value) => allowed_expr(value, resolver),
         StmtKind::Return(value) => value.as_ref().is_none_or(|value| allowed_expr(value, resolver)),
         StmtKind::Fail(error) => allowed_expr(error, resolver),
         StmtKind::If { cond, then, otherwise } => {

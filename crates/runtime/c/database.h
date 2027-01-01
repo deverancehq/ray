@@ -12,7 +12,7 @@ typedef struct {
     double number;
     const char *data; /* text or bytes; not owned */
     size_t length;
-    char spelled[40]; /* holds the text of a decimal */
+    char spelled[RAY_SCALAR]; /* holds the text of a decimal */
 } Cell;
 
 /* One parameter: by name when it comes from a record or a map, else by place. */

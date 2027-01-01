@@ -1,0 +1,8 @@
+// expect: type
+type Code = Text where self.length == 2
+
+function main() {
+  n = 3
+  code: Code = "a{n}"
+  _ = code
+}

@@ -1,0 +1,7 @@
+// expect: type
+type Month = Integer where self >= 1 and self <= 12
+
+function main() {
+  wrong: Month = 13
+  _ = wrong
+}

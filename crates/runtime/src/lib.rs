@@ -11,6 +11,9 @@ const HEADERS: &[(&str, &str)] = &[
     ("database.h", include_str!("../c/database.h")),
 ];
 const SOURCES: &[(&str, &str)] = &[
+    ("decimal.c", include_str!("../c/decimal.c")),
+    ("sample.c", include_str!("../c/sample.c")),
+    ("substitute.c", include_str!("../c/substitute.c")),
     ("memory.c", include_str!("../c/memory.c")),
     ("buffer.c", include_str!("../c/buffer.c")),
     ("value.c", include_str!("../c/value.c")),

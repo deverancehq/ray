@@ -1,0 +1,6 @@
+// expect: substitute
+import time
+
+function main() {
+  time.fixed(time.Instant(0))
+}

@@ -35,7 +35,9 @@ static Val file_error(Val path, const char *message, Val *error) {
 
 /* A path with an embedded NUL would silently name another file. */
 static const char *path_of(Val path) {
-    return strlen(BYTES(path)) == (size_t)PTR(Text, path)->len ? BYTES(path) : "";
+    if (strlen(BYTES(path)) != (size_t)PTR(Text, path)->len) return "";
+    ray_confine_path(BYTES(path));
+    return BYTES(path);
 }
 
 /* The path with links and `..` resolved; what does not exist yet is taken as
@@ -244,7 +246,9 @@ Val ray_files_list(Val path, Val *error) {
 }
 
 Val ray_environment_get(Val name) {
-    const char *value = strlen(BYTES(name)) == (size_t)PTR(Text, name)->len ? getenv(BYTES(name)) : 0;
+    if (strlen(BYTES(name)) != (size_t)PTR(Text, name)->len) return 0;
+    const char *value;
+    if (!ray_environment_faked(BYTES(name), &value)) value = getenv(BYTES(name));
     return value ? ray_box(ray_cstring(value)) : 0;
 }
 
@@ -388,39 +392,16 @@ Val ray_process_run(Val program, Val arguments, Val *error) {
 }
 
 int64_t ray_time_now(void) {
-    const char *fixed = getenv("RAY_CLOCK");
-    if (fixed && *fixed) return strtoll(fixed, 0, 10);
+    int64_t fixed;
+    if (ray_clock_faked(&fixed)) return fixed;
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
-static pthread_mutex_t fixture_lock = PTHREAD_MUTEX_INITIALIZER;
-static uint64_t fixture_state;
-static int fixture_seeded;
-
-/* Deterministic pseudo-random stream when RAY_RANDOM_SEED is set. */
-static bool fixture_random(uint64_t *out) {
-    const char *seed = getenv("RAY_RANDOM_SEED");
-    if (!seed || !*seed) return false;
-    pthread_mutex_lock(&fixture_lock);
-    if (!fixture_seeded) {
-        fixture_state = strtoull(seed, 0, 10);
-        if (!fixture_state) fixture_state = 0x9E3779B97F4A7C15ull;
-        fixture_seeded = 1;
-    }
-    uint64_t x = fixture_state;
-    x ^= x >> 12;
-    x ^= x << 25;
-    x ^= x >> 27;
-    fixture_state = x;
-    *out = x * 0x2545F4914F6CDD1Dull;
-    pthread_mutex_unlock(&fixture_lock);
-    return true;
-}
-
 /* Sleeps in slices so that a cancelled task wakes up. */
 Val ray_time_sleep(int64_t milliseconds) {
+    if (ray_clock_advance(milliseconds)) return 0;
     while (milliseconds > 0 && !ray_cancelled()) {
         int64_t slice = milliseconds < 20 ? milliseconds : 20;
         struct timespec t = { 0, (long)slice * 1000000 };
@@ -437,7 +418,7 @@ int64_t ray_random_integer(int64_t minimum, int64_t maximum) {
     uint64_t limit = span ? UINT64_MAX - UINT64_MAX % span : 0;
     uint64_t r;
     do {
-        if (!fixture_random(&r) && getrandom(&r, sizeof r, 0) != sizeof r)
+        if (!ray_random_faked(&r) && getrandom(&r, sizeof r, 0) != sizeof r)
             ray_panic("no randomness available", "");
     } while (span && r >= limit);
     return (int64_t)((uint64_t)minimum + (span ? r % span : r));
@@ -494,7 +475,7 @@ Val ray_console_writeText(Val text) { return console_line(stdout, 0, text); }
 
 Val ray_console_warnText(Val text) { return console_line(stderr, "warning: ", text); }
 
-Val ray_console_failText(Val text) { return console_line(stderr, "error: ", text); }
+Val ray_console_errorText(Val text) { return console_line(stderr, "error: ", text); }
 
 Val ray_files_readBytes(Val path, Val *error) { return ray_files_read(path, error); }
 
@@ -555,7 +536,7 @@ Val ray_files_createDirectory(Val path, Val *error) {
 /* 53 random bits: every value a double between 0 and 1 can hold evenly. */
 Val ray_random_float(void) {
     uint64_t r;
-    if (!fixture_random(&r) && getrandom(&r, sizeof r, 0) != sizeof r)
+    if (!ray_random_faked(&r) && getrandom(&r, sizeof r, 0) != sizeof r)
         ray_panic("no randomness available", "");
     double d = (double)(r >> 11) * (1.0 / 9007199254740992.0);
     Val bits;

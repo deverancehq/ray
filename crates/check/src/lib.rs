@@ -10,6 +10,7 @@ mod input;
 mod interfaces;
 mod perms;
 mod record;
+mod refine;
 mod types;
 
 pub use audit::{audit, AuditDynamic, AuditFunction, AuditPackage, AuditReport};

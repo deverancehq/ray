@@ -80,6 +80,7 @@ impl FnContext<'_, '_> {
                 }
             }
             StmtKind::Match { subject, arms } => return self.match_stmt(subject, arms, s.span),
+            StmtKind::With(value) => Stmt::Expr(self.provide(value)),
             StmtKind::Parallel(block) => self.parallel(block),
             StmtKind::Expect { expr, fails } => return self.expect_stmt(expr, fails.as_ref(), s.span),
         })
@@ -117,6 +118,12 @@ impl FnContext<'_, '_> {
     }
 
     fn return_stmt(&mut self, value: Option<&ast::Expr>, span: Span) -> Stmt {
+        if self.ends_cases() {
+            self.env.report(
+                Diagnostic::error("type", span, "`return` here ends every case of the test, not only this one")
+                    .help("the cases run in one loop: put the rest of the case in an `if` instead"),
+            );
+        }
         let ret = self.ret.clone();
         match value {
             // A lambda whose result is not known yet.

@@ -37,6 +37,15 @@ impl Module {
     }
 
     /// An immortal `Text` value, as an `i64` constant.
+    /// A `Decimal` literal: an immortal object, as a literal text is.
+    pub fn decimal(&mut self, value: i128) -> String {
+        let name = self.global("decimal");
+        let (low, high) = (value as i64, (value >> 64) as i64);
+        let body = format!("{{ i64, i64, i64 }} {{ i64 -1, i64 {low}, i64 {high} }}, align 8");
+        let _ = writeln!(self.globals, "{name} = private constant {body}");
+        format!("ptrtoint (ptr {name} to i64)")
+    }
+
     pub fn text(&mut self, value: &str) -> String {
         if let Some(found) = self.texts.get(value) {
             return found.clone();
@@ -78,7 +87,7 @@ impl Module {
 
     pub fn finish(self) -> String {
         let mut out = String::new();
-        out.push_str("%RayType = type { i64, ptr, ptr, ptr, i64, ptr }\n%RayVariant = type { ptr, i64, ptr }\n%RayField = type { ptr, ptr, ptr }\n\n");
+        out.push_str("%RayType = type { i64, ptr, ptr, ptr, i64, ptr, ptr }\n%RayVariant = type { ptr, i64, ptr }\n%RayField = type { ptr, ptr, ptr }\n\n");
         out.push_str(&self.globals);
         out.push('\n');
         for d in &self.declarations {

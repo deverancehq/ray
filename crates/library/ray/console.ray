@@ -9,8 +9,8 @@ public function warn<T>(value: T) uses console {
 }
 
 /// Writes `value` as a line on standard error, after `error: `, and continues.
-public function fail<T>(value: T) uses console {
-  failText(Text(value))
+public function error<T>(value: T) uses console {
+  errorText(Text(value))
 }
 
 /// One line of standard input without its ending; `none` at the end.
@@ -20,4 +20,4 @@ native function writeText(text: Text) uses console
 
 native function warnText(text: Text) uses console
 
-native function failText(text: Text) uses console
+native function errorText(text: Text) uses console

@@ -20,6 +20,7 @@ int64_t ray_text_equals(Val a, Val b) {
 int64_t ray_equals(Val a, Val b, const RayType *t) {
     switch (t->kind) {
     case K_FLOAT: { double x, y; memcpy(&x, &a, 8); memcpy(&y, &b, 8); return x == y; }
+    case K_DECIMAL: return ray_decimal_value(a) == ray_decimal_value(b);
     case K_BYTES:
     case K_TEXT: return PTR(Text, a)->len == PTR(Text, b)->len && !memcmp(PTR(Text, a)->data, PTR(Text, b)->data, (size_t)PTR(Text, a)->len);
     case K_LIST: {

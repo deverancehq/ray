@@ -10,6 +10,20 @@ public type Request { method: Text, path: Text, query: Text, headers: Map<Text, 
 
 public type Reply { status: Integer, headers: Map<Text, Text>, body: Text }
 
+/// What a faked request answers. `*` stands for any URL or method.
+public type FakeReply { url: Text, status: Integer, body: Text, method: Text }
+
+/// A reply for `fake`. `*` stands for any URL or method.
+// A function and not field defaults: those would cost every program its
+// incremental build.
+public function fakeReply(url: Text, status: Integer = 200, body: Text = "", method: Text = "*"): FakeReply {
+  return FakeReply(url: url, status: status, body: body, method: method)
+}
+
+/// In the `with` of a test: requests take the first reply that matches, and no
+/// connection is opened.
+public native substitute function fake(replies: List<FakeReply>) uses network
+
 public native function get(url: Text): Response fails Error uses network
 
 public native function post(url: Text, body: Text): Response fails Error

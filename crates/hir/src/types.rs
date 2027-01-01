@@ -63,11 +63,28 @@ pub fn repr(program: &Program, ty: &Type) -> Type {
     current
 }
 
+/// The refined type a nominal type is built on, following newtypes: `type B = A`
+/// with `A` refined gives `A`.
+pub fn refined_id(program: &Program, ty: &Type) -> Option<usize> {
+    let mut current = ty.clone();
+    // Bounded, as in `repr`.
+    for _ in 0..32 {
+        let Type::Named(id) = current else { return None };
+        if program.refined.contains_key(&id) {
+            return Some(id);
+        }
+        let TypeKind::Newtype(inner) = &program.types[id].kind else { return None };
+        current = inner.clone();
+    }
+    None
+}
+
 /// Whether values of this type are reference counted.
 pub fn heap(program: &Program, ty: &Type) -> bool {
     matches!(
         repr(program, ty),
         Type::Text
+            | Type::Decimal
             | Type::Bytes
             | Type::List(_)
             | Type::Map(..)

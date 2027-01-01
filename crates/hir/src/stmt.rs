@@ -157,4 +157,6 @@ pub struct Program {
     pub defaults: std::collections::HashMap<(usize, usize, usize), usize>,
     /// C libraries named by `foreign function` declarations.
     pub links: Vec<String>,
+    /// Refined type to the function that says whether a value holds it.
+    pub refined: std::collections::HashMap<usize, usize>,
 }

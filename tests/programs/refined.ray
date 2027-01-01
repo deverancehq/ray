@@ -1,0 +1,62 @@
+import console
+import json
+import math
+
+type Month = Integer where self >= 1 and self <= 12
+
+type Code = Text where self.length == 3
+
+type Entry { month: Month, code: Code }
+
+type Birth = Month
+
+type Debit = Integer where self < 0
+
+type Rate = Decimal where self >= 0.5
+
+type Scale = Float where self > 0.0
+
+type Word = Text where self == "ok"
+
+zero: Decimal = 0
+
+function show(text: Text) uses console {
+  match text.json<Entry>() {
+    entry: Entry => console.write(entry)
+    error: json.Error => console.write(error.message)
+  }
+}
+
+function main() uses console {
+  june: Month = 6
+  console.write(june + 6)
+  console.write(Month(june + 6) or june)
+  made = Month(june + 7)
+  match made {
+    month: Month => console.write(month)
+    none => console.write("no month")
+  }
+  show("\{\"month\": 2, \"code\": \"abc\"\}")
+  show("\{\"month\": 13, \"code\": \"abc\"\}")
+  show("\{\"month\": 2, \"code\": \"abcd\"\}")
+
+  price = 19.99
+  console.write(price / 3)
+  console.write(100000000000000000000.5 - 0.5)
+  console.write([price, -1.5, 0.000000000000000001].sort())
+  console.write(math.sum(values: [0.1, 0.2], start: zero) == 0.3)
+  console.write(Integer(price))
+
+  born: Birth = 5
+  console.write(born + 6)
+  console.write(june == born)
+  console.write(Month(20 - 15) or june)
+  debit: Debit = -3
+  console.write(debit)
+  rate: Rate = 1
+  console.write(rate)
+  scale: Scale = 2.5
+  console.write(scale)
+  word: Word = "ok"
+  console.write(word)
+}

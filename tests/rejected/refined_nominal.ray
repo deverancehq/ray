@@ -1,0 +1,8 @@
+// expect: type
+type Month = Integer where self >= 1 and self <= 12
+type Birth = Month
+
+function main() {
+  born: Birth = 20
+  _ = born
+}

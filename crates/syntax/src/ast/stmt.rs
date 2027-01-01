@@ -56,6 +56,8 @@ pub enum StmtKind {
         subject: Expr,
         arms: Vec<Arm>,
     },
+    /// A substitute named in the header of a test.
+    With(Expr),
     Parallel(Block),
     /// `expect cond` or `expect call fails Variant`.
     Expect {

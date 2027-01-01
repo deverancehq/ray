@@ -4,19 +4,13 @@
 #include <string.h>
 #include "database.h"
 
-static void spell_decimal(int64_t value, char *out, size_t room) {
-    int64_t whole = value / DECIMAL_SCALE, part = value % DECIMAL_SCALE;
-    if (part < 0) part = -part;
-    snprintf(out, room, "%s%lld.%06lld", value < 0 && !whole ? "-" : "", (long long)whole, (long long)part);
-}
-
 static bool cell_of(Val v, const RayType *t, Cell *cell) {
     switch (t->kind) {
     case K_INTEGER: cell->kind = CELL_INTEGER; cell->integer = v; return true;
     case K_BOOLEAN: cell->kind = CELL_INTEGER; cell->integer = v != 0; return true;
     case K_FLOAT: cell->kind = CELL_FLOAT; memcpy(&cell->number, &v, 8); return true;
     case K_DECIMAL: /* as text, which keeps every digit */
-        spell_decimal(v, cell->spelled, sizeof cell->spelled);
+        ray_decimal_format(cell->spelled, v);
         cell->kind = CELL_TEXT;
         cell->data = cell->spelled;
         cell->length = strlen(cell->spelled);
@@ -84,33 +78,7 @@ static bool wrong(const RayType *t, const Cell *cell, char *why, size_t room) {
     return false;
 }
 
-/* `-12.5` to millionths, without going through floating point. */
-static bool parse_decimal(const char *data, size_t length, int64_t *out) {
-    size_t i = 0;
-    bool negative = i < length && data[i] == '-';
-    if (negative) i++;
-    int64_t value = 0, digits = 0, after = -1;
-    for (; i < length; i++) {
-        if (data[i] == '.' && after < 0) {
-            after = 0;
-            continue;
-        }
-        if (data[i] < '0' || data[i] > '9') return false;
-        if (after >= 6) {
-            if (data[i] != '0') return false; /* finer than a Decimal keeps */
-            continue;
-        }
-        if (__builtin_mul_overflow(value, 10, &value) || __builtin_add_overflow(value, data[i] - '0', &value)) return false;
-        digits++;
-        if (after >= 0) after++;
-    }
-    for (int64_t scale = after < 0 ? 0 : after; scale < 6; scale++)
-        if (__builtin_mul_overflow(value, 10, &value)) return false;
-    *out = negative ? -value : value;
-    return digits > 0;
-}
-
-bool ray_from_cell(const Cell *cell, const RayType *t, Val *out, char *why, size_t room) {
+static bool raw_from_cell(const Cell *cell, const RayType *t, Val *out, char *why, size_t room) {
     if (t->kind == K_OPTIONAL) {
         if (cell->kind == CELL_NULL) return *out = 0, true;
         Val inner;
@@ -140,13 +108,15 @@ bool ray_from_cell(const Cell *cell, const RayType *t, Val *out, char *why, size
         return memcpy(out, &x, 8), true;
     }
     case K_DECIMAL: {
-        int64_t value;
-        if (cell->kind == CELL_TEXT && parse_decimal(cell->data, cell->length, &value)) return *out = value, true;
-        if (cell->kind == CELL_INTEGER && !__builtin_mul_overflow(cell->integer, DECIMAL_SCALE, &value)) return *out = value, true;
+        __int128 value;
+        if (cell->kind == CELL_TEXT && ray_decimal_read(cell->data, cell->length, &value))
+            return *out = ray_decimal(value), true;
+        if (cell->kind == CELL_INTEGER) return *out = ray_decimal_from_integer(cell->integer), true;
         /* SQLite keeps a `numeric` as floating point: exact to six places. */
         if (cell->kind == CELL_FLOAT && cell->number > -9e9 && cell->number < 9e9) {
-            value = (int64_t)(cell->number * DECIMAL_SCALE + (cell->number < 0 ? -0.5 : 0.5));
-            if ((double)value / DECIMAL_SCALE == cell->number) return *out = value, true;
+            int64_t millionths = (int64_t)(cell->number * 1e6 + (cell->number < 0 ? -0.5 : 0.5));
+            if ((double)millionths / 1e6 == cell->number)
+                return *out = ray_decimal((__int128)millionths * 1000000000000), true;
         }
         return wrong(t, cell, why, room);
     }
@@ -166,6 +136,15 @@ bool ray_from_cell(const Cell *cell, const RayType *t, Val *out, char *why, size
         return wrong(t, cell, why, room);
     default: return wrong(t, cell, why, room);
     }
+}
+
+bool ray_from_cell(const Cell *cell, const RayType *t, Val *out, char *why, size_t room) {
+    if (!raw_from_cell(cell, t, out, why, room)) return false;
+    if (ray_holds(*out, t)) return true;
+    ray_release(*out, t);
+    *out = 0;
+    snprintf(why, room, "the value is not a %s", t->name);
+    return false;
 }
 
 int64_t ray_row_columns(const RayType *type) {

@@ -88,3 +88,18 @@ fn diagnostics_read_as_recorded() {
         assert_eq!(String::from_utf8_lossy(&output.stderr), expected, "{name}");
     }
 }
+
+/// What `rayline guide` teaches compiles, and its tests pass.
+#[test]
+fn the_guide_compiles() {
+    let sandbox = Sandbox::new("guide");
+    let guide = std::fs::read_to_string(corpus().join("../docs/guide.md")).expect("guide");
+    for (index, block) in guide.split("```ray\n").skip(1).enumerate() {
+        let source = block.split("\n```").next().expect("block");
+        let name = format!("guide{index}.ray");
+        sandbox.write(&name, &format!("{source}\n"));
+        let command = if source.contains("function main") { "check" } else { "test" };
+        let output = sandbox.rayline(".", &[command, &name]);
+        assert!(output.status.success(), "{source}\n{}", text(&output));
+    }
+}

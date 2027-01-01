@@ -30,6 +30,14 @@ impl FnContext<'_, '_> {
                     }
                     _ => value,
                 };
+                // `-1` is one literal: a nominal type over a number judges it negated.
+                let target = match expected {
+                    Some(Type::Optional(inner)) => Some(&**inner),
+                    other => other,
+                };
+                if let (Some(Type::Named(_)), Some(kind)) = (target, negated(&value.kind)) {
+                    return self.literal(kind, value.ty.clone(), expected, span);
+                }
                 let base = repr(self.env, &value.ty);
                 if !self.env.is_number(&base) && base != Type::Unknown {
                     self.error("type", span, "only numbers can be negated");
@@ -59,20 +67,35 @@ impl FnContext<'_, '_> {
             return node(kind, Type::Boolean, span);
         }
         let arithmetic = matches!(op, A::Add | A::Subtract | A::Multiply | A::Divide | A::Remainder);
-        let hint = if arithmetic { expected.cloned() } else { None };
+        // The result need not hold the condition of a refined `expected`, and
+        // a literal judged alone would fail it.
+        let hint = match expected {
+            _ if !arithmetic => None,
+            Some(Type::Optional(inner)) => Some(Type::Optional(Box::new(self.env.unrefined((**inner).clone())))),
+            other => other.map(|t| self.env.unrefined(t.clone())),
+        };
         // A literal takes the type of the other side.
+        let own = |e: &ast::Expr| {
+            matches!(e.kind, ast::ExprKind::Name(_) | ast::ExprKind::Field { .. } | ast::ExprKind::Call { .. })
+        };
         let (l, r) = if is_literal(left) && !is_literal(right) {
-            let r = self.expr(right, hint.as_ref());
-            let l = self.expr(left, Some(&r.ty));
+            let r = self.expr(right, hint.as_ref().filter(|_| !own(right)));
+            let l = self.expr(left, Some(&self.env.unrefined(r.ty.clone())));
             (l, r)
         } else {
-            let l = self.expr(left, hint.as_ref());
-            let r = self.expr(right, Some(&l.ty));
+            // A name has its own type, and a refined one is only unwrapped
+            // once it is an operand.
+            let l = self.expr(left, hint.as_ref().filter(|_| !own(left)));
+            let other = self.env.unrefined(l.ty.clone());
+            let r = self.expr(right, if own(right) { None } else { Some(&other) });
             (l, r)
         };
         if l.ty == Type::Unknown || r.ty == Type::Unknown {
             return unknown(span);
         }
+        let (mut l, mut r) = (l, r);
+        l.ty = self.env.unrefined(l.ty);
+        r.ty = self.env.unrefined(r.ty);
         let base = repr(self.env, &l.ty);
         let numeric = self.env.is_number(&base);
         if matches!(base, Type::Function(..)) {
@@ -126,15 +149,25 @@ fn is_number_literal(e: &Expr) -> bool {
     matches!(e.kind, ExprKind::Integer(_) | ExprKind::Decimal(_))
 }
 
+/// The literal with the opposite sign, for a number literal.
+fn negated(kind: &ExprKind) -> Option<ExprKind> {
+    Some(match kind {
+        ExprKind::Integer(v) => ExprKind::Integer(-v),
+        ExprKind::Decimal(v) => ExprKind::Decimal(-v),
+        ExprKind::Float(v) => ExprKind::Float(-v),
+        _ => return None,
+    })
+}
+
 fn widen(mut e: Expr, to: Type) -> Expr {
     let value = match e.kind {
         ExprKind::Integer(v) => v as f64,
-        ExprKind::Decimal(v) => v as f64 / 1e6,
+        ExprKind::Decimal(v) => v as f64 / 1e18,
         _ => return e,
     };
     e.kind = match (&to, &e.kind) {
         (Type::Float, _) => ExprKind::Float(value),
-        (Type::Decimal, ExprKind::Integer(v)) => ExprKind::Decimal(v.saturating_mul(1_000_000)),
+        (Type::Decimal, ExprKind::Integer(v)) => ExprKind::Decimal(i128::from(*v).saturating_mul(10i128.pow(18))),
         _ => return e,
     };
     e.ty = to;
