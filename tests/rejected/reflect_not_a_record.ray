@@ -1,0 +1,7 @@
+// expect: type
+import reflect
+
+function main() {
+  fields: List<reflect.Field> = reflect.fields<Integer>()
+  _ = fields
+}

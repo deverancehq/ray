@@ -8,6 +8,7 @@ pub(crate) mod expr;
 mod lambda;
 mod matching;
 mod methods;
+mod reflect;
 mod operators;
 mod sample;
 mod stmt;
@@ -174,7 +175,11 @@ fn instances(env: &mut Env) {
         let signature = crate::generics::signature(env, generic, &types);
         crate::generics::bind(env, &info.ast.type_params, &types);
         env.in_instance = true;
-        if info.ast.native {
+        if signature.native.as_ref().is_some_and(|n| n.symbol == reflect::FIELDS) {
+            if let Some(subject) = types.first() {
+                reflect::fields(env, id, subject, signature, info.ast.name_span);
+            }
+        } else if info.ast.native {
             native(env, id, info.ast, signature);
         } else {
             function(env, info.module, id, info.ast, signature);

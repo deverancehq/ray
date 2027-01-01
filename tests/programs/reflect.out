@@ -1,0 +1,8 @@
+port Integer/Integer false false 8080 Port to listen on.
+verbose Boolean/Boolean false false false Print every request.
+root Text/Text false true - Where the files are.
+since Month/Integer true false - 
+tags List<Text>/List<Text> false false [] 
+items List<Integer>/List<Integer> false true - 
+offset Integer/Integer false false -1 
+Serve(port: 9000, verbose: true, root: "www", since: none, tags: [])

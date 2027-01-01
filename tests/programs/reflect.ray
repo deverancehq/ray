@@ -1,0 +1,48 @@
+import console
+import json
+import reflect
+
+type Month = Integer where self >= 1 and self <= 12
+
+type Serve {
+  /// Port to listen on.
+  port: Integer = 8080,
+  /// Print every request.
+  verbose: Boolean = false,
+  /// Where the files are.
+  root: Text,
+  since: Month?,
+  tags: List<Text> = [],
+}
+
+type Page<T> { items: List<T>, offset: Integer = -1 }
+
+function describe<T>(like: T): List<Text> {
+  fields: List<reflect.Field> = reflect.fields<T>()
+  return fields.map(field => "{field.name} {field.kind}/{field.base} {field.optional} {field.required} {field.default or "-"} {field.help}")
+}
+
+/// A generic reader that only knows the record it is asked for.
+function options<T>(values: Map<Text, Text>): T fails json.Error {
+  mutable written: List<Text> = []
+  for field in reflect.fields<T>() {
+    value = values.get(field.name) or continue
+    encoded = if field.base == "Text" { json.encode(value) } else { value }
+    written.push("{json.encode(field.name)}: {encoded}")
+  }
+  return try "\{{written.join(", ")}\}".json<T>()
+}
+
+function main() uses console {
+  for line in describe(Serve(root: "/", since: none)) {
+    console.write(line)
+  }
+  for line in describe(Page(items: [1])) {
+    console.write(line)
+  }
+  serve = match options<Serve>({ "port": "9000", "root": "www", "verbose": "true" }) {
+    value: Serve => value
+    error: json.Error => Serve(root: error.message, since: none)
+  }
+  console.write(serve)
+}

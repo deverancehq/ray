@@ -1,0 +1,19 @@
+/// One field of a record, as its declaration says it. It is written out by the
+/// compiler: nothing is looked up while the program runs.
+public type Field {
+  name: Text,
+  /// The type as declared, without `?`: `List<Text>`, `Month`.
+  kind: Text,
+  /// What it is made of: `Month` is `Integer` underneath.
+  base: Text,
+  optional: Boolean,
+  /// A value has to be given: there is no default and it is not optional.
+  required: Boolean,
+  /// A literal default, a text without quotes; `none` without one.
+  default: Text?,
+  /// Its `///` comment.
+  help: Text,
+}
+
+/// The fields of the record `T`, in order, as `reflect.fields<User>()`.
+public native function fields<T>(): List<Field>

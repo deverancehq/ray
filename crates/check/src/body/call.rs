@@ -38,15 +38,26 @@ impl<'a> FnContext<'_, 'a> {
             }
             return self.expr(callee, None);
         }
-        let generic_allowed = matches!(&callee.kind, ast::ExprKind::Field { name, .. } if name == "json");
-        if !type_args.is_empty() && !generic_allowed {
-            let end = type_args.last().map_or(callee.span.end, |a| a.span.end + 1);
-            self.env.report(
-                Diagnostic::error("type", span, "type arguments are inferred, not written")
-                    .help("remove `<...>`; annotate the variable if a type is still unknown")
-                    .fix(Span { start: callee.span.end, end, ..callee.span }, ""),
-            );
+        // `json<T>` reads them itself; a generic function takes them when no
+        // parameter says what they are.
+        let json = matches!(&callee.kind, ast::ExprKind::Field { name, .. } if name == "json");
+        let outer = std::mem::replace(&mut self.written, (!json && !type_args.is_empty()).then(|| type_args.to_vec()));
+        let call = self.dispatch(callee, type_args, args, expected, span);
+        // Nothing took them: they were written where they mean nothing.
+        if std::mem::replace(&mut self.written, outer).is_some() {
+            self.unwanted_types(span);
         }
+        call
+    }
+
+    fn dispatch(
+        &mut self,
+        callee: &ast::Expr,
+        type_args: &[ast::TypeExpr],
+        args: &[ast::Arg],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Expr {
         self.callee = match &callee.kind {
             ast::ExprKind::Field { name_span, .. } => Some(*name_span),
             _ => Some(callee.span),
@@ -496,6 +507,14 @@ impl<'a> FnContext<'_, 'a> {
     }
 
     /// `receiver` is the already checked first argument of a method call.
+    fn unwanted_types(&mut self, span: Span) {
+        self.env.report(
+            Diagnostic::error("type", span, "type arguments are inferred, not written")
+                .note("`<...>` is only written when no parameter says what the type is")
+                .help("remove `<...>`; annotate the variable if a type is still unknown"),
+        );
+    }
+
     pub fn generic_call(
         &mut self,
         function: usize,
@@ -511,6 +530,17 @@ impl<'a> FnContext<'_, 'a> {
             self.require(need.clone(), span);
         }
         let mut bound = Bindings::new();
+        if let Some(written) = self.written.take() {
+            let said = signature.params.iter().any(|(_, ty)| generics::mentions(self.env, ty, &generic.params));
+            if said || written.len() != generic.params.len() {
+                self.unwanted_types(span);
+            } else {
+                for (param, written) in generic.params.iter().zip(&written) {
+                    let ty = crate::types::resolve(self.env, self.module, written);
+                    bound.insert(*param, ty);
+                }
+            }
+        }
         if let Some(expected) = self.hint.clone() {
             generics::unify(self.env, &signature.ret, &expected, &generic.params, &mut bound);
         }
@@ -543,6 +573,15 @@ impl<'a> FnContext<'_, 'a> {
                 let found = self.env.type_name(ty);
                 self.error("type", span, format!("`{name}` needs {wanted}, not `{found}`"));
                 return unknown(span);
+            }
+        }
+        if signature.native.as_ref().is_some_and(|n| n.symbol == super::reflect::FIELDS) {
+            let record = matches!(types.first(), Some(Type::Named(id))
+                if matches!(self.env.program.types[*id].kind, TypeKind::Record(_)));
+            let open = types.iter().any(|t| generics::mentions(self.env, t, &self.env.opaques));
+            if !record && !open {
+                let found = types.first().map(|t| self.env.type_name(t)).unwrap_or_default();
+                self.error("type", span, format!("`reflect.fields` describes a record, not `{found}`"));
             }
         }
         let function_instance = generics::instantiate(self.env, function, &types);

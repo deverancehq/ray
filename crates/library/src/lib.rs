@@ -5,6 +5,7 @@
 /// first one holds the list methods.
 pub const LIBRARIES: &[(&str, &str)] = &[
     ("list", include_str!("../ray/list.ray")),
+    ("reflect", include_str!("../ray/reflect.ray")),
     ("bytes", include_str!("../ray/bytes.ray")),
     ("text", include_str!("../ray/text.ray")),
     ("console", include_str!("../ray/console.ray")),

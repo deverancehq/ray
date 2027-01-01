@@ -123,6 +123,8 @@ pub struct Env<'a> {
     /// Fields with default values, by type and variant.
     pub field_defaults: HashMap<(usize, Option<usize>), Declared<'a>>,
     /// `where` clauses, until their functions are made.
+    /// The fields of each record as written, for `reflect`.
+    pub records: HashMap<usize, &'a [ray_syntax::ast::Field]>,
     pub conditions: Vec<(usize, usize, &'a ray_syntax::ast::Expr)>,
     pub refined: HashMap<usize, crate::refine::Refinement<'a>>,
     /// Constant to the function that builds its value.
@@ -206,6 +208,7 @@ impl<'a> Env<'a> {
             types_defined: false,
             interfaces_ready: false,
             field_defaults: HashMap::new(),
+            records: HashMap::new(),
             conditions: Vec::new(),
             refined: HashMap::new(),
             defaulting: 0,

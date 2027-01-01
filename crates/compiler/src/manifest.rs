@@ -257,7 +257,7 @@ pub fn save_from_build(
     if base_functions > program.functions.len() {
         return;
     }
-    let mut incremental = program.defaults.is_empty() && program.refined.is_empty();
+    let mut incremental = program.defaults.is_empty() && program.refined.is_empty() && !program.reflected;
     if !program.tests.iter().enumerate().all(|(offset, test)| test.function == test_start + offset) {
         incremental = false;
     }

@@ -73,6 +73,8 @@ pub struct FnContext<'e, 'a> {
     file: u32,
     missing: Vec<Perm>,
     has_uses: bool,
+    /// `<...>` written at the call being checked.
+    pub written: Option<Vec<ast::TypeExpr>>,
     /// While in the header of a test: whether a substitute was called.
     pub providing: Option<bool>,
     /// While in the header of a test: the substitutes already in its `with`.
@@ -107,6 +109,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
             missing: Vec::new(),
             has_uses: false,
             providing: None,
+            written: None,
             provided: Vec::new(),
             cases: false,
         }
@@ -159,6 +162,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
             missing: Vec::new(),
             has_uses: !f.uses.is_empty(),
             providing: None,
+            written: None,
             provided: Vec::new(),
             cases: false,
         }

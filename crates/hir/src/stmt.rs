@@ -159,4 +159,6 @@ pub struct Program {
     pub links: Vec<String>,
     /// Refined type to the function that says whether a value holds it.
     pub refined: std::collections::HashMap<usize, usize>,
+    /// Some function was written from the declaration of a record.
+    pub reflected: bool,
 }
