@@ -81,6 +81,20 @@ impl Module {
         self.declarations.insert(declaration);
     }
 
+    /// The numbers of the `@ray.N` functions named so far. A literal text may
+    /// look like one, so the caller keeps only those that exist.
+    pub fn references(&self) -> BTreeSet<usize> {
+        let mut found = BTreeSet::new();
+        for text in [&self.globals, &self.functions] {
+            for (at, name) in text.match_indices("@ray.") {
+                let digits = &text[at + name.len()..];
+                let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+                found.extend(digits[..end].parse::<usize>().ok());
+            }
+        }
+        found
+    }
+
     pub fn add_function(&mut self, text: &str) {
         self.functions.push_str(text);
     }

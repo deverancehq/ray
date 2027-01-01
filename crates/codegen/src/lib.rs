@@ -58,6 +58,8 @@ fn signature(program: &Program, entry: Entry, index: usize) -> String {
     format!("declare i64 @ray.{index}({params})")
 }
 
+/// Declares the functions the module names and does not define. Declaring all
+/// of them in every shard would grow with the square of the program.
 fn declare_others(
     module: &mut ir::Module,
     program: &Program,
@@ -65,8 +67,8 @@ fn declare_others(
     reachable: &[usize],
     defined: &HashSet<usize>,
 ) {
-    for &index in reachable {
-        if !defined.contains(&index) {
+    for index in module.references() {
+        if !defined.contains(&index) && reachable.binary_search(&index).is_ok() {
             module.declare(signature(program, entry, index));
         }
     }
@@ -104,8 +106,6 @@ pub fn emit_with_cost(
     let mut module = ir::Module::default();
     module.debug = position.map(|_| Default::default());
     let reachable = reachable_functions(program, entry);
-    let defined: HashSet<usize> = reachable.iter().copied().collect();
-    declare_others(&mut module, program, entry, &reachable, &defined);
     let mut emitter = emitter(program, &mut module, location, position, cost);
     for &index in &reachable {
         let function = &program.functions[index];
@@ -132,13 +132,13 @@ pub fn emit_shard(
     let mut module = ir::Module::default();
     module.debug = position.map(|_| Default::default());
     let defined: HashSet<usize> = group.iter().copied().collect();
-    declare_others(&mut module, program, entry, reachable, &defined);
     let mut emitter = emitter(program, &mut module, location, position, cost);
     for &index in group {
         let function = &program.functions[index];
         let mode = if is_test(program, index, entry) { Mode::Test } else { Mode::Normal };
         emitter.function(index, function, mode);
     }
+    declare_others(&mut module, program, entry, reachable, &defined);
     module.finish()
 }
 
@@ -153,12 +153,12 @@ pub fn emit_glue(
 ) -> String {
     let mut glue = ir::Module::default();
     glue.debug = position.map(|_| Default::default());
-    declare_others(&mut glue, program, entry, reachable, &HashSet::new());
     let mut emitter = emitter(program, &mut glue, location, position, cost);
     match entry {
         Entry::Main => emitter.main(),
         Entry::Tests => emitter.test_main(),
     }
+    declare_others(&mut glue, program, entry, reachable, &HashSet::new());
     glue.finish()
 }
 
