@@ -1,4 +1,43 @@
 # Changelog
+## 0.4.0 - 2027-01-01
+
+### Features
+
+- bytes: write buffers in place and change chunks in parallel
+- channels: add an optional timeout to receive, and closed
+- net: add Unix sockets, TCP listeners and UDP
+- **Breaking:** websockets: send and receive binary messages (websockets.receive gives websockets.Message? instead of Text?,
+either TextMessage(text) or BinaryMessage(data). A text message that is not
+valid UTF-8 is now an error.)
+- compression: add gzip with a limit on the decompressed size
+- debug: show Ray values in gdb and lldb
+- lsp: go to implementation and type hierarchy for interfaces
+- runtime: cancel parallel tasks that only compute
+- runtime: map the case of all of Unicode
+- memory: share memory and pass descriptors over Unix sockets
+- ffi: add C types, structs, pointers, callbacks and dlopen
+- selfhost: parse foreign declarations
+
+### Fixes
+
+- audit: include the permissions of tasks
+- debug: read inline decimals in the debugger
+- runtime: skip memcpy of an empty slice in ray_buffer_add
+- runtime: cancel the tasks of a buffer chunk without crashing
+- ffi: refuse C types too large to lay out
+- ffi: tell callback threads apart after one has finished
+
+### Performance
+
+- runtime: hold small Decimal values inline
+
+### Documentation
+
+- bytes: describe buffers and add a gradient example
+- spec: describe sockets, binary messages, timed receive and compression
+- spec: mark lldb value printing as experimental
+- ffi: specify the C boundary and add an example
+
 ## 0.3.0 - 2027-01-01
 
 ### Features
