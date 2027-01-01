@@ -5,6 +5,8 @@ public native type Socket
 
 public type Error { message: Text }
 
+public type Message = TextMessage(text: Text) | BinaryMessage(data: Bytes)
+
 /// Connects to a `ws://` or `wss://` address. `timeout` is in milliseconds, to
 /// connect and for each send.
 public native function connect(url: Text, timeout: Integer = 30000): Socket fails Error
@@ -12,8 +14,11 @@ public native function connect(url: Text, timeout: Integer = 30000): Socket fail
 
 public native function send(socket: Socket, message: Text): Unit fails Error
 
+/// Sends a binary message.
+public native function sendBytes(socket: Socket, data: Bytes): Unit fails Error
+
 /// The next message, waiting for it; `none` once either side has closed.
-public native function receive(socket: Socket): Text? fails Error
+public native function receive(socket: Socket): Message? fails Error
 
 public native function close(socket: Socket)
 

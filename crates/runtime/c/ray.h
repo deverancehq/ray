@@ -186,6 +186,9 @@ void ray_cost_enable(void);
 void ray_cost_report(void);
 void *ray_ffi_text(Val text);
 void ray_ffi_free(void *text);
+
+/* bytes.c */
+bool ray_utf8(const char *bytes, int64_t n);
 Val ray_ffi_read_text(const char *text);
 Val ray_ffi_read_optional_text(const char *text);
 

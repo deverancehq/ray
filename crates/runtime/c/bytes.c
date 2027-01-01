@@ -54,7 +54,8 @@ Val ray_bytes_toHex(Val data) {
 }
 
 /* Rejects truncated, overlong and surrogate sequences. */
-static bool utf8(const unsigned char *s, int64_t n) {
+bool ray_utf8(const char *bytes, int64_t n) {
+    const unsigned char *s = (const unsigned char *)bytes;
     for (int64_t i = 0; i < n;) {
         unsigned char c = s[i];
         int extra;
@@ -76,7 +77,7 @@ static bool utf8(const unsigned char *s, int64_t n) {
 }
 
 Val ray_bytes_toText(Val data) {
-    if (!utf8((const unsigned char *)B(data)->data, B(data)->len)) return 0;
+    if (!ray_utf8(B(data)->data, B(data)->len)) return 0;
     return ray_box(ray_text(B(data)->data, B(data)->len));
 }
 
