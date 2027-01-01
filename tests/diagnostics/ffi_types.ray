@@ -43,3 +43,7 @@ function main() uses ffi {
   pointer = ffi.allocate<Pointer<Handle>>()
   pointer.read().read()
 }
+
+foreign type Row { cells: Array<Integer, 1048576> }
+
+foreign type Table { rows: Array<Row, 1048576> }

@@ -125,5 +125,12 @@ error[type]: `Pointer<Handle>` has no method `read`
    |                  ^^^^
    = help: the reference lists the methods of each type
 
-18 errors; `rayline check --fix` solves 1
+error[ffi]: `Table` is larger than 2 GiB
+  --> ffi_types.ray:49:14
+   |
+49 | foreign type Table { rows: Array<Row, 1048576> }
+   |              ^^^^^
+   = help: allocate its items and reach them through a `Pointer<...>`
+
+19 errors; `rayline check --fix` solves 1
 for more about an error: `rayline explain ffi`

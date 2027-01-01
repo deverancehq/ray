@@ -229,6 +229,18 @@ pub fn check_layouts(env: &mut Env) {
             _ => false,
         }
     }
+    // Without padding, which is enough for a bound that keeps offsets from wrapping.
+    fn size(env: &Env, ty: &CType) -> u64 {
+        match ty {
+            CType::Signed(bits) | CType::Unsigned(bits) | CType::Float(bits) => u64::from(*bits) / 8,
+            CType::Array(item, count) => size(env, item).saturating_mul(u64::from(*count)),
+            CType::Struct(id) => env.program.layouts.get(id).map_or(0, |l| sum(env, l)),
+            _ => 8,
+        }
+    }
+    fn sum(env: &Env, fields: &[CType]) -> u64 {
+        fields.iter().fold(0, |total, f| total.saturating_add(size(env, f)))
+    }
     let looping: Vec<usize> = env
         .program
         .layouts
@@ -237,20 +249,27 @@ pub fn check_layouts(env: &mut Env) {
         .map(|(&id, _)| id)
         .collect();
     for id in looping {
-        let name = env.program.types[id].name.clone();
-        let span = env.input.modules.iter().flat_map(|m| &m.ast.items).find_map(|item| match &item.kind {
-            ast::ItemKind::Type(d) if d.foreign && d.name == name => Some(d.name_span),
-            _ => None,
-        });
-        report(
-            env,
-            span.unwrap_or_default(),
-            format!("`{name}` holds itself, so it has no size"),
-            "use a `Pointer<...>` for the inner one",
-        );
-        // Nothing may walk the cycle afterwards.
-        env.program.layouts.insert(id, Vec::new());
+        refuse(env, id, "holds itself, so it has no size", "use a `Pointer<...>` for the inner one");
     }
+
+    let huge: Vec<usize> =
+        env.program.layouts.iter().filter(|(_, layout)| sum(env, layout) > MAXIMUM_SIZE).map(|(&id, _)| id).collect();
+    for id in huge {
+        refuse(env, id, "is larger than 2 GiB", "allocate its items and reach them through a `Pointer<...>`");
+    }
+}
+
+const MAXIMUM_SIZE: u64 = 1 << 31;
+
+/// Reports a `foreign type` and empties its layout, so that nothing walks it.
+fn refuse(env: &mut Env, id: usize, problem: &str, help: &str) {
+    let name = env.program.types[id].name.clone();
+    let span = env.input.modules.iter().flat_map(|m| &m.ast.items).find_map(|item| match &item.kind {
+        ast::ItemKind::Type(d) if d.foreign && d.name == name => Some(d.name_span),
+        _ => None,
+    });
+    report(env, span.unwrap_or_default(), format!("`{name}` {problem}"), help);
+    env.program.layouts.insert(id, Vec::new());
 }
 
 /// `data.length`: the parameter whose number of items C also takes.
