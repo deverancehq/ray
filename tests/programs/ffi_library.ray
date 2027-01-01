@@ -1,0 +1,156 @@
+import bytes
+import console
+import ffi
+
+foreign type Point { x: Signed16, y: Signed16 }
+
+foreign type Shape {
+  kind: Unsigned8,
+  corners: Array<Point, 3>,
+  scale: Float,
+  weight: Float32,
+  next: Address?,
+}
+
+foreign type Counter
+
+foreign function shapeSize(): Integer from "./libffi_library.so" as "shape_size"
+
+foreign function shapeSum(shape: Shape): Integer from "./libffi_library.so" as "shape_sum"
+
+foreign function grow(mutable shape: Shape) from "./libffi_library.so" as "shape_grow"
+
+foreign function growAt(shape: Pointer<Shape>) from "./libffi_library.so" as "shape_grow"
+
+foreign function narrowSigned(a: Signed8, b: Signed16): Signed8
+  from "./libffi_library.so" as "narrow_signed"
+
+foreign function narrowUnsigned(a: Unsigned8, b: Unsigned16): Unsigned16
+  from "./libffi_library.so" as "narrow_unsigned"
+
+foreign function half(value: Float32): Float32 from "./libffi_library.so"
+
+foreign function divide(
+  a: Signed32,
+  b: Signed32,
+  mutable quotient: Signed32,
+  mutable remainder: Signed32,
+) from "./libffi_library.so"
+
+foreign function fill(mutable out: Bytes, count: Unsigned64 = out.length) from "./libffi_library.so"
+
+foreign function squares(mutable values: List<Signed32>, count: Unsigned32 = values.length)
+  from "./libffi_library.so"
+
+foreign function totalLength(words: List<Text>, count: Integer = words.length): Integer
+  from "./libffi_library.so" as "total_length"
+
+foreign function counterNew(mutable out: Pointer<Counter>?)
+  from "./libffi_library.so" as "counter_new"
+
+foreign function counterAdd(counter: Pointer<Counter>, n: Integer): Integer
+  from "./libffi_library.so" as "counter_add"
+
+foreign function counterFree(counter: Pointer<Counter>) from "./libffi_library.so" as "counter_free"
+
+foreign function greeting(which: Integer): Text? from "./libffi_library.so"
+
+foreign function each(
+  n: Signed32,
+  visit: (Signed32, Text, UserData) => Signed32,
+  data: UserData,
+): Signed32 from "./libffi_library.so"
+
+foreign function listen(listener: Retained<(Unsigned32, UserData) => Unit>, data: UserData)
+  from "./libffi_library.so"
+
+foreign function emit(value: Unsigned32) from "./libffi_library.so"
+
+// libc and libm, with nothing built.
+foreign function cosine(value: Float): Float from "m" as "cos"
+
+foreign function copy(mutable to: Bytes, from: Bytes, count: Unsigned64 = from.length): Address
+  from "c" as "memcpy"
+
+foreign function absolute(address: Address, value: Signed32): Signed32 from address
+
+function main() uses console, ffi {
+  shape = Shape(
+    kind: 1,
+    corners: [Point(x: 1, y: 2), Point(x: 3, y: 4), Point(x: 5, y: -6)],
+    scale: 10.0,
+    weight: 2.5,
+    next: none,
+  )
+  console.write("{shapeSize()} {shapeSum(shape)}")
+
+  mutable grown = shape
+  grow(mutable grown)
+  console.write("{grown.kind} {grown.corners} {shape.kind}")
+
+  memory = ffi.allocate<Shape>(2)
+  memory.at(1).write(grown)
+  growAt(memory.at(1))
+  console.write("{memory.at(1).read().kind} {memory.read().kind}")
+  memory.free()
+
+  console.write(
+    "{narrowSigned(a: 100, b: 27)} {narrowSigned(a: -100, b: -28)} {narrowUnsigned(a: 255, b: 65000)}",
+  )
+  console.write(half(3.0))
+
+  mutable quotient = 0
+  mutable remainder = 0
+  divide(a: 17, b: 5, quotient: mutable quotient, remainder: mutable remainder)
+  console.write("{quotient} {remainder}")
+
+  mutable buffer = bytes.zeroed(5)
+  before = buffer
+  fill(mutable buffer)
+  console.write("{buffer.toText() or "?"} {before == buffer}")
+
+  mutable numbers = [2, 3, 4]
+  squares(mutable numbers)
+  console.write(numbers)
+  console.write(totalLength(["one", "three"]))
+
+  mutable counter: Pointer<Counter>? = none
+  counterNew(mutable counter)
+  match counter {
+    found: Pointer<Counter> => {
+      _ = counterAdd(found, 2)
+      console.write(counterAdd(found, 3))
+      counterFree(found)
+    }
+    none => console.write("no counter")
+  }
+
+  console.write("{greeting(1) or "none"} {greeting(0) or "none"}")
+
+  seen = ["x"]
+  console.write(each(4, (index, name) => index + name.length + seen.length))
+
+  total = ffi.allocate<Integer>()
+  registration = ffi.retain((value: Integer) => {
+    total.write(total.read() + value)
+  })
+  listen(registration)
+  emit(20)
+  emit(22)
+  console.write(total.read())
+  registration.release()
+  total.free()
+
+  console.write(cosine(0.0))
+  mutable copied = bytes.zeroed(3)
+  _ = copy(to: mutable copied, from: bytes.of("abc"))
+  console.write(copied.toText() or "?")
+
+  match ffi.symbol(library: "libc.so.6", name: "abs") {
+    found: Address? => match found {
+      address: Address => console.write(absolute(address, -7))
+      none => console.write("no symbol")
+    }
+    error: ffi.Error => console.write(error.message)
+  }
+}

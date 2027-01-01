@@ -123,14 +123,16 @@ impl Printer<'_> {
     fn type_decl(&mut self, decl: &TypeDecl, item: &Item) {
         let multiline = self.broken(item.span.start, item.span.end);
         if matches!(decl.def, TypeDef::Native) {
-            self.push(&format!("native type {}", decl.name));
+            let kind = if decl.foreign { "foreign" } else { "native" };
+            self.push(&format!("{kind} type {}", decl.name));
             self.type_params(&decl.type_params);
             return;
         }
         if let TypeDef::Interface(methods) = &decl.def {
             return self.interface(decl, methods, item.span.end);
         }
-        self.push(&format!("type {}", decl.name));
+        let prefix = if decl.foreign { "foreign " } else { "" };
+        self.push(&format!("{prefix}type {}", decl.name));
         self.type_params(&decl.type_params);
         match &decl.def {
             TypeDef::Native | TypeDef::Interface(_) => {}
@@ -338,9 +340,21 @@ impl Printer<'_> {
             }
         }
         if let Some(foreign) = &f.foreign {
-            self.push(&format!(" from \"{}\"", foreign.library));
+            let mut clause = match &foreign.library {
+                Some(library) => format!("from \"{library}\""),
+                None => "from address".to_string(),
+            };
             if let Some(symbol) = &foreign.symbol {
-                self.push(&format!(" as \"{symbol}\""));
+                clause.push_str(&format!(" as \"{symbol}\""));
+            }
+            if self.column() + 1 + clause.len() <= WIDTH {
+                self.push(" ");
+                self.push(&clause);
+            } else {
+                self.indent += 1;
+                self.newline();
+                self.push(&clause);
+                self.indent -= 1;
             }
         }
         if has_body {

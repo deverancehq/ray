@@ -382,27 +382,96 @@ The list is fixed: `console`, `files`, `network` (outgoing), `listen` (accepting
 - A limited program is not a sandbox: what it runs can do anything it is able to.
 - `network("host")` is checked at compile time when the URL is known, and at run time when it is dynamic.
 - `network("unix:/run/app.sock")` limits to one Unix socket, by its path exactly as written: nothing below it, no links followed, and case counts. A host and a socket path never stand for each other.
-- `ffi` permits calls to C libraries. FFI bypasses Ray's memory safety and dependencies need `ffi` in their `allow` list.
+- `ffi` permits calls to C libraries, pointers and `import ffi`. FFI bypasses Ray's memory safety and dependencies need `ffi` in their `allow` list.
 
 ## Foreign functions
 
-A `foreign function` declares a C symbol; callers need `uses ffi`.
+A `foreign function` declares a C symbol; callers need `uses ffi`, and `rayline audit` lists it like any other permission.
 
 ```ray
 foreign function strlen(text: Text): Integer from "c"
 foreign function strerror(code: Integer): Text from "c" as "strerror"
 ```
 
-- `from` names a system library (`"c"`, `"m"`, ...), or a path to a shared or static library (`"./libfoo.so"`).
+- `from` names a system library (`"c"`, `"m"`, ...), or a path to a shared or static library (`"./libfoo.so"`). `from address` is described under [Loading at run time](#loading-at-run-time).
 - `as` optionally overrides the C symbol name; otherwise the Ray name is used.
-- Parameters may be `Integer` (`int64_t`), `Float` (`double`), `Boolean` (`int64_t`) and `Text` (`const char *`). Results may be `Unit` (`void`), `Integer`, `Float`, `Boolean`, `Text` or `Text?` (`NULL` is `none`).
-- Text parameters are copied to NUL-terminated UTF-8 for the call and freed after it; returned strings are copied but not freed by Ray.
-- Foreign functions cannot be generic, mutable, or fail; handle errors with return values.
-- Opaque pointers can be passed as `Integer`; library functions are not sandboxed.
+- Foreign functions cannot be generic or fail; handle errors with return values.
+- Calls are not checked against the library: a wrong declaration corrupts memory. Libraries are not sandboxed.
+
+### C types
+
+These names exist only in `foreign` declarations. Ray code computes with `Integer` and `Float`.
+
+| C boundary | C | In Ray |
+| --- | --- | --- |
+| `Signed8` to `Signed64`, `Unsigned8` to `Unsigned64` | `int8_t` to `uint64_t` | `Integer` |
+| `Integer` | `int64_t` | `Integer` |
+| `Float32`, `Float` | `float`, `double` | `Float` |
+| `Boolean` | `int64_t`, 0 or 1 | `Boolean` |
+| `Text` | `const char *`, UTF-8 | `Text` |
+| `Pointer<T>`, `Pointer<T>?` | `T *`, never or possibly `NULL` | `Pointer<T>` |
+| `Address` | `void *` | `Address` |
+
+A value that does not fit its C type stops the program; so does an unsigned value from C above the largest `Integer`, a `Text` with a zero byte, and a null or non-UTF-8 string where `Text` is expected. `Float32` rounds to the nearest representable number and stops only when the value is out of range. A C constant such as `UINT64_MAX` is passed by declaring `Signed64` and passing `-1`.
+
+### Structs
+
+```ray
+foreign type Point { x: Signed32, y: Signed32 }
+foreign type Shape { kind: Unsigned8, corners: Array<Point, 3>, next: Address? }
+foreign type Display
+```
+
+- A `foreign type` with fields is laid out as C lays it out (System V, x86-64 and AArch64), with its alignment and padding. Fields are numbers, `Boolean`, pointers, other `foreign type`s and `Array<T, count>`, which Ray sees as a `List<T>` that must have exactly `count` items.
+- In Ray it is an ordinary record: built, read and copied with `.with`. It is copied to C memory and back at the boundary.
+- One without fields is opaque: only `Pointer<Display>` can be written.
+
+### Parameters
+
+- A `foreign type` is passed as a pointer to a temporary copy, and `T?` as `NULL` when `none`. Structs are never passed or returned by value.
+- `Bytes` passes its bytes without a copy; `List<T>` and `List<Text>` pass a temporary C array.
+- `count: Unsigned64 = data.length` takes the number of bytes or items of another parameter. Callers do not pass it.
+- `mutable name: T` gives C the address of the variable: an out parameter, or one C reads and changes. `T` is a number, `Boolean`, a pointer, a `foreign type`, `Bytes` (written in place) or a `List<T>` other than `List<Text>` (C cannot change its length). The caller writes `mutable` before the variable.
+- Results are `Unit`, numbers, `Boolean`, `Text`, `Text?` or pointers. Returned strings are copied, and Ray does not free them.
+
+### Pointers
+
+`Pointer<T>` leads to a number, `Boolean`, a pointer or a `foreign type`. `ffi.allocate<T>(count)` gives zeroed memory for `count` values (1 when left out).
+
+- `read()` copies the value out, `write(value)` copies one in, `at(index)` is the pointer `index` values further on, and `free()` gives memory back to C's `free`. All need `ffi`.
+- `Address` and pointers to opaque types have only `free()`.
+- Nothing tracks what a pointer leads to: using it after `free()`, freeing it twice or reaching past its end is as unsafe as in C.
+
+### Callbacks
+
+A parameter written as a function type is a C function pointer. It takes exactly one `UserData`, where C passes the caller's pointer back, and the foreign function takes that pointer as a `UserData` parameter. Ray fills both and passes a function without it:
+
+```ray
+foreign function each(count: Signed32, visit: (Signed32, UserData) => Signed32, data: UserData) from "./libeach.so"
+
+each(3, index => index * 2)
+```
+
+- Callback parameters are numbers, `Boolean`, `Text`, `Text?`, pointers and `UserData`; results are `Unit`, numbers, `Boolean` or a pointer that is never null.
+- A callback written this way lasts as long as the call. For one C keeps, write the parameter `Retained<(Unsigned32, UserData) => Unit>`, make a value with `registration = ffi.retain(function)`, pass it, and call `registration.release()` once C can no longer call it.
+- C may call it only on the thread that registered it. A call from any other thread, including one Ray did not create, stops the program before any Ray code runs; so does a call or a release after the release.
+- A panic inside a callback ends the program: it cannot unwind through C. A task is not cancelled while a callback runs.
+
+### Loading at run time
+
+`ffi.symbol(library:, name:)` opens a shared library and gives `Address?`, `none` when it has no such symbol, and fails with `ffi.Error` when the library cannot be loaded. Libraries stay loaded. A function declared `from address` calls its first parameter with the rest:
+
+```ray
+foreign function absolute(address: Address, value: Signed32): Signed32 from address
+```
+
+### Not supported
+
+By-value structs, variadic functions, function pointers as struct fields (use the library's user-data or dispatcher entry point), callbacks without user data, more than one callback per function, pointer casts and `Text` fields.
 
 ## Memory
 
-Invisible: reference counting inserted by the compiler, with in-place mutation when there is a single owner. No GC, `weak` or cycles. Tasks share no memory.
+Invisible: reference counting inserted by the compiler, with in-place mutation when there is a single owner. No GC, `weak` or cycles. Tasks share no memory, other than through the [`memory`](#shared-memory) library.
 
 ## Concurrency
 
@@ -743,6 +812,8 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `net` | `listen(address:, port:)`, `udpBind(address:, port:)`; `accept`, `port`, `close` | `listen` to open |
 | `net` | `listenUnix(path)` | `listen`, `network` |
 | `net` | `udp()`; `sendTo(data, host:, port:)`, `receiveFrom(limit:)` | `network` to send |
+| `net` | on a Unix connection `sendWithDescriptors(data, descriptors)`, `receiveWithDescriptors(limit)`; see [Shared memory](#shared-memory) | |
+| `memory` | `create(size)`, `map(descriptor)`; `read`, `write`, `size`, `writable`, `descriptor`, `close` | |
 | `compression` | `compress(data, level:)`, `decompress(data, limit:)` (gzip) | |
 | `json` | `encode(value)`; reading is `text.json<T>()`; `Value` for JSON of any shape | |
 | `time` | `now`, `sleep(duration)` | `clock` |
@@ -751,6 +822,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `bits` | `both`, `either`, `differ`, `invert`, `shiftLeft`, `shiftRight` | |
 | `text` | on any text: `padStart(width:, fill:)`, `padEnd`, `lines`, `isEmpty`, `capitalize`, `removePrefix`, `removeSuffix`, `toBytes` | |
 | `bytes` | `of`, `fromList`, `fromHex`, `zeroed(size)`; on bytes: `length`, `at`, `slice`, `join`, `toText`, `toHex`; see [Buffers](#buffers) | |
+| `ffi` | `allocate<T>(count)`, `retain(function)`, `symbol(library:, name:): Address?`; see [Foreign functions](#foreign-functions) | `ffi` |
 | `crypto` | `sha256`, `sha512`, `hmacSha256(key:, data:)`, `equal(first:, second:)` | |
 | `crypto` | `randomBytes(count)` | `random` |
 | `crypto` | `signingKeys()`, `exchangeKeys()` | `random` |
@@ -943,6 +1015,41 @@ datagram = try server.receiveFrom()                             // data, host, p
 `sendTo` needs `network` for the host, also to answer `datagram.host`. It looks a name up and prefers its IPv4 address, as nothing says whether a datagram arrived. A socket made by `udp()` receives once it has sent. `receiveFrom(limit:)` takes a datagram of at most `limit` bytes (65535 by default) and fails on a larger one, which is lost.
 
 Waiting in `accept`, `receive` and `receiveFrom` ends when `parallel` cancels the task.
+
+## Shared memory
+
+Linux only. `memory` gives processes the same bytes, and a Unix socket carries the descriptor that names them.
+
+```ray
+match memory.create(65536) {                // all zero; fails memory.Error
+  frame: memory.SharedMemory => {
+    frame.write(0, pixels)                  // copies a Bytes in
+    match frame.descriptor() {
+      descriptor: net.Descriptor =>
+        try connection.sendWithDescriptors("frame".toBytes(), [descriptor])
+      error: memory.Error => console.write(error.message)
+    }
+  }
+  error: memory.Error => console.write(error.message)
+}
+
+// On the other side:
+message = try connection.receiveWithDescriptors(16)
+match memory.map(message.descriptors[0]) {  // the whole of it
+  frame: memory.SharedMemory => pixel = frame.read(0, 4)   // copies out
+  error: memory.Error => console.write(error.message)
+}
+```
+
+No permission is needed, and no `ffi`: every `read(from, to)` and `write(offset, data)` is checked against the size and stops the program outside it, as with buffers. Both copy, so a `Bytes` never changes on its own. `size()`, `writable()`, `close()` and `descriptor()` are the rest. Memory that the other side does not let be written to is read-only, and writing to it stops the program. `close` unmaps at once, and otherwise the last holder does.
+
+Nothing orders what two sides do. A `read` while the other one writes may give a mix of old and new bytes, so take turns over the socket. Tasks may share a `SharedMemory` too, with the same rule.
+
+Reading past the end of a mapped file kills a process (`SIGBUS`), and whoever holds the descriptor could shorten it at any time. So the size is sealed against shrinking, by `create` and, if the sender did not, by `map`, which the sender then cannot undo. What cannot be sealed is refused: ordinary files, sockets, pipes, a `memfd` made without `MFD_ALLOW_SEALING`, and POSIX `shm_open` objects. Huge pages are refused too.
+
+`sendWithDescriptors` passes copies of at most 253 descriptors, and needs at least one byte of data, which they travel with. `receiveWithDescriptors` gives a `net.Message { data, descriptors }`: as on any stream, data may arrive in pieces, and the descriptors come with the piece they were sent with. `receive` closes the ones it meets. Descriptors are closed on `process.run`.
+
+A `net.Descriptor` opens nothing by itself: it can only be mapped, sent on a Unix socket or closed. A program cannot make one from a file or a socket, and cannot read, write or connect through one it receives, so a peer cannot hand it what its permissions deny.
 
 ## Compression
 

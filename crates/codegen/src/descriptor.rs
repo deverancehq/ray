@@ -14,7 +14,11 @@ fn kind(name: &str) -> usize {
 impl Emitter<'_> {
     /// The representation behind nominal wrappers.
     pub fn repr(&self, ty: &Type) -> Type {
-        ray_hir::repr(self.program, ty)
+        match ray_hir::repr(self.program, ty) {
+            // An address is a number to everything but the checker.
+            Type::Pointer(_) => Type::Integer,
+            other => other,
+        }
     }
 
     /// Whether values are reference counted.
@@ -59,7 +63,7 @@ impl Emitter<'_> {
         let (mut a, mut b, mut count, mut variants) = ("null".to_string(), "null".to_string(), 0, "null".to_string());
         let (kind_name, shown) = match &ty {
             Type::Unit | Type::Never | Type::Unknown => ("unit", "Unit".to_string()),
-            Type::Integer => ("integer", "Integer".into()),
+            Type::Integer | Type::Pointer(_) => ("integer", "Integer".into()),
             Type::Decimal => ("decimal", "Decimal".into()),
             Type::Float => ("float", "Float".into()),
             Type::Boolean => ("boolean", "Boolean".into()),

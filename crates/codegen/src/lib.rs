@@ -5,6 +5,7 @@ mod closure;
 mod debug;
 mod descriptor;
 mod expr;
+mod ffi;
 mod function;
 mod ir;
 mod matching;
@@ -87,7 +88,16 @@ fn emitter<'a>(
     cost: bool,
     tasks: bool,
 ) -> Emitter<'a> {
-    Emitter { program, module, location, position, descriptors: Default::default(), cost, tasks }
+    Emitter {
+        program,
+        module,
+        location,
+        position,
+        descriptors: Default::default(),
+        c_descriptors: Default::default(),
+        cost,
+        tasks,
+    }
 }
 
 /// `location` renders a span as `file:line` for runtime messages; with a

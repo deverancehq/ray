@@ -51,6 +51,8 @@ pub struct TypeDecl {
     pub implements: Vec<TypeExpr>,
     /// `where ...` after an alias: what every value holds.
     pub condition: Option<Box<super::Expr>>,
+    /// `foreign type`: laid out as C does, or opaque when it has no fields.
+    pub foreign: bool,
 }
 
 /// One method an interface asks for. `self` is not in `params`.
@@ -129,7 +131,8 @@ pub struct Param {
 /// Where a `foreign function` comes from and the C symbol it names.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Foreign {
-    pub library: String,
+    /// `None` for `from address`.
+    pub library: Option<String>,
     pub symbol: Option<String>,
 }
 

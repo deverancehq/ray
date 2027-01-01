@@ -1,0 +1,72 @@
+// A producer draws frames in shared memory and a consumer reads them, as a
+// window and a compositor would. Only the descriptor crosses the socket; each
+// side then says when it is the other's turn. Linux only.
+import bytes
+import console
+import memory
+import net
+
+FRAMES = 3
+SIZE = 65536
+
+function consume(listener: net.Listener) fails net.Error uses console {
+  connection = try listener.accept()
+  message = try connection.receiveWithDescriptors(16)
+  match memory.map(message.descriptors[0]) {
+    frame: memory.SharedMemory => {
+      for number in range(0, FRAMES) {
+        pixel = frame.read(SIZE - 1, SIZE).toHex()
+        console.write("frame {number}: last byte {pixel}")
+        try connection.send("done".toBytes())
+        if number < FRAMES - 1 {
+          _ = try connection.receive(16)
+        }
+      }
+    }
+    error: memory.Error => console.write(error.message)
+  }
+}
+
+function draw(connection: net.Connection, frame: memory.SharedMemory) fails net.Error {
+  match frame.descriptor() {
+    descriptor: net.Descriptor => {
+      for number in range(0, FRAMES) {
+        mutable pixels = bytes.zeroed(SIZE)
+        pixels.fill(0, SIZE, value: number + 1)
+        frame.write(0, pixels)
+        if number == 0 {
+          try connection.sendWithDescriptors("new".toBytes(), [descriptor])
+        } else {
+          try connection.send("next".toBytes())
+        }
+        // The consumer reads; nothing is drawn until it says it has.
+        _ = try connection.receive(16)
+      }
+    }
+    error: memory.Error => fail net.Error(error.message)
+  }
+}
+
+function produce() fails net.Error uses console, network("unix:frames.sock") {
+  connection = try net.connectUnix("frames.sock")
+  match memory.create(SIZE) {
+    frame: memory.SharedMemory => try draw(connection, frame)
+    error: memory.Error => console.write(error.message)
+  }
+}
+
+function run() fails net.Error uses console, listen, network("unix:frames.sock") {
+  listener = try net.listenUnix("frames.sock")
+  parallel {
+    try consume(listener)
+    try produce()
+  }
+  listener.close()
+}
+
+function main() uses console, listen, network("unix:frames.sock") {
+  match run() {
+    _ => {}
+    error: net.Error => console.write(error.message)
+  }
+}

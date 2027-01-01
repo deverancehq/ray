@@ -17,10 +17,73 @@ pub enum Type {
     Named(TypeId),
     /// Parameters, result and the error it can fail with.
     Function(Vec<Type>, Box<Type>, Option<Box<Type>>),
+    /// A C address, `Pointer<T>`, or a retained callback, `Retained<F>`.
+    Pointer(Box<CType>),
     /// The error type of a function that cannot fail, in generic arguments.
     Never,
     /// Produced after an error so it is not reported twice.
     Unknown,
+}
+
+/// A type as C lays it out: what `foreign` declarations speak of.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum CType {
+    /// `void`; behind a pointer, `Address`.
+    Unit,
+    /// Signed integer of so many bits.
+    Signed(u8),
+    Unsigned(u8),
+    /// 32 or 64 bits.
+    Float(u8),
+    /// `Boolean`, an `int64_t` holding 0 or 1.
+    Boolean,
+    Text,
+    Bytes,
+    Struct(TypeId),
+    Opaque(TypeId),
+    Pointer(Box<CType>),
+    /// A pointer, text or struct parameter that may be `NULL`.
+    Nullable(Box<CType>),
+    /// A fixed array inside a struct.
+    Array(Box<CType>, u32),
+    /// An array parameter, passed as a pointer to its items.
+    List(Box<CType>),
+    /// A function pointer valid for the call, and its result.
+    Callback(Vec<CType>, Box<CType>),
+    /// A function pointer backed by a registration made with `ffi.retain`.
+    Retained(Vec<CType>, Box<CType>),
+    /// What `Retained<F>` points at: the Ray function type.
+    Function(Box<Type>),
+    /// Where the C side keeps the caller's data; Ray code never sees it.
+    UserData,
+}
+
+impl CType {
+    /// The Ray type that code reads and writes for this C type.
+    pub fn ray(&self) -> Type {
+        match self {
+            CType::Unit | CType::UserData => Type::Unit,
+            CType::Signed(_) | CType::Unsigned(_) => Type::Integer,
+            CType::Float(_) => Type::Float,
+            CType::Boolean => Type::Boolean,
+            CType::Text => Type::Text,
+            CType::Bytes => Type::Bytes,
+            CType::Struct(id) | CType::Opaque(id) => Type::Named(*id),
+            CType::Pointer(to) => Type::Pointer(to.clone()),
+            CType::Nullable(of) => Type::Optional(Box::new(of.ray())),
+            CType::Array(item, _) | CType::List(item) => Type::List(Box::new(item.ray())),
+            CType::Callback(params, result) => function_of(params, result),
+            CType::Retained(params, result) => {
+                Type::Pointer(Box::new(CType::Function(Box::new(function_of(params, result)))))
+            }
+            CType::Function(ty) => (**ty).clone(),
+        }
+    }
+}
+
+fn function_of(params: &[CType], result: &CType) -> Type {
+    let params = params.iter().filter(|p| **p != CType::UserData).map(CType::ray).collect();
+    Type::Function(params, Box::new(result.ray()), None)
 }
 
 #[derive(Clone, Debug)]
@@ -114,7 +177,26 @@ pub fn type_name(program: &Program, ty: &Type) -> String {
             let fails = fails.as_ref().map_or_else(String::new, |f| format!(" fails {}", type_name(program, f)));
             format!("({params}) => {}{fails}", type_name(program, result))
         }
+        Type::Pointer(to) => match &**to {
+            CType::Unit => "Address".into(),
+            CType::Function(function) => format!("Retained<{}>", type_name(program, function)),
+            to => format!("Pointer<{}>", c_type_name(program, to)),
+        },
         Type::Never => "Never".into(),
         Type::Unknown => "?".into(),
+    }
+}
+
+/// A C type as written.
+pub fn c_type_name(program: &Program, ty: &CType) -> String {
+    match ty {
+        CType::Signed(bits) => format!("Signed{bits}"),
+        CType::Unsigned(bits) => format!("Unsigned{bits}"),
+        CType::Float(32) => "Float32".into(),
+        CType::Nullable(of) => format!("{}?", c_type_name(program, of)),
+        CType::Array(item, count) => format!("Array<{}, {count}>", c_type_name(program, item)),
+        CType::List(item) => format!("List<{}>", c_type_name(program, item)),
+        CType::UserData => "UserData".into(),
+        other => type_name(program, &other.ray()),
     }
 }

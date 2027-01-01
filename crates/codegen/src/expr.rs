@@ -80,7 +80,9 @@ impl Lowering<'_, '_> {
                 let at = ray_hir::takes_location(symbol).then_some(e.span);
                 self.native(symbol, args, describe, hosts.as_deref(), at, None)
             }
-            ExprKind::Foreign { symbol, args } => self.foreign(symbol, args, &e.ty),
+            ExprKind::Foreign { symbol, address, args, params, result } => {
+                self.foreign(symbol, *address, args, params, result, e.span)
+            }
             ExprKind::Record { fields, .. } => {
                 let values = self.arguments(fields);
                 let record = self.call("ray_record", &[("i64", &values.len().to_string())]);

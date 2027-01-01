@@ -6,7 +6,7 @@ use crate::generics::{self, Bindings};
 use crate::index::{Call, Item, SymbolKind, CURSOR};
 use crate::perms;
 use crate::types::repr;
-use ray_hir::{Builtin, Expr, ExprKind, Type, TypeKind};
+use ray_hir::{Builtin, CType, Expr, ExprKind, Type, TypeKind};
 use ray_source::{Diagnostic, Span};
 use ray_syntax::ast;
 
@@ -551,6 +551,12 @@ impl<'a> FnContext<'_, 'a> {
         for need in &signature.uses {
             self.require(need.clone(), span);
         }
+        // These two are about types that no signature can write.
+        match signature.native.as_ref().map(|n| n.symbol.as_str()) {
+            Some("ray_ffi_allocate") => return self.ffi_allocate(&signature, args, span),
+            Some("ray_ffi_retain") => return self.ffi_retain(args, span),
+            _ => {}
+        }
         let mut bound = Bindings::new();
         if let Some(written) = self.written.take() {
             let said = signature.params.iter().any(|(_, ty)| generics::mentions(self.env, ty, &generic.params));
@@ -773,9 +779,59 @@ impl<'a> FnContext<'_, 'a> {
         values
     }
 
+    /// `ffi.allocate<T>(count)`: `T` is a C type, and the result points at it.
+    fn ffi_allocate(&mut self, signature: &Signature, args: &[ast::Arg], span: Span) -> Expr {
+        let written = self.written.take().unwrap_or_default();
+        let [written] = written.as_slice() else {
+            self.error("ffi", span, "write what to allocate, as in `ffi.allocate<Signed32>()`");
+            return unknown(span);
+        };
+        let to = crate::foreign::pointee(self.env, self.module, written);
+        let values = match args {
+            [] => vec![node(ExprKind::Integer(1), Type::Integer, span)],
+            _ => self.inferred("allocate", &signature.params, &[], &mut Bindings::new(), args, span, false),
+        };
+        let Some(to) = to else { return unknown(span) };
+        if matches!(to, CType::Opaque(_) | CType::Unit) {
+            self.error("ffi", written.span, "only C knows how large this is: it cannot be allocated from Ray");
+            return unknown(span);
+        }
+        let kind = ExprKind::Builtin { builtin: Builtin::PointerAllocate, args: values };
+        node(kind, Type::Pointer(Box::new(to)), span)
+    }
+
+    /// `ffi.retain(function)`: the function outlives the call that hands it to C.
+    fn ffi_retain(&mut self, args: &[ast::Arg], span: Span) -> Expr {
+        let [arg] = args else {
+            self.error("ffi", span, "`ffi.retain` takes one function");
+            return unknown(span);
+        };
+        let expected = match self.hint.take() {
+            Some(Type::Pointer(to)) => match *to {
+                CType::Function(function) => Some(*function),
+                _ => None,
+            },
+            _ => None,
+        };
+        let function = self.expr(&arg.value, expected.as_ref());
+        match &function.ty {
+            Type::Function(_, _, None) => {}
+            Type::Unknown => return unknown(span),
+            _ => {
+                let found = self.env.type_name(&function.ty);
+                self.error("ffi", function.span, format!("C can only call a function that cannot fail, not `{found}`"));
+                return unknown(span);
+            }
+        }
+        let ty = Type::Pointer(Box::new(CType::Function(Box::new(function.ty.clone()))));
+        let kind = ExprKind::Builtin { builtin: Builtin::Retain, args: vec![function] };
+        node(kind, ty, span)
+    }
+
     fn parameter_defaults(&self, function: usize, skipped: usize) -> Vec<Option<(usize, &'a ast::Expr)>> {
         let Some(&(module, f)) = self.env.defaults.get(&function) else { return Vec::new() };
-        f.params.iter().skip(skipped).map(|p| p.default.as_ref().map(|d| (module, d))).collect()
+        let visible = f.params.iter().filter(|p| f.foreign.is_none() || !crate::foreign::hidden(p));
+        visible.skip(skipped).map(|p| p.default.as_ref().map(|d| (module, d))).collect()
     }
 
     fn field_defaults(&self, ty: usize, variant: Option<usize>) -> Vec<Option<(usize, &'a ast::Expr)>> {

@@ -15,5 +15,6 @@ rayline run examples/greet.ray -- Ann --loud
 | [dynamic_json.ray](dynamic_json.ray) | JSON of unknown shape with `json.Value` |
 | [concurrency.ray](concurrency.ray) | `parallel` and channels |
 | [gradient.ray](gradient.ray) | writable `Bytes`, rows drawn in parallel |
+| [shared_memory.ray](shared_memory.ray) | frames in shared memory, passed over a Unix socket (Linux) |
 | [testing.ray](testing.ray) | `rayline test`, substitutes and generated values |
 | [agent](agent) | a project with its `rayline.toml` |
