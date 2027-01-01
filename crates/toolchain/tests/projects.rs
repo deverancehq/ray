@@ -169,6 +169,9 @@ fn an_http_server_answers_and_rejects_bad_framing() {
 import http
 
 function handle(request: http.Request): http.Reply {{
+  if request.path == "/split" {{
+    return http.Reply(status: 302, headers: {{"Location": "a\r\nb"}}, body: "")
+  }}
   if request.path == "/boom" {{
     nothing: List<Integer> = []
     return http.reply(status: 200, body: "{{nothing[0]}}")
@@ -177,7 +180,7 @@ function handle(request: http.Request): http.Reply {{
 }}
 
 function main() uses console, listen {{
-  match http.serve(address: "127.0.0.1", port: {port}, handler: handle) {{
+  match http.serve(address: "127.0.0.1", port: {port}, handler: handle, ready: () => console.write("ready")) {{
     _ => console.write("stopped")
     error: http.Error => console.write(error.message)
   }}

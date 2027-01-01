@@ -366,7 +366,7 @@ static bool drain(Server *server, int seconds) {
 
 /* Returns when it cannot listen, the task is cancelled, or a signal asks the
  * process to stop; only the last is not an error. */
-static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t timeout, Val *error) {
+static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t timeout, Val ready, Val *error) {
     if (timeout < 1 || timeout > 3600000) return ray_status_error("the timeout must be between 1 and 3600000", error);
     if (port < 1 || port > 65535) return ray_status_error("the port must be between 1 and 65535", error);
     char service[16];
@@ -384,6 +384,7 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t 
         return ray_status_error(message, error);
     }
     freeaddrinfo(found);
+    ((void (*)(Val))(intptr_t)PTR(Record, ready)->fields[0])(ready);
 
     ray_start_threads();
     Server *server = ray_alloc(sizeof *server);
@@ -440,14 +441,14 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t 
     return asked ? 0 : ray_status_error("cancelled: another task failed", error);
 }
 
-Val ray_http_serve(Val address, int64_t port, Val handler, int64_t timeout, Val *error) {
-    return listen_on(address, port, 0, handler, timeout, error);
+Val ray_http_serve(Val address, int64_t port, Val handler, int64_t timeout, Val ready, Val *error) {
+    return listen_on(address, port, 0, handler, timeout, ready, error);
 }
 
 Val ray_http_serveSecure(Val address, int64_t port, Val certificate, Val key, Val handler, int64_t timeout,
-                          Val *error) {
+                          Val ready, Val *error) {
     const char *why = 0;
     void *tls = ray_tls_server(PTR(Text, certificate)->data, PTR(Text, key)->data, &why);
     if (!tls) return ray_status_error(why, error);
-    return listen_on(address, port, tls, handler, timeout, error);
+    return listen_on(address, port, tls, handler, timeout, ready, error);
 }
