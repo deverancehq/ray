@@ -174,7 +174,7 @@ impl<'a> FnContext<'_, 'a> {
     }
 
     /// `receiver` is the value before the dot of a method call.
-    fn function_call(
+    pub fn function_call(
         &mut self,
         function: usize,
         name: &str,

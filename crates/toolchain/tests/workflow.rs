@@ -386,3 +386,65 @@ fn runs_a_program_without_arguments() {
     assert!(ran.status.success(), "{}", text(&ran));
     assert!(text(&ran).contains('0'), "{}", text(&ran));
 }
+
+#[test]
+fn gives_the_first_item_of_a_list() {
+    let sandbox = Sandbox::new("workflow-first");
+    sandbox.write(
+        "main.ray",
+        "import console\n\nfunction main() uses console {\n  empty: List<Integer> = []\n  console.write(empty.first() or 7)\n  console.write([3, 4].first() or 7)\n}\n",
+    );
+    let ran = sandbox.rayline(".", &["run", "main.ray"]);
+    assert!(ran.status.success() && text(&ran).contains("7\n3"), "{}", text(&ran));
+}
+
+#[test]
+fn has_the_collection_methods() {
+    let sandbox = Sandbox::new("workflow-collections");
+    let program = r#"import console
+
+function show(items: List<Integer>): Text {
+  return items.map(item => "{item}").join(",")
+}
+
+function main() uses console {
+  mutable items = [3, 1, 2]
+  items.insert(3, 4)
+  items.insert(0, 9)
+  items.removeAt(0)
+  console.write(show(items))
+  console.write(show(items + [2]))
+  console.write("{items.last() or 0} {items.sum()} {items.min() or 0} {items.max() or 0}")
+  console.write("{items.empty} {items.findIndex(item => item == 2) or 0}")
+  console.write(show(items.sortDescending()))
+  console.write(show([[1], [2]].flatten().flatMap(item => [item, item]).unique()))
+  groups = items.groupBy(item => item % 2)
+  console.write(show(groups[1]))
+  split = items.partition(item => item > 2)
+  console.write(show(split.matching))
+  console.write(show(split.rest))
+  console.write("{items.zip(["a"]).length} {items.chunk(3).length}")
+  for i, item in ["x", "y"] {
+    console.write("{i}={item}")
+  }
+  mutable ages = { "a": 1 }
+  console.write("{ages.merge({ "b": 2 }).length} {ages.empty}")
+  ages.clear()
+  console.write("{ages.empty}")
+  mutable left: Set<Integer> = {}
+  left.add(1)
+  left.add(2)
+  mutable right: Set<Integer> = {}
+  right.add(2)
+  console.write("{left.union(right).length} {left.intersection(right).length} {left.difference(right).length}")
+  console.write("{right.subset(left)} {left.subset(right)}")
+  items.clear()
+  console.write("{items.empty}")
+}
+"#;
+    sandbox.write("main.ray", program);
+    let ran = sandbox.rayline(".", &["run", "main.ray"]);
+    assert!(ran.status.success(), "{}", text(&ran));
+    let expected = "3,1,2,4\n3,1,2,4,2\n4 10 1 4\nfalse 2\n4,3,2,1\n1,2\n3,1\n3,4\n1,2\n1 2\n0=x\n1=y\n2 false\ntrue\n2 1 1\ntrue false\ntrue\n";
+    assert!(text(&ran).contains(expected), "{}", text(&ran));
+}

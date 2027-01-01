@@ -78,6 +78,13 @@ impl FnContext<'_, '_> {
         let own = |e: &ast::Expr| {
             matches!(e.kind, ast::ExprKind::Name(_) | ast::ExprKind::Field { .. } | ast::ExprKind::Call { .. })
         };
+        if op == A::Add {
+            let list = self.expr(left, hint.as_ref().filter(|_| !own(left)));
+            if matches!(repr(self.env, &list.ty), Type::List(_)) {
+                let other = [ast::Arg { name: None, name_span: None, mutable: false, value: right.clone() }];
+                return self.library_call("concat", list, &other, span);
+            }
+        }
         let (l, r) = if is_literal(left) && !is_literal(right) {
             let r = self.expr(right, hint.as_ref().filter(|_| !own(right)));
             let l = self.expr(left, Some(&self.env.unrefined(r.ty.clone())));

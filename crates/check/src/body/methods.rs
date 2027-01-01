@@ -7,6 +7,9 @@ use ray_hir::{Builtin, Expr, ExprKind, Field, Place, Stmt, Type, TypeKind};
 use ray_source::{Diagnostic, Span};
 use ray_syntax::ast;
 
+/// Library functions behind operators and statements, not methods to call.
+const HIDDEN: [&str; 6] = ["concat", "inserted", "removed", "sumIntegers", "sumDecimals", "sumFloats"];
+
 /// What runs, the parameters it takes after the receiver, and what it gives.
 type Method = (Builtin, Vec<(&'static str, Type)>, Type);
 
@@ -76,13 +79,38 @@ impl FnContext<'_, '_> {
             "toString",
             "add",
             "items",
+            "sum",
         ];
         let listed = builtin.into_iter().map(String::from);
         match (receiver, self.env.input.prelude) {
-            (Type::List(_), Some(library)) => {
-                listed.chain(self.env.scopes[library].functions.keys().cloned()).collect()
+            (Type::List(_) | Type::Map(..), Some(library)) => {
+                let functions = self.env.scopes[library].functions.iter();
+                let methods =
+                    functions.filter(|(name, s)| !HIDDEN.contains(&name.as_str()) && self.takes(s.item, receiver));
+                listed.chain(methods.map(|(name, _)| name.clone())).collect()
             }
             _ => listed.collect(),
+        }
+    }
+
+    /// Whether the library function takes `receiver` first: lists, maps and
+    /// sets share one module.
+    fn takes(&self, function: usize, receiver: &Type) -> bool {
+        match (self.env.signatures[function].params.first(), receiver) {
+            (Some((_, Type::List(_))), Type::List(_)) => true,
+            (Some((_, Type::Map(_, wanted))), Type::Map(_, held)) => {
+                (**wanted == Type::Never) == (**held == Type::Never)
+            }
+            _ => false,
+        }
+    }
+
+    /// `name(receiver, args)` of the list library.
+    pub fn library_call(&mut self, name: &str, receiver: Expr, args: &[ast::Arg], span: Span) -> Expr {
+        let library = self.env.input.prelude;
+        match library.and_then(|m| self.env.scopes[m].functions.get(name)).map(|s| s.item) {
+            Some(function) => self.function_call(function, name, Some(receiver), args, span),
+            None => unknown(span),
         }
     }
 
@@ -209,6 +237,18 @@ impl FnContext<'_, '_> {
                 self.arguments(name, &[], args, span, false);
                 return node(kind, receiver.ty, span);
             }
+            if name == "sum" {
+                let helper = match repr(self.env, item) {
+                    Type::Integer => "sumIntegers",
+                    Type::Decimal => "sumDecimals",
+                    Type::Float => "sumFloats",
+                    _ => {
+                        self.error("type", name_span, "`sum` adds a list of numbers");
+                        return unknown(span);
+                    }
+                };
+                return self.library_call(helper, receiver, args, span);
+            }
             // Only the library itself may sort by keys of any type.
             let library = self.env.input.prelude;
             if name == "sortByKeys" && library == Some(self.module) {
@@ -227,25 +267,30 @@ impl FnContext<'_, '_> {
                 call.fails = fails.map(|f| *f);
                 return call;
             }
-            let function = library.and_then(|m| self.env.scopes[m].functions.get(name)).map(|s| s.item);
-            if let Some(function) = function {
-                let call = self.generic_call(function, name, Some(receiver), args, span);
-                if name == "sortBy" {
-                    if let ExprKind::Call { args, .. } = &call.kind {
-                        if let Some(Type::Function(_, key, _)) = args.get(1).map(|a| &a.ty) {
-                            self.require_ordered(key, name_span);
-                        }
+        }
+        let library = self.env.input.prelude;
+        let function = library.and_then(|m| self.env.scopes[m].functions.get(name)).map(|s| s.item);
+        let function =
+            function.filter(|f| (!HIDDEN.contains(&name) || library == Some(self.module)) && self.takes(*f, &base));
+        if let Some(function) = function {
+            let call = self.generic_call(function, name, Some(receiver), args, span);
+            if name == "sortBy" {
+                if let ExprKind::Call { args, .. } = &call.kind {
+                    if let Some(Type::Function(_, key, _)) = args.get(1).map(|a| &a.ty) {
+                        self.require_ordered(key, name_span);
                     }
                 }
-                return call;
             }
+            return call;
         }
         let Some((builtin, params, ret)) = signature(&base, name) else {
             let ty = self.env.type_name(&receiver.ty);
             let mut d = Diagnostic::error("type", name_span, format!("`{ty}` has no method `{name}`"));
             let known = self.method_names(&base);
             d = d.help(match name {
-                "push" | "pop" | "remove" | "add" => "it changes a variable, so it goes on its own line",
+                "push" | "pop" | "remove" | "add" | "insert" | "removeAt" | "clear" => {
+                    "it changes a variable, so it goes on its own line"
+                }
                 "length" => "it is a property: no parentheses",
                 "forEach" => "use `for item in list`",
                 "toInteger" => "write `Integer(value)`",

@@ -219,11 +219,18 @@ impl FnContext<'_, '_> {
         body: &ast::Block,
     ) -> Stmt {
         let span = map.span;
+        if let Type::List(item) = repr(self.env, &map.ty) {
+            return self.for_positions((name, name_span), (second, *second_span), map, *item, body);
+        }
         let (key, item) = match repr(self.env, &map.ty) {
             Type::Map(key, item) if *item != Type::Never => (*key, *item),
             other => {
                 if other != Type::Unknown {
-                    self.error("type", span, "only a `Map` gives two names: `for key, value in map`");
+                    self.error(
+                        "type",
+                        span,
+                        "two names go with a `Map` or a `List`: `for key, value in map`, `for i, item in list`",
+                    );
                 }
                 (Type::Unknown, Type::Unknown)
             }
@@ -244,6 +251,36 @@ impl FnContext<'_, '_> {
         inner.stmts.insert(0, Stmt::Let { local: entry, value: node(index, item, span) });
         let stmts = vec![Stmt::Let { local: held, value: map }, Stmt::ForList { var, list: keys, body: inner }];
         grouped(stmts, self.close(), span)
+    }
+
+    /// `for i, item in list` walks the list as it is when the loop starts.
+    fn for_positions(
+        &mut self,
+        (name, name_span): (&str, Span),
+        (second, second_span): (&str, Span),
+        list: Expr,
+        item: Type,
+        body: &ast::Block,
+    ) -> Stmt {
+        let span = list.span;
+        self.open();
+        let held = self.hidden("for list", list.ty.clone(), false);
+        let read = |ty: Type, id| node(ExprKind::Local { id, moved: false }, ty, span);
+        let length = ExprKind::Builtin { builtin: Builtin::ListLength, args: vec![read(list.ty.clone(), held)] };
+        let end = node(length, Type::Integer, span);
+        self.open();
+        let var = self.declare(name, name_span, Type::Integer, false, false);
+        let entry = self.declare(second, second_span, item.clone(), false, false);
+        self.loop_depth += 1;
+        let mut inner = self.block(body);
+        self.loop_depth -= 1;
+        inner.locals.extend(self.close());
+        let index =
+            ExprKind::Index { base: Box::new(read(list.ty.clone(), held)), index: Box::new(read(Type::Integer, var)) };
+        inner.stmts.insert(0, Stmt::Let { local: entry, value: node(index, item, span) });
+        let start = node(ExprKind::Integer(0), Type::Integer, span);
+        let walk = Stmt::ForRange { var, start, end, body: inner };
+        grouped(vec![Stmt::Let { local: held, value: list }, walk], self.close(), span)
     }
 
     fn is_channel(&self, ty: &Type) -> bool {

@@ -653,14 +653,26 @@ Patterns are those of PCRE2 (the system's `libpcre2-8`): `matches(pattern)`, `fi
 
 ### `List<T>`
 
-Change a `mutable` variable: `push(item)`, `pop(): T?` (removes and returns the last one), `list[i] = item`.
+Change a `mutable` variable: `push(item)`, `pop(): T?` (removes and returns the last one), `insert(i, item)`, `removeAt(i)`, `clear()`, `list[i] = item`. `insert` and `removeAt` stop the program outside the list.
+
+`list.length` and `list.empty` are properties. `for i, item in list` gives each position too.
 
 Return something new and leave the list alone:
 
 | Method | Result |
 |---|---|
 | `list[i]` | `T`, stops the program if out of range |
-| `get(i)` | `T?` |
+| `get(i)`, `first()`, `last()` | `T?` |
+| `list + other` | a new list with both |
+| `findIndex(f)` | `Integer?` |
+| `sum()` | of a list of numbers |
+| `min()`, `max()` | `T?`, numbers and texts |
+| `sortDescending()` | `List<T>` |
+| `flatten()`, `flatMap(f)`, `unique()` | a new list |
+| `groupBy(f)` | `Map<K, List<T>>` |
+| `partition(f)` | `matching` and `rest`, two lists |
+| `zip(other)` | a list of `first` and `second`, as long as the shorter one |
+| `chunk(size)` | `List<List<T>>` |
 | `contains(item)`, `indexOf(item)` | `Boolean`, `Integer?` |
 | `join(separator)` | `Text`, for `List<Text>` |
 | `slice(from, to)`, `reverse()` | `List<T>` |
@@ -673,11 +685,11 @@ Return something new and leave the list alone:
 
 ### `Map<K, V>`
 
-A key is any value that can be compared: numbers other than `Float`, texts, booleans, lists, and records and unions of those. `map[key] = value` adds or replaces. `map[key]` is `V` and stops the program if the key is missing; `get(key)` is `V?`. Also `has(key)`, `keys()`, `values()` (both in insertion order), `remove(key)`, `length`.
+A key is any value that can be compared: numbers other than `Float`, texts, booleans, lists, and records and unions of those. `map[key] = value` adds or replaces. `map[key]` is `V` and stops the program if the key is missing; `get(key)` is `V?`. Also `has(key)`, `keys()`, `values()` (both in insertion order), `remove(key)`, `clear()`, `merge(other)` (a new map; `other` wins), `length`, `empty`.
 
 ### `Set<T>`
 
-Distinct values, in the order they were added; `T` is what can be a `Map` key. `{}` is an empty one where a `Set` is expected. `add(item)` and `remove(item)` change a variable; also `has(item)`, `items()`, `length` and `for item in set`. In JSON it is an array.
+Distinct values, in the order they were added; `T` is what can be a `Map` key. `{}` is an empty one where a `Set` is expected. `add(item)`, `remove(item)` and `clear()` change a variable; also `has(item)`, `items()`, `length`, `empty` and `for item in set`. `union(other)`, `intersection(other)` and `difference(other)` give a new set; `subset(other)` says whether all of it is in `other`. In JSON it is an array.
 
 ```ray
 mutable seen: Set<Text> = {}

@@ -385,6 +385,22 @@ impl FnContext<'_, '_> {
                 return node(ExprKind::Builtin { builtin, args: vec![base] }, Type::Integer, span);
             }
         }
+        if name == "empty" {
+            let builtin = match repr(self.env, &base.ty) {
+                Type::List(_) => Some(Builtin::ListLength),
+                Type::Map(..) => Some(Builtin::MapLength),
+                _ => None,
+            };
+            if let Some(builtin) = builtin {
+                let detail = format!("property {}.empty: Boolean", self.env.type_name(&base.ty));
+                self.env.record_builtin_at(name_span, SymbolKind::Field, &detail, None);
+                let length = node(ExprKind::Builtin { builtin, args: vec![base] }, Type::Integer, span);
+                let none = node(ExprKind::Integer(0), Type::Integer, span);
+                let kind =
+                    ExprKind::Binary { op: ray_hir::BinaryOp::Equal, left: Box::new(length), right: Box::new(none) };
+                return node(kind, Type::Boolean, span);
+            }
+        }
         if let Type::Named(id) = crate::types::repr(self.env, &base.ty) {
             let symbol = self.env.member_symbol(id, name, SymbolKind::Field);
             self.env.record(name_span, symbol);

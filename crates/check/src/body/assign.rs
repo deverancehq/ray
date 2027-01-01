@@ -167,7 +167,9 @@ impl FnContext<'_, '_> {
     pub fn mutation(&mut self, e: &ast::Expr) -> Option<Stmt> {
         let ast::ExprKind::Call { callee, args, .. } = &e.kind else { return None };
         let ast::ExprKind::Field { base, name, .. } = &callee.kind else { return None };
-        if !matches!(name.as_str(), "push" | "pop" | "remove" | "add") || self.module_prefix(base).is_some() {
+        if !matches!(name.as_str(), "push" | "pop" | "remove" | "add" | "insert" | "removeAt" | "clear")
+            || self.module_prefix(base).is_some()
+        {
             return None;
         }
         if !self.may_be_collection(base) {
@@ -191,6 +193,22 @@ impl FnContext<'_, '_> {
                 Stmt::Assign { place, value: node(ExprKind::Integer(0), Type::Never, e.span) }
             }
             (Type::Map(key, _), "remove", [arg]) => Stmt::Remove { key: self.expr(&arg.value, Some(&key)), place },
+            // These store a new list over the old one. The base is evaluated
+            // again to read it.
+            (Type::List(_), "insert" | "removeAt", args_given) => {
+                let list = self.expr(base, None);
+                let helper = if name == "insert" { "inserted" } else { "removed" };
+                let value = self.library_call(helper, list, args_given, e.span);
+                Stmt::Assign { place, value }
+            }
+            (ty @ (Type::List(_) | Type::Map(..)), "clear", []) => {
+                let empty = match ty {
+                    Type::List(_) => ExprKind::List(Vec::new()),
+                    _ => ExprKind::Map(Vec::new()),
+                };
+                let value = node(empty, place.ty.clone(), e.span);
+                Stmt::Assign { place, value }
+            }
             _ => {
                 self.error("type", e.span, "invalid use: `list.push(x)`, `list.pop()` or `map.remove(key)`");
                 return None;
