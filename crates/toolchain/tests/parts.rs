@@ -217,6 +217,16 @@ function main() uses listen {{
     let mut cut = String::new();
     stream.read_to_string(&mut cut).expect("receive");
     assert!(cut.ends_with("\r\n\r\n5\r\nfirst\r\n"), "{cut:?}");
+    // The line end after a chunk may arrive in two reads.
+    let mut stream = connect(port);
+    stream.set_read_timeout(Some(Duration::from_secs(30))).expect("timeout");
+    let head = "POST / HTTP/1.1\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n";
+    stream.write_all(format!("{head}3\r\nabc\r").as_bytes()).expect("send");
+    std::thread::sleep(Duration::from_millis(300));
+    stream.write_all(b"\n0\r\n\r\n").expect("send");
+    let mut split = String::new();
+    stream.read_to_string(&mut split).expect("receive");
+    assert!(split.starts_with("HTTP/1.1 200") && split.ends_with("got abc"), "{split}");
     let chunked = "Transfer-Encoding: chunked\r\n";
     let good = send(chunked, "3\r\nabc\r\n2\r\nde\r\n0\r\nX: y\r\n\r\n");
     assert!(good.starts_with("HTTP/1.1 200") && good.ends_with("got abcde"), "{good}");

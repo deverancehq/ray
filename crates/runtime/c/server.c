@@ -191,7 +191,8 @@ static ssize_t body_line(Connection *c, size_t limit, time_t deadline) {
     for (;;) {
         char *end = c->input.len ? memmem(c->input.data, c->input.len, "\r\n", 2) : 0;
         if (end) return (size_t)(end - c->input.data) <= limit ? end - c->input.data : -1;
-        if (c->input.len > limit || !more(c, deadline)) return -1;
+        /* One more than `limit`: the `\r` of the line end may come first. */
+        if (c->input.len > limit + 1 || !more(c, deadline)) return -1;
     }
 }
 
