@@ -203,8 +203,22 @@ function main() uses console, listen {{
     assert!(both.contains("GET /one") && both.contains("GET /two"), "{both}");
     let broken = send(port, "GET /boom HTTP/1.1\r\n\r\n");
     assert!(broken.starts_with("HTTP/1.1 500"), "{broken}");
+    // A header that cannot be sent is not dropped from an otherwise good reply.
+    let split = send(port, "GET /split HTTP/1.1\r\n\r\n");
+    assert!(split.starts_with("HTTP/1.1 500"), "{split}");
     let after = send(port, "GET /after HTTP/1.1\r\nConnection: close\r\n\r\n");
     assert!(after.contains("GET /after"), "{after}");
+}
+
+#[test]
+fn fixing_a_call_names_every_argument_after_the_first_named_one() {
+    let sandbox = Sandbox::new("naming");
+    sandbox.write(
+        "n.ray",
+        "function run(command: Text, count: Integer, path: Text): Text {\n  return \"{command}{count}{path}\"\n}\n\nfunction main() {\n  _ = run(\"a\", 1, \"b\")\n}\n",
+    );
+    ok(&sandbox, ".", &["check", "n.ray", "--fix"]);
+    assert_eq!(ok(&sandbox, ".", &["check", "n.ray"]), "no errors\n");
 }
 
 #[test]
