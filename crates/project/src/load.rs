@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub struct Loaded {
     pub input: Input,
@@ -217,16 +218,27 @@ pub fn load_file_with(file: &Path, overlay: &Overlay) -> Result<Loaded> {
     Ok(loaded)
 }
 
-/// Parses once what does not change between loads: a language server loads the
-/// same files after every keystroke.
+static REMEMBER: AtomicBool = AtomicBool::new(false);
+
+/// Keeps what was parsed for the next load. For a language server, which loads
+/// the same files after every keystroke; anywhere else it is a second copy of
+/// the whole program.
+pub fn remember_parses() {
+    REMEMBER.store(true, Ordering::Relaxed);
+}
+
 fn parse(id: u32, source: &str) -> Parsed {
+    if !REMEMBER.load(Ordering::Relaxed) {
+        return ray_syntax::parse(id, source);
+    }
     thread_local! {
         static SEEN: RefCell<HashMap<u32, (String, Parsed)>> = RefCell::default();
     }
     SEEN.with_borrow_mut(|seen| match seen.get(&id) {
         Some((text, parsed)) if text == source => parsed.clone(),
         _ => {
-            let parsed = ray_syntax::parse(id, source);
+            let mut parsed = ray_syntax::parse(id, source);
+            parsed.tokens = Vec::new();
             seen.insert(id, (source.to_string(), parsed.clone()));
             parsed
         }

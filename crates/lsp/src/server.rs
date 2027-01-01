@@ -68,6 +68,7 @@ fn capabilities() -> ServerCapabilities {
 
 /// Serves one editor over standard input and output.
 pub fn run() -> Result<(), String> {
+    ray_project::remember_parses();
     let (connection, threads) = Connection::stdio();
     let capabilities = serde_json::to_value(capabilities()).map_err(|e| e.to_string())?;
     let client = connection.initialize(capabilities).map_err(|e| e.to_string())?;
