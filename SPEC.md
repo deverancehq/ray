@@ -665,9 +665,32 @@ test "reversing twice changes nothing" (values: List<Integer>) {
 
 Parameters are whatever can be read from JSON, and refined types keep their condition. The values are the same every run; `rayline test --seed n` gives others.
 
+## Benchmarks
+
+```ray
+benchmark "sorting a thousand" {
+  items = shuffled(1000)
+  expect items.sort().length == 1000
+}
+```
+
+A `benchmark` is written as a test is: a name, with substitutes and permissions if it needs them, alone or in a `suite`, in any `.ray` file. `cart.bench.ray` is part of the module `cart` as `cart.test.ray` is, and `rayline bench` on any of the three files runs the module's benchmarks. It takes no parameters. `benchmark` is a word only before a name in quotes. `rayline test` never runs benchmarks, and nothing of them reaches a built program.
+
+`rayline bench [file] [--only name]... [--timeout s]` builds optimised and runs them one after another. The body is run in groups long enough to time (10 ms), and groups are sampled for about a second, at least 5 and at most 100 times. Reported per run of the body: median, minimum and mean. Everything in the body is timed, setup included. The optimiser may remove work whose result is never used, so check the result with `expect`; with constant inputs it may still compute part of it at build time. A failed `expect` or a panic fails that benchmark and the others go on. The 60 second limit covers all the runs of one benchmark.
+
+## Coverage
+
+`rayline test --coverage` runs every selected test, without the caches, in an unoptimised build that marks each line as it runs, and lists the lines that did not. It counts lines of the project's own source that begin a statement, in every function whether or not a test reaches it; test and benchmark blocks and files, dependencies outside the workspace and the libraries of Ray are left out. A generic function that nothing calls counts as one line, its declaration. `break`, `continue` and a `return` without a value are not counted, and an expression over several lines is one line: this is line coverage, not branch coverage. With a file, only that module is reported. A run that is cut short, by a timeout or a crash, writes no coverage.
+
+## Profiling
+
+`rayline profile [file] [-- args]` builds the program optimised, with its line numbers, runs it under Linux `perf`, and reports where the CPU time went: by function, `self` (the Ray function was the innermost one) and `total` (it was on the stack), by line, and by the functions of the C runtime and libraries underneath. Time in the runtime is charged to the Ray line that called it. Calls inlined by the optimiser keep their name and line.
+
+It samples 997 times a second of CPU time in user code, so waiting and time in the kernel do not show, and a short run has too few samples to mean much. Each sample carries 8 KB of stack: in deeper recursion `total` misses the outer callers. It needs `perf` and `kernel.perf_event_paranoid` at most 2; containers often forbid it, and the command then says why without running the program. The samples stay in `build/profile/<name>.perf.data` for `perf report`; they hold pieces of the program's stack memory.
+
 ## Toolchain
 
-One binary: `rayline new | add | remove | update | outdated | vendor | clean | task | list | why | check | audit | test | run | build | format | doc | guide | show | explain | hooks | lsp`. `new project <name>` (or `new <name>`) creates a program, `source/main.ray`; `new package <name>` a library, `source/index.ray`; both with a test file beside it. `task <name> [args]` runs `tasks/<name>.ray`, a program with its own `main` that imports the project's modules (`import source.users`) and declares what it `uses`; it runs from the project's directory, and `task` alone lists them. Only the project's own tasks can be run, never a dependency's. `clean` removes the project's build output, `build/`, never sources, downloads or the shared cache. `guide [topic]` prints a short card of the language; `show name [--callers]` prints a declaration with its body and who uses it. `test` selects affected tests automatically by content cones, `--only <name>` (repeatable) runs selected tests, `--all` and `--all-reaching` run every test, and `--no-cache` disables verdict caching.
+One binary: `rayline new | add | remove | update | outdated | vendor | clean | task | list | why | check | audit | test | bench | profile | run | build | format | doc | guide | show | explain | hooks | lsp`. `new project <name>` (or `new <name>`) creates a program, `source/main.ray`; `new package <name>` a library, `source/index.ray`; both with a test file beside it. `task <name> [args]` runs `tasks/<name>.ray`, a program with its own `main` that imports the project's modules (`import source.users`) and declares what it `uses`; it runs from the project's directory, and `task` alone lists them. Only the project's own tasks can be run, never a dependency's. `clean` removes the project's build output, `build/`, never sources, downloads or the shared cache. `guide [topic]` prints a short card of the language; `show name [--callers]` prints a declaration with its body and who uses it. `test` selects affected tests automatically by content cones, `--only <name>` (repeatable) runs selected tests, `--all` and `--all-reaching` run every test, and `--no-cache` disables verdict caching.
 
 `audit [--json]` reports declared and required permissions, dynamic permission targets and differences with package allowances, for the program and for the tasks in `tasks/` (at a workspace root, every member's). `check --strict` adds warnings for unused parameters and `_`-named locals. `build --explain-cost` prints the static copy plan and `run --cost` reports the number of copies measured at run time. Builds cache verified artifacts, source fingerprints, full and stripped parsed ASTs, module interfaces and a per-recipe shard manifest, emit reachable functions only, and compile changed functions per shard through a content-addressed IR/object cache; body-only edits reuse unchanged shards and `check` loads stripped ASTs for unchanged modules. `--self-profile-json` reports phase timings and `RAYLINE_NO_CACHE=1` bypasses caches.
 
@@ -679,7 +702,7 @@ Test verdicts live in `build/test-cache`. A test is cacheable only when it decla
 
 `check` does not use LLVM and accepts `--json`, `--fix`, `--full` and `--strict`. There is no separate linter.
 
-`check`, `audit`, `test`, `build`, `run`, `format`, `doc`, `show`, `list`, `why`, `outdated` and `task` without a name accept `--json` and print one JSON object with `ok` and `diagnostics`, even on failure; a command that cannot do its work adds `error`. `test` adds per-test `status` (`passed`, `failed` or `cached`) and `message`, plus optional `executed`/`cached` counts; `build` adds `output`, and `run` adds `exitCode`, `stdout` and `stderr`. `format` adds `formatted`, or `unformatted` with `--check`; `doc` and `show` add `declarations`, `list` adds `packages`, `why` adds `chains`, `outdated` adds `outdated` and `held`, and `task` adds `tasks`, each with its `name` and `doc`. The listing shows the `///` lines of each task's `main`.
+`check`, `audit`, `test`, `bench`, `profile`, `build`, `run`, `format`, `doc`, `show`, `list`, `why`, `outdated` and `task` without a name accept `--json` and print one JSON object with `ok` and `diagnostics`, even on failure; a command that cannot do its work adds `error`. `test` adds per-test `status` (`passed`, `failed` or `cached`) and `message`, plus optional `executed`/`cached` counts, and with `--coverage` adds `coverage` with `lines`, `covered`, `percent` and per file its `path` and `uncovered` line numbers; `bench` adds `benchmarks`, each with `name`, `status`, `message` and, when it passed, `median_ns`, `min_ns`, `mean_ns`, `iterations` (runs in a sample) and `samples`; `profile` adds `profile` (`samples`, `cpu_seconds`, `functions`, `lines` and `runtime`, the 30 largest of each, and `data`), `exitCode`, `stdout` and `stderr`; `build` adds `output`, and `run` adds `exitCode`, `stdout` and `stderr`. `format` adds `formatted`, or `unformatted` with `--check`; `doc` and `show` add `declarations`, `list` adds `packages`, `why` adds `chains`, `outdated` adds `outdated` and `held`, and `task` adds `tasks`, each with its `name` and `doc`. The listing shows the `///` lines of each task's `main`.
 
 A diagnostic points at every line involved, says why the rule exists, and draws the change that solves it. `--fix` applies only changes that are certainly right; guesses such as "did you mean" are shown and never applied. `--json` carries the same, with `safe` on each fix. `rayline explain <code>` gives the rule behind a kind of error.
 
@@ -802,12 +825,17 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 |---|---|---|
 | `console` | `write(value)`, `warn(value)`, `error(value)`, `readLine(): Text?` | `console` |
 | `files` | `read`, `readBytes`, `write(path:, content:)`, `writeBytes`, `append`, `copy(from:, to:)`, `exists`, `isDirectory`, `list`, `createDirectory`, `remove` | `files` |
+| `files` | `open`, `create`, `openAppend`, `openUpdate`; on a `File` `readChunk`, `readLine`, `writeChunk`, `writeLine`, `seek`, `position`, `size`, `close`; see [Files by parts](#files-by-parts) | `files` to open |
+| `process` | `run(program:, arguments:)`, `arguments()`, `exit(status)` | `process` |
+| `process` | `start(program:, arguments:)`; on a `Child` see [Live processes](#live-processes) | `process` to start |
+| `terminal` | `raw()`, `size()`; on a `RawMode` `readKey`, `close`; see [Raw terminal](#raw-terminal) | `console` |
 | `reflect` | `fields<T>()` | |
 | `paths` | `join(first:, second:)`, `name`, `parent`, `extension`, `isAbsolute` | |
-| `http` | `get(url)`, `post(url:, body:)`, `request(method:, url:, body:, headers:, timeout:)` | `network` |
+| `http` | `get(url)`, `post(url:, body:)`, `request(method:, url:, body:, headers:, timeout:, limit:)` | `network` |
+| `http` | `open(method:, url:, headers:, timeout:)`; on a stream `send`, `response`, `receive`, `receiveEvent`, `close`; see [HTTP](#http) | `network` to open |
 | `http` | `serve(address:, port:, handler:)` | `listen` |
 | `http` | `serveSecure(address:, port:, certificate:, key:, handler:)` | `listen`, `files` |
-| `http` | `reply(status:, body:)`, `jsonReply(status:, value:)` | |
+| `http` | `reply(status:, body:)`, `jsonReply(status:, value:)`, `stream(status:, headers:, write:)`, `events(write)`, `write`, `writeEvent`, `receivePart` | |
 | `net` | `connect(host:, port:, timeout:)`, `secure(...)` (TLS), `connectUnix(path)`; on a connection `send`, `receive`, `close` | `network` to open |
 | `net` | `listen(address:, port:)`, `udpBind(address:, port:)`; `accept`, `port`, `close` | `listen` to open |
 | `net` | `listenUnix(path)` | `listen`, `network` |
@@ -832,10 +860,9 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `websockets` | `connect(url, timeout:)`; on a socket `send`, `sendBytes`, `receive`, `close` | `network` to open |
 | `websockets` | `accept(request, handler)`, the reply of an `http.serve` handler | |
 | `sqlite` | `open(path)`; `execute`, `executeWith`, `query`, `queryWith` | `files` to open |
-| `postgres` | `connect(...)`; `execute`, `executeWith`, `query`, `queryWith` | `network` to open |
+| `postgres` | `connect(...)`, `pool(...)`; `acquire` on a pool; `execute`, `executeWith`, `query`, `queryWith` | `network` to open |
 | `random` | `integer(minimum:, maximum:)`, `float`, `boolean`, `choose`, `shuffle` | `random` |
 | `environment` | `get(name)` | `environment` |
-| `process` | `run(program:, arguments:)`, `arguments`, `exit` | `process` |
 | `log` | `info` on standard output; `warning` and `error` on standard error | `console` |
 
 A call that returns nothing and can fail is written `try files.write(...)` on its own line. Errors are records of their library (`files.Error { path, message }`, `http.Error { status, message }`, `net.Error`, `json.Error`, `process.Error`, `time.Error`); naming one needs its import. `crypto` and TLS use the system's OpenSSL; `http` uses libcurl; `compression` uses zlib.
@@ -876,8 +903,10 @@ names: List<Text> = try database.queryWith("select name from users where id = ?"
 - Values are never pasted into the statement. A record or a map fills `:name`; a list fills `?` in SQLite and `$1`, `$2` in PostgreSQL.
 - A record row takes the columns named like its fields; any other `T` takes the only column. `T?` accepts `NULL`, a variant without fields is stored as its name, and a `Decimal` travels as text, without loss.
 - `postgres.connect(host:, port:, database:, user:, password:, secure:, timeout:)` (`timeout` in milliseconds, 30000 by default) needs `network` for the host. It speaks SCRAM-SHA-256, and TLS with `secure`. A connection is used by one call at a time.
+- `certificateAuthority`, `certificate` and `key` are optional PEM texts, read by the program with its own permissions, and need `secure: true`. `certificateAuthority` is trusted **instead of** the system's authorities; the host name is still checked. `certificate` (which may carry its chain) and `key` go together and are shown to a server that asks for a client certificate, with `password: ""` when it asks for no password. An encrypted key is refused.
+- `postgres.pool(...)` takes what `connect` takes and `size` (10 by default, at most 1000), and opens one connection at once. `acquire()` gives a `Connection`, opening one while there are fewer than `size`, and otherwise waits at most `timeout` for one to be free. It goes back when nothing holds it, also when a handler panics. A borrower never sees what the one before left: the pool runs `DISCARD ALL` on the way back, and closes instead a connection that broke or is inside a transaction. One that the server closed while idle is replaced.
 - A SQLite database reaches only the file it was opened on: `attach` and `vacuum into` are refused. A `numeric` column that SQLite keeps as floating point is read into `Decimal` only when exact to six places.
-- SQLite is the system's `libsqlite3`. `transaction(work)` runs a `() => T fails Error` between `begin` and `commit`, with `rollback` when it fails; it is not nested, and no other task may use the connection meanwhile. There is no connection pool.
+- SQLite is the system's `libsqlite3`. `transaction(work)` runs a `() => T fails Error` between `begin` and `commit`, with `rollback` when it fails; it is not nested, and no other task may use the connection meanwhile.
 
 ## Time
 
@@ -905,7 +934,7 @@ response = try http.request(
 )
 ```
 
-`headers` is `{}` and `timeout` 30000 unless given. The timeout is in milliseconds. A response has `status`, `body` and `headers` (names in lower case).
+`headers` is `{}`, `timeout` 30000 and `limit` 33554432 (32 MiB, also for `get` and `post`) unless given. The timeout is in milliseconds. A response has `status`, `body` and `headers` (names in lower case). A body of more than `limit` bytes is an error; `limit` is at most 1 TiB.
 
 ```ray
 match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.reply(status: 200, body: request.path)) {
@@ -917,10 +946,41 @@ match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.repl
 - A request has `method`, `path`, `query`, `headers` and `body`; a reply has `status`, `headers` and `body`. A reply header that is not a valid one, such as a value with a line break, answers 500 instead of being sent.
 - `ready: () => ...` runs once the port is open, before the first connection.
 - One thread per connection, at most 512 at once. A connection stays open for up to 100 requests.
-- Limits: 64 KiB of headers, 10 MiB of body, `timeout` to send a request (30000 milliseconds by default). `Transfer-Encoding` is rejected.
+- Limits: 64 KiB of headers, `limit` bytes of request body (10 MiB by default, at most 1 TiB; more answers 413), `timeout` to send a request (30000 milliseconds by default).
+- A request body may be `Transfer-Encoding: chunked`, read strictly: no chunk extensions, never together with `Content-Length`, HTTP/1.1 only. Other codings answer 501. `Expect: 100-continue` is answered.
 - `serveSecure(address:, port:, certificate:, key:, handler:)` is the same over TLS 1.2 or later, with PEM files.
 - SIGINT or SIGTERM stop `serve` and `serveSecure`: they accept no more, requests in flight have 10 seconds to finish, and the call returns, so the code after it runs. A second signal ends the program at once. Both keep their usual effect when no server is listening, and one that is ignored, as under `nohup`, stays ignored.
 - A panic in a handler answers 500 and the server goes on; what it had allocated is released, except inside the tasks of a `parallel` block and the arguments of a library function that stops it. Running out of stack still ends the program.
+
+### Bodies in parts
+
+```ray
+stream = try http.open(method: "POST", url: "https://example.com/upload")     // uses network
+try stream.send(part)                          // Bytes, as many times as needed
+head = try stream.response()                   // status, headers
+while true {
+  data = (try stream.receive(limit: 65536)) or break
+  save(data)
+}
+```
+
+- A stream sends nothing until it is used. Without `send` it has no request body. `receive` and `receiveEvent` end the request body as `response` does.
+- `send` returns once the part has been handed to the connection, and `receive` gives at most `limit` bytes (64 KiB by default, at most 16 MiB) or `none` at the end. Reading pauses when 256 KiB wait, so memory stays bounded whatever arrives; there is no limit on the total, which the program counts. Response headers are at most 64 KiB. A response cut short is an error.
+- `timeout` bounds each call while nothing moves, not the whole exchange. A stream that sends a body does not follow redirects.
+- `uses network(...)` is checked by `open`; whoever receives a stream can use it. `http.fake` answers streams too.
+- `receiveEvent(limit:)` reads [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) as `http.Event { event, data, id }`: `event` is `"message"` when not named, and `id` is the last one sent. An event of more than `limit` bytes (1 MiB by default) is an error, and one the stream ends in the middle of is dropped. It does not reconnect.
+
+```ray
+function handle(request: http.Request): http.Reply {
+  return http.events(writer => {
+    writer.writeEvent(data: "hello", event: "greeting") or _error => return
+  })
+}
+```
+
+- `http.stream(status:, headers:, write:)` is a reply whose body `write` sends with `writer.write(bytes)`, chunked (to HTTP/1.0 it ends by closing). It must be what the handler returns. The reply ends when `write` returns; a panic in it closes the connection without ending the reply. `events` is `stream` with the headers of server-sent events.
+- `write` waits while the client is behind, and fails once it is gone or has taken nothing for 10 seconds. A client that went away is only noticed by writing.
+- With `streaming: true`, on `serve` or `serveSecure`, the handler gets a request whose `body` is `""` and reads it with `request.receivePart(limit:)` until `none`, on the thread of the handler and not from a task of `parallel`. `timeout` then bounds each part rather than the request, `limit` still bounds the total, and a connection whose body was not all read closes after the reply.
 
 ## WebSockets
 
@@ -1051,6 +1111,64 @@ Reading past the end of a mapped file kills a process (`SIGBUS`), and whoever ho
 
 A `net.Descriptor` opens nothing by itself: it can only be mapped, sent on a Unix socket or closed. A program cannot make one from a file or a socket, and cannot read, write or connect through one it receives, so a peer cannot hand it what its permissions deny.
 
+## Files by parts
+
+`files.read` holds the whole file in memory. A `files.File` reads and writes it by parts.
+
+```ray
+log = try files.open("server.log")          // reading; also `create`, `openAppend`, `openUpdate`
+mutable line = try log.readLine()           // `none` at the end
+while line != none {
+  console.write(line or "")
+  line = try log.readLine()
+}
+log.close()
+```
+
+`readChunk(limit)` gives up to `limit` bytes (64 KiB by default, at most 64 MiB), which may be fewer before the end, and `none` at the end. `readLine(limit)` gives a UTF-8 line without its `\n` or `\r\n`; a line longer than `limit` bytes (16 MiB by default) is an error, and reading goes on from the middle of it. `writeChunk(data)` and `writeLine(line)` go to the system at once, without a buffer. `seek(position)`, `position()` and `size()` count bytes. `openUpdate` reads and writes; `openAppend` always writes at the end. Errors are `files.Error`.
+
+Only files and character devices open: not directories, named pipes or sockets. `close` closes at once, and otherwise the last holder does; using a closed file fails.
+
+Opening needs `files`, checked as for `files.read`, including a limit such as `files("data")`. An open `File` needs no permission, as an open `net.Connection`: whoever is handed one can use it, and only as it was opened.
+
+## Live processes
+
+`process.run` waits for the program to end. `process.start` gives a `process.Child` to talk to while it runs, without a shell, with pipes as its standard input, output and errors.
+
+```ray
+child = try process.start("sort")
+try child.writeLine("pear")
+try child.writeLine("apple")
+child.closeInput()
+first = try child.readLine(timeout: 5000)   // `none` once the output ends
+status = try child.wait()                   // 128 + the signal when a signal ended it
+```
+
+`writeChunk(data)` and `writeLine(line)` write its input, and `closeInput()` ends it. `readChunk` and `readLine` read its output, `readErrorChunk` and `readErrorLine` its errors, with `limit` as for files. Without `timeout` they wait; with it, in milliseconds up to 3600000, waiting longer is an error. `wait(timeout)` gives `none` if it is still running then, so `wait(timeout: 0)` asks without waiting. It does not end the input: call `closeInput` first when the program waits for it. `terminate()` sends SIGTERM and `kill()` SIGKILL. Errors are `process.Error`.
+
+While one stream is read, written or waited for, the others are collected too, so neither side stops on a full pipe. At most 64 MiB of each unread stream is kept; beyond it the program waits, and waiting for something else is an error. Writing to a program that no longer reads is an error, not the end of this one.
+
+`close` kills it if it still runs, waits for it and closes its pipes, and so does dropping the last reference. When this program ends, by returning, `process.exit`, a panic or a signal, its children are killed. Only the program started is killed, not the ones it started in turn.
+
+Starting needs `process`, and `process("git")` limits it as for `process.run`. A `Child` needs no permission.
+
+## Raw terminal
+
+```ray
+raw = try terminal.raw()                    // uses console
+size = try terminal.size()                  // `columns` and `rows`
+match try raw.readKey(timeout: 100) {
+  key: terminal.Key => console.write(key)
+  none => {}                                // nothing in 100 ms
+}
+```
+
+In raw mode `readKey` gives each key as it is pressed, without showing it. A `terminal.Key` is `Character(text)`, `Enter`, `Escape`, `Backspace`, `Tab`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `Delete`, `Control(letter)` or `Unknown(sequence)`. Ctrl-C, Ctrl-Z and Ctrl-\ keep their usual effect. Output is written as always.
+
+The terminal is restored by `close`, when the last reference goes, and when the program ends: returning, `process.exit`, a panic, or a signal that ends it. Suspending it restores the terminal and resuming it in the foreground sets raw mode again. Nothing can restore it after SIGKILL. `raw` fails when standard input is not a terminal or is already raw, and `size` when there is no terminal or it does not say its size. Errors are `terminal.Error`.
+
+Do not mix `readKey` with `console.readLine`, which reads ahead.
+
 ## Compression
 
 ```ray
@@ -1071,7 +1189,7 @@ function largest<T: Ordered>(values: List<T>): T? { ... }
 
 ## Not in this version
 
-Database connection pools, certificates of your own for a PostgreSQL server.
+Reconnecting server-sent events, HTTP trailers, client certificates or certificate authorities of your own for HTTP.
 
 ## Known limits
 

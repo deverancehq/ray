@@ -7,6 +7,9 @@ public type Error { message: Text }
 /// `secure` encrypts with TLS and checks the certificate; without it the
 /// password is only protected by SCRAM and the data travels in the clear.
 /// `timeout` bounds, in milliseconds, connecting and waiting for each answer.
+/// `certificateAuthority`, `certificate` and `key` are PEM texts, and need
+/// `secure`. The first one is trusted instead of the system's authorities; the
+/// other two are what a server that asks for a client certificate is shown.
 public native function connect(
   host: Text,
   port: Integer,
@@ -15,7 +18,33 @@ public native function connect(
   password: Text,
   secure: Boolean,
   timeout: Integer = 30000,
+  certificateAuthority: Text = "",
+  certificate: Text = "",
+  key: Text = "",
 ): Connection fails Error uses network
+
+/// Connections that are kept and lent, at most `size` at a time.
+public native type Pool
+
+/// As `connect`, for a pool. One connection is opened at once, so that wrong
+/// settings fail here.
+public native function pool(
+  host: Text,
+  port: Integer,
+  database: Text,
+  user: Text,
+  password: Text,
+  secure: Boolean,
+  timeout: Integer = 30000,
+  certificateAuthority: Text = "",
+  certificate: Text = "",
+  key: Text = "",
+  size: Integer = 10,
+): Pool fails Error uses network
+
+/// A connection of the pool, waiting at most `timeout` for one to be free. It
+/// goes back when nothing holds it, and is reset for the next borrower.
+public native function acquire(pool: Pool): Connection fails Error
 
 /// Runs a statement; how many rows it changed.
 public function execute(connection: Connection, sql: Text): Integer fails Error {

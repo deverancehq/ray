@@ -9,3 +9,58 @@ public native function run(program: Text, arguments: List<Text> = []): Result fa
 public native function arguments(): List<Text> uses process
 
 public native function exit(status: Integer): Never uses process
+
+/// A running program. Its streams are pipes. When nothing holds it, it is
+/// killed if still running.
+public native type Child
+
+/// Starts a program directly, without a shell.
+public native function start(program: Text, arguments: List<Text> = []): Child fails Error uses process
+
+/// Writes to its standard input, waiting while it does not read.
+public native function writeChunk(child: Child, data: Bytes): Unit fails Error
+
+public native function writeLine(child: Child, line: Text): Unit fails Error
+
+/// Ends its standard input.
+public native function closeInput(child: Child)
+
+/// What it has written on standard output, up to `limit` bytes; `none` at the
+/// end. Waiting more than `timeout` milliseconds is an error.
+public native function readChunk(
+  child: Child,
+  limit: Integer = 65536,
+  timeout: Integer? = none,
+): Bytes? fails Error
+
+public native function readErrorChunk(
+  child: Child,
+  limit: Integer = 65536,
+  timeout: Integer? = none,
+): Bytes? fails Error
+
+/// The next line of standard output without its ending; `none` at the end.
+public native function readLine(
+  child: Child,
+  limit: Integer = 16777216,
+  timeout: Integer? = none,
+): Text? fails Error
+
+public native function readErrorLine(
+  child: Child,
+  limit: Integer = 16777216,
+  timeout: Integer? = none,
+): Text? fails Error
+
+/// The exit status, waiting at most `timeout` milliseconds; `none` if it is
+/// still running then.
+public native function wait(child: Child, timeout: Integer? = none): Integer? fails Error
+
+/// Asks it to end (SIGTERM).
+public native function terminate(child: Child)
+
+/// Ends it at once (SIGKILL).
+public native function kill(child: Child)
+
+/// Kills it if still running and closes its streams.
+public native function close(child: Child)

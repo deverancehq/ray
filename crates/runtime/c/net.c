@@ -175,11 +175,119 @@ static Val wrap(int socket, void *tls) {
     return VAL(c);
 }
 
-/* A TLS session over an open socket whose certificate is for `name`, or 0. */
-void *ray_tls_client(int s, const char *name) {
+/* What a client certificate and a certificate authority of one's own need. */
+static struct {
+    void *(*buffer)(const void *, int);
+    int (*buffer_free)(void *);
+    void *(*read_certificate)(void *, void *, int (*)(char *, int, int, void *), void *);
+    void *(*read_key)(void *, void *, int (*)(char *, int, int, void *), void *);
+    void (*certificate_free)(void *);
+    void (*key_free)(void *);
+    void *(*store)(const void *);
+    int (*trust)(void *, void *);
+    int (*use_certificate)(void *, void *);
+    int (*use_key)(void *, void *);
+    int (*check)(const void *);
+    void (*context_free)(void *);
+    void (*clear_errors)(void);
+    bool loaded;
+} pem;
+
+static pthread_once_t pem_once = PTHREAD_ONCE_INIT;
+
+static void load_pem(void) {
+    void *lib = dlopen("libssl.so.3", RTLD_NOW); /* finds libcrypto's too */
+    if (!lib) return;
+    *(void **)&pem.buffer = dlsym(lib, "BIO_new_mem_buf");
+    *(void **)&pem.buffer_free = dlsym(lib, "BIO_free");
+    *(void **)&pem.read_certificate = dlsym(lib, "PEM_read_bio_X509");
+    *(void **)&pem.read_key = dlsym(lib, "PEM_read_bio_PrivateKey");
+    *(void **)&pem.certificate_free = dlsym(lib, "X509_free");
+    *(void **)&pem.key_free = dlsym(lib, "EVP_PKEY_free");
+    *(void **)&pem.store = dlsym(lib, "SSL_CTX_get_cert_store");
+    *(void **)&pem.trust = dlsym(lib, "X509_STORE_add_cert");
+    *(void **)&pem.use_certificate = dlsym(lib, "SSL_CTX_use_certificate");
+    *(void **)&pem.use_key = dlsym(lib, "SSL_CTX_use_PrivateKey");
+    *(void **)&pem.check = dlsym(lib, "SSL_CTX_check_private_key");
+    *(void **)&pem.context_free = dlsym(lib, "SSL_CTX_free");
+    *(void **)&pem.clear_errors = dlsym(lib, "ERR_clear_error");
+    pem.loaded = pem.buffer && pem.buffer_free && pem.read_certificate && pem.read_key && pem.certificate_free &&
+                 pem.key_free && pem.store && pem.trust && pem.use_certificate && pem.use_key && pem.check &&
+                 pem.context_free && pem.clear_errors;
+}
+
+/* Never ask a terminal for the password of an encrypted key. */
+static int no_password(char *to, int size, int writing, void *data) {
+    (void)to, (void)size, (void)writing, (void)data;
+    return 0;
+}
+
+static bool trust_authority(void *target, const Text *text) {
+    void *from = pem.buffer(text->data, (int)text->len), *certificate;
+    int added = 0;
+    bool ok = from != 0;
+    while (ok && (certificate = pem.read_certificate(from, 0, no_password, 0))) {
+        ok = pem.trust(pem.store(target), certificate) == 1;
+        pem.certificate_free(certificate);
+        added++;
+    }
+    if (from) pem.buffer_free(from);
+    return ok && added;
+}
+
+/* The client's certificate, the chain that may follow it, and its key. */
+static bool present(void *target, const Text *chain, const Text *key) {
+    void *from = pem.buffer(chain->data, (int)chain->len);
+    void *certificate = from ? pem.read_certificate(from, 0, no_password, 0) : 0;
+    bool ok = certificate && pem.use_certificate(target, certificate) == 1;
+    if (certificate) pem.certificate_free(certificate);
+    while (ok && (certificate = pem.read_certificate(from, 0, no_password, 0))) {
+        ok = ssl.context_set(target, 89 /* SSL_CTRL_CHAIN_CERT */, 1 /* copy */, certificate) == 1;
+        pem.certificate_free(certificate);
+    }
+    if (from) pem.buffer_free(from);
+    from = ok ? pem.buffer(key->data, (int)key->len) : 0;
+    void *parsed = from ? pem.read_key(from, 0, no_password, 0) : 0;
+    ok = parsed && pem.use_key(target, parsed) == 1 && pem.check(target) == 1;
+    if (parsed) pem.key_free(parsed);
+    if (from) pem.buffer_free(from);
+    return ok;
+}
+
+void ray_tls_context_free(void *own) {
+    pthread_once(&pem_once, load_pem);
+    if (own && pem.loaded) pem.context_free(own);
+}
+
+/* A client context that trusts only `authority`, when it is not empty, in place
+ * of the system's, and presents `certificate` with `key`, all PEM texts. Null
+ * with `*why` set when they cannot be used. */
+void *ray_tls_context(const Text *authority, const Text *certificate, const Text *key, const char **why) {
+    pthread_once(&once, load);
+    pthread_once(&pem_once, load_pem);
+    if (!context || !pem.loaded) return *why = "could not load libssl.so.3", (void *)0;
+    if (!certificate->len != !key->len) return *why = "a client certificate and its key go together", (void *)0;
+    void *own = ssl.context(ssl.method());
+    if (!own) return *why = "could not set up TLS", (void *)0;
+    ssl.verify(own, 1 /* SSL_VERIFY_PEER */, 0);
+    ssl.context_set(own, 123 /* minimum protocol */, 0x0303 /* TLS 1.2 */, 0);
+    const char *refused = 0;
+    if (!authority->len) ssl.default_paths(own);
+    else if (!trust_authority(own, authority)) refused = "could not read the certificate authority";
+    if (!refused && certificate->len && !present(own, certificate, key))
+        refused = "could not read the client certificate, or the key is not its own";
+    pem.clear_errors(); /* reading past the last certificate leaves one */
+    if (!refused) return own;
+    pem.context_free(own);
+    return *why = refused, (void *)0;
+}
+
+/* A TLS session over an open socket whose certificate is for `name`, or 0.
+ * `own` is a context of `ray_tls_context`, or null for the system's. */
+void *ray_tls_client_in(void *own, int s, const char *name) {
     pthread_once(&once, load);
     if (!context) return 0;
-    void *session = ssl.session(context);
+    void *session = ssl.session(own ? own : context);
     unsigned char address[16];
     bool numeric = inet_pton(AF_INET, name, address) == 1 || inet_pton(AF_INET6, name, address) == 1;
     /* The certificate must be for the name asked for. */
@@ -192,6 +300,8 @@ void *ray_tls_client(int s, const char *name) {
     if (session) ssl.free(session);
     return 0;
 }
+
+void *ray_tls_client(int s, const char *name) { return ray_tls_client_in(0, s, name); }
 
 /* A connected socket to an allowed host, or -1 with `*error` set. */
 int ray_dial(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {

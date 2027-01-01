@@ -84,8 +84,13 @@ impl Analysis {
             .collect();
         if focus {
             // A module and its test file are checked together.
-            let stem =
-                |path: &Path| path.to_string_lossy().trim_end_matches(".ray").trim_end_matches(".test").to_string();
+            let stem = |path: &Path| {
+                path.to_string_lossy()
+                    .trim_end_matches(".ray")
+                    .trim_end_matches(".test")
+                    .trim_end_matches(".bench")
+                    .to_string()
+            };
             let others = loaded.input.modules.iter().enumerate();
             let unchanged =
                 others.filter(|(_, m)| paths[m.file as usize].as_deref().map(stem) != Some(stem(file))).map(|(i, _)| i);

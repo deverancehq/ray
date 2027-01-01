@@ -24,7 +24,7 @@ extern char **environ;
 #define CANCELLED "cancelled: another task failed"
 #define BYTES(v) PTR(Text, v)->data
 
-static Val file_error(Val path, const char *message, Val *error) {
+Val ray_file_error(Val path, const char *message, Val *error) {
     Val out = ray_record(2);
     ray_retain(path);
     PTR(Record, out)->fields[0] = path;
@@ -129,7 +129,7 @@ static int take_guarded(const char *path, char *proc, size_t proc_size, char *re
     return -1;
 }
 
-static const char *use_path(Val path, int *held, char *buffer, size_t size) {
+const char *ray_use_path(Val path, int *held, char *buffer, size_t size) {
     char resolved[PATH_MAX];
     int g = take_guarded(path_of(path), buffer, size, resolved, sizeof resolved);
     *held = g >= 0 ? g : -1;
@@ -169,13 +169,13 @@ void ray_guard_program(Val program, const char **allowed, long count, const char
 }
 
 Val ray_files_read(Val path, Val *error) {
-    if (ray_cancelled()) return file_error(path, CANCELLED, error);
+    if (ray_cancelled()) return ray_file_error(path, CANCELLED, error);
     char buffer[64];
     int held;
-    const char *opened = use_path(path, &held, buffer, sizeof buffer);
-    FILE *f = fopen(opened, "rb");
+    const char *opened = ray_use_path(path, &held, buffer, sizeof buffer);
+    FILE *f = fopen(opened, "rbe");
     if (held >= 0) close(held);
-    if (!f) return file_error(path, strerror(errno), error);
+    if (!f) return ray_file_error(path, strerror(errno), error);
     Buffer b = {0};
     char chunk[65536];
     size_t n;
@@ -185,22 +185,22 @@ Val ray_files_read(Val path, Val *error) {
     fclose(f);
     if (failed) {
         ray_free(b.data);
-        return file_error(path, strerror(code), error);
+        return ray_file_error(path, strerror(code), error);
     }
     return ray_buffer_text(&b);
 }
 
 Val ray_files_write(Val path, Val content, Val *error) {
-    if (ray_cancelled()) return file_error(path, CANCELLED, error);
+    if (ray_cancelled()) return ray_file_error(path, CANCELLED, error);
     char buffer[64];
     int held;
-    const char *opened = use_path(path, &held, buffer, sizeof buffer);
-    FILE *f = fopen(opened, "wb");
+    const char *opened = ray_use_path(path, &held, buffer, sizeof buffer);
+    FILE *f = fopen(opened, "wbe");
     if (held >= 0) close(held);
-    if (!f) return file_error(path, strerror(errno), error);
+    if (!f) return ray_file_error(path, strerror(errno), error);
     size_t len = (size_t)PTR(Text, content)->len;
     size_t written = fwrite(BYTES(content), 1, len, f);
-    if (fclose(f) || written != len) return file_error(path, strerror(errno), error);
+    if (fclose(f) || written != len) return ray_file_error(path, strerror(errno), error);
     return 0;
 }
 
@@ -223,7 +223,7 @@ Val ray_files_remove(Val path, Val *error) {
     const char *target = g >= 0 || g == -2 ? resolved : path_of(path);
     int code = remove(target);
     if (g >= 0) close(g);
-    if (code) return file_error(path, strerror(errno), error);
+    if (code) return ray_file_error(path, strerror(errno), error);
     return 0;
 }
 
@@ -232,10 +232,10 @@ static int compare_names(const void *a, const void *b) { return strcmp(BYTES(*(c
 Val ray_files_list(Val path, Val *error) {
     char buffer[64];
     int held;
-    const char *opened = use_path(path, &held, buffer, sizeof buffer);
+    const char *opened = ray_use_path(path, &held, buffer, sizeof buffer);
     DIR *d = opendir(opened);
     if (held >= 0) close(held);
-    if (!d) return file_error(path, strerror(errno), error);
+    if (!d) return ray_file_error(path, strerror(errno), error);
     Val out = ray_list_new(0);
     for (struct dirent *entry; (entry = readdir(d));)
         if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) ray_list_push(out, ray_cstring(entry->d_name));
@@ -272,6 +272,7 @@ static void crashed(int signal) {
     ssize_t written = write(2, message, sizeof message - 1);
     (void)written;
     (void)signal;
+    ray_leave_system();
     _Exit(101);
 }
 
@@ -312,34 +313,29 @@ Val ray_process_arguments(void) {
 
 Val ray_process_exit(int64_t status) {
     fflush(stdout);
+    ray_leave_system();
     _Exit((int)status);
 }
 
-/* Runs a program directly, without a shell, capturing both outputs. */
-Val ray_process_run(Val program, Val arguments, Val *error) {
-    if (ray_cancelled()) return ray_error(CANCELLED, error);
+/* Starts a program with these standard streams; -1 leaves that one as it is.
+ * What it says when it cannot, or 0. */
+const char *ray_spawn(Val program, Val arguments, int input, int output, int errors, pid_t *pid) {
     List *list = PTR(List, arguments);
     char **argv = ray_alloc((size_t)(list->len + 2) * sizeof *argv);
     bool cut = strlen(BYTES(program)) != (size_t)PTR(Text, program)->len;
     for (int64_t i = 0; i < list->len; i++) cut = cut || strlen(BYTES(list->items[i])) != (size_t)PTR(Text, list->items[i])->len;
     if (cut) {
         ray_free(argv);
-        return ray_error("a program name or argument holds a NUL character", error);
+        return "a program name or argument holds a NUL character";
     }
     argv[0] = BYTES(program);
     for (int64_t i = 0; i < list->len; i++) argv[i + 1] = BYTES(list->items[i]);
-    int out[2], err[2];
-    if (pipe2(out, O_CLOEXEC)) { ray_free(argv); return ray_error(strerror(errno), error); }
-    if (pipe2(err, O_CLOEXEC)) { close(out[0]); close(out[1]); ray_free(argv); return ray_error(strerror(errno), error); }
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_adddup2(&actions, out[1], 1);
-    posix_spawn_file_actions_adddup2(&actions, err[1], 2);
-    posix_spawn_file_actions_addclose(&actions, out[0]);
-    posix_spawn_file_actions_addclose(&actions, err[0]);
-    posix_spawn_file_actions_addclose(&actions, out[1]);
-    posix_spawn_file_actions_addclose(&actions, err[1]);
-    pid_t pid;
+    /* Every descriptor of ours is opened with close-on-exec. */
+    if (input >= 0) posix_spawn_file_actions_adddup2(&actions, input, 0);
+    posix_spawn_file_actions_adddup2(&actions, output, 1);
+    posix_spawn_file_actions_adddup2(&actions, errors, 2);
     fflush(stdout);
     /* A server ignores SIGPIPE; the programs it runs must not inherit that. */
     posix_spawnattr_t attributes;
@@ -355,13 +351,24 @@ Val ray_process_run(Val program, Val arguments, Val *error) {
     sigdelset(&mask, SIGTERM);
     posix_spawnattr_setsigmask(&attributes, &mask);
     posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
-    int code = posix_spawnp(&pid, argv[0], &actions, &attributes, argv, environ);
+    int code = posix_spawnp(pid, argv[0], &actions, &attributes, argv, environ);
     posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);
+    ray_free(argv);
+    return code ? strerror(code) : 0;
+}
+
+/* Runs a program directly, without a shell, capturing both outputs. */
+Val ray_process_run(Val program, Val arguments, Val *error) {
+    if (ray_cancelled()) return ray_error(CANCELLED, error);
+    int out[2], err[2];
+    if (pipe2(out, O_CLOEXEC)) return ray_error(strerror(errno), error);
+    if (pipe2(err, O_CLOEXEC)) { close(out[0]); close(out[1]); return ray_error(strerror(errno), error); }
+    pid_t pid;
+    const char *why = ray_spawn(program, arguments, -1, out[1], err[1], &pid);
     close(out[1]);
     close(err[1]);
-    ray_free(argv);
-    if (code) { close(out[0]); close(err[0]); return ray_error(strerror(code), error); }
+    if (why) { close(out[0]); close(err[0]); return ray_error(why, error); }
 
     Buffer captured[2] = {{0}};
     struct pollfd fds[2] = { { out[0], POLLIN, 0 }, { err[0], POLLIN, 0 } };
@@ -464,22 +471,22 @@ Val ray_console_errorText(Val text) { return console_line(stderr, "error: ", tex
 Val ray_files_readBytes(Val path, Val *error) { return ray_files_read(path, error); }
 
 static Val put(Val path, Val content, const char *mode, Val *error) {
-    if (ray_cancelled()) return file_error(path, CANCELLED, error);
+    if (ray_cancelled()) return ray_file_error(path, CANCELLED, error);
     char buffer[64];
     int held;
-    const char *opened = use_path(path, &held, buffer, sizeof buffer);
+    const char *opened = ray_use_path(path, &held, buffer, sizeof buffer);
     FILE *f = fopen(opened, mode);
     if (held >= 0) close(held);
-    if (!f) return file_error(path, strerror(errno), error);
+    if (!f) return ray_file_error(path, strerror(errno), error);
     size_t len = (size_t)PTR(Text, content)->len;
     size_t written = fwrite(BYTES(content), 1, len, f);
-    if (fclose(f) || written != len) return file_error(path, strerror(errno), error);
+    if (fclose(f) || written != len) return ray_file_error(path, strerror(errno), error);
     return 0;
 }
 
-Val ray_files_writeBytes(Val path, Val content, Val *error) { return put(path, content, "wb", error); }
+Val ray_files_writeBytes(Val path, Val content, Val *error) { return put(path, content, "wbe", error); }
 
-Val ray_files_append(Val path, Val content, Val *error) { return put(path, content, "ab", error); }
+Val ray_files_append(Val path, Val content, Val *error) { return put(path, content, "abe", error); }
 
 int64_t ray_files_isDirectory(Val path) {
     char buffer[64];
@@ -500,7 +507,7 @@ Val ray_files_createDirectory(Val path, Val *error) {
     const char *whole = g >= 0 || g == -2 ? resolved : path_of(path);
     if (g >= 0) close(g);
     size_t n = strlen(whole);
-    if (!n) return file_error(path, "invalid path", error);
+    if (!n) return ray_file_error(path, "invalid path", error);
     char *partial = ray_alloc(n + 1);
     memcpy(partial, whole, n + 1);
     for (size_t i = 1; i <= n; i++) {
@@ -509,12 +516,12 @@ Val ray_files_createDirectory(Val path, Val *error) {
         partial[i] = 0;
         if (mkdir(partial, 0777) && errno != EEXIST) {
             ray_free(partial);
-            return file_error(path, strerror(errno), error);
+            return ray_file_error(path, strerror(errno), error);
         }
         partial[i] = kept;
     }
     ray_free(partial);
-    return ray_files_isDirectory(path) ? 0 : file_error(path, "not a directory", error);
+    return ray_files_isDirectory(path) ? 0 : ray_file_error(path, "not a directory", error);
 }
 
 /* 53 random bits: every value a double between 0 and 1 can hold evenly. */

@@ -19,7 +19,7 @@ rayline check --json
 
 ### JSON contract
 
-`check`, `audit`, `test`, `build` and `run` accept `--json` and always print
+`check`, `audit`, `test`, `bench`, `profile`, `build` and `run` accept `--json` and always print
 one JSON object with `ok` and `diagnostics`; failures still parse as JSON and
 use a non-zero exit status.
 
@@ -51,10 +51,17 @@ exit status for warnings; combine it with `--json` in CI.
 ## 3. Measure before optimising
 
 ```bash
+rayline bench --json
+rayline profile --json
+rayline test --coverage --json
 rayline build --explain-cost
 rayline build --explain-cost source/main.ray
 rayline run --cost
 ```
+
+`bench` times the `benchmark "name" { ... }` blocks, optimised; `profile` says
+which Ray functions and lines take the CPU time (Linux `perf`); `test
+--coverage` lists the lines no test runs.
 
 `build --explain-cost` prints a static copy plan: each read that retains a heap
 value instead of moving it, with its location, function, type and reason.
