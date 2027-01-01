@@ -531,7 +531,7 @@ Val ray_http_send(Val stream, Val data, Val *error) {
     else if (s->started && (!s->uploading || s->ended)) why = "the request body has ended";
     else if (part->len) {
         start(s, true);
-        s->out = part->data;
+        s->out = ray_data(part);
         s->pending = (size_t)part->len;
         if (s->h) why = drive(s, SENT);
         if (s->h && !why && s->pending) why = "the server answered before the body was sent";

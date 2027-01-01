@@ -22,7 +22,7 @@
 extern char **environ;
 
 #define CANCELLED "cancelled: another task failed"
-#define BYTES(v) PTR(Text, v)->data
+#define BYTES(v) ray_data(PTR(Text, v))
 
 Val ray_file_error(Val path, const char *message, Val *error) {
     Val out = ray_record(2);

@@ -115,6 +115,7 @@ static const int64_t *index_of_positions(Text *t, int64_t total) {
 }
 
 void ray_text_forget(Text *t) {
+    if (t->cursor == RAY_VIEW) ray_chunk_gone(t);
     if (t->cursor < 0) free((void *)(intptr_t)-t->cursor);
     if (!t->len && t->cursor == RAY_PARKED) {
         static const RayType closure = { K_FUNCTION, "function", 0, 0, 0, 0 };

@@ -25,7 +25,7 @@ static uint64_t hash(uint64_t h, Val v, const RayType *t) {
     }
     case K_BYTES:
     case K_TEXT:
-        for (int64_t i = 0; i < PTR(Text, v)->len; i++) h = mix(h, (unsigned char)PTR(Text, v)->data[i]);
+        for (int64_t i = 0; i < PTR(Text, v)->len; i++) h = mix(h, (unsigned char)ray_data(PTR(Text, v))[i]);
         return mix(h, (uint64_t)PTR(Text, v)->len);
     case K_LIST:
         for (int64_t i = 0; i < PTR(List, v)->len; i++) h = hash(h, PTR(List, v)->items[i], t->a);
