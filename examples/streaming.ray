@@ -1,0 +1,45 @@
+// Server-sent events: a server that counts, and a client of the same program
+// that reads each event as it arrives. A body goes out in parts the same way,
+// with `http.stream` on the server and `send` on the client.
+import channels { Channel, channel }
+import console
+import http
+
+function handle(request: http.Request): http.Reply {
+  if request.path != "/count" {
+    return http.reply(status: 404, body: "not found\n")
+  }
+  return http.events(writer => {
+    for number in range(1, 4) {
+      // The client has gone: stop.
+      writer.writeEvent(data: "{number}", event: "count") or _error => return
+    }
+  })
+}
+
+function listen(ready: Channel<Boolean>) fails http.Error uses listen {
+  try http.serve(address: "127.0.0.1", port: 8080, handler: handle, ready: () => ready.send(true))
+}
+
+function read(ready: Channel<Boolean>) fails http.Error uses console, network("127.0.0.1") {
+  _ = ready.receive()
+  stream = try http.open(method: "GET", url: "http://127.0.0.1:8080/count")
+  while true {
+    event = (try stream.receiveEvent()) or break
+    console.write("{event.event} {event.data}")
+  }
+  // Ends the server's task too.
+  fail http.Error(status: 0, message: "all events read")
+}
+
+function run() fails http.Error uses console, listen, network("127.0.0.1") {
+  ready: Channel<Boolean> = channel(1)
+  parallel {
+    try listen(ready)
+    try read(ready)
+  }
+}
+
+function main() uses console, listen, network("127.0.0.1") {
+  run() or error => console.write(error.message)
+}

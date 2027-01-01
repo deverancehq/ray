@@ -3,25 +3,52 @@
 #include <ctype.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/random.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 #include "database.h"
 #include "http.h"
 
 #define MESSAGE_LIMIT (64u << 20)
+#define POOL_MAXIMUM 1000
 
 typedef struct {
     Handle handle;
     int socket;
     void *tls;
     bool broken;
+    char status; /* of the last ReadyForQuery: idle, in a transaction or failed */
+    Val pool;    /* where it goes back to, or 0 */
     pthread_mutex_t lock;
 } Connection;
+
+/* How to open a connection. */
+typedef struct {
+    Val host;
+    int64_t port, timeout;
+    char *database, *user, *password;
+    bool secure;
+    void *tls; /* a context of its own, or null */
+} Settings;
+
+typedef struct { int socket; void *tls; } Idle;
+
+typedef struct {
+    Handle handle;
+    pthread_mutex_t lock;
+    pthread_cond_t returned;
+    Settings settings;
+    int64_t size, open, free; /* the most, the connections there are, and those idle */
+    Idle *idle;
+} Pool;
+
+static const RayType pool_type = { K_HANDLE, "Pool", 0, 0, 0, 0 };
 
 static struct {
     unsigned char *(*sha256)(const unsigned char *, size_t, unsigned char *);
@@ -112,6 +139,7 @@ static char next(Connection *c, char **body, size_t *length) {
     *length = n - 4;
     *body = ray_alloc(*length + 1);
     if (!read_all(c, *body, *length)) return ray_free(*body), *body = 0, (char)0;
+    if (head[0] == 'Z') c->status = *length ? (*body)[0] : 0;
     return head[0];
 }
 
@@ -283,39 +311,211 @@ static bool start(Connection *c, const char *user, const char *database, const c
     return false;
 }
 
-static void destroy(Handle *h) {
-    Connection *c = (Connection *)h;
+static void goodbye(Connection *c) {
     if (!c->broken) write_all(c, "X\0\0\0\4", 5);
     if (c->tls) ray_tls_close(c->tls);
     close(c->socket);
-    pthread_mutex_destroy(&c->lock);
 }
 
-Val ray_postgres_connect(Val host, int64_t port, Val database, Val user, Val password, int64_t secure,
-                          int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
-    ray_refuse_unfaked(PTR(Text, host)->data);
+/* Undoes what a borrower left: `set`, temporary tables, prepared statements
+ * and locks. False when the connection is not fit to be lent again. */
+static bool reset(Connection *c) {
+    if (c->broken || c->status != 'I') return false; /* closing rolls back */
+    static const char discard[] = "Q\0\0\0\20DISCARD ALL";
+    if (!write_all(c, discard, sizeof discard)) return false;
+    bool clean = true;
+    for (;;) {
+        char *body;
+        size_t n;
+        char type = next(c, &body, &n);
+        ray_free(body);
+        if (!type) return false;
+        if (type == 'E') clean = false;
+        if (type == 'Z') return clean && c->status == 'I';
+    }
+}
+
+static void destroy(Handle *h) {
+    Connection *c = (Connection *)h;
+    pthread_mutex_destroy(&c->lock);
+    if (!c->pool) {
+        goodbye(c);
+        return;
+    }
+    Pool *pool = PTR(Pool, c->pool);
+    bool kept = reset(c);
+    if (!kept) goodbye(c);
+    pthread_mutex_lock(&pool->lock);
+    if (kept) pool->idle[pool->free++] = (Idle){ c->socket, c->tls };
+    else pool->open--;
+    pthread_cond_signal(&pool->returned);
+    pthread_mutex_unlock(&pool->lock);
+    ray_release(c->pool, &pool_type);
+}
+
+static void forget(Settings *s) {
+    static const RayType text_type = { K_TEXT, "Text", 0, 0, 0, 0 };
+    ray_release(s->host, &text_type);
+    free(s->database);
+    free(s->user);
+    free(s->password);
+    ray_tls_context_free(s->tls);
+}
+
+/* False with `why` filled when the settings cannot be used. */
+static bool settle(Settings *s, Val host, int64_t port, Val database, Val user, Val password, int64_t secure,
+                   int64_t timeout, Val authority, Val certificate, Val key, const char **why) {
     pthread_once(&once, load);
-    if (!loaded) return ray_error("could not load libcrypto.so.3", error);
-    int socket = ray_dial(host, port, timeout, hosts, count, error);
+    if (!loaded) return *why = "could not load libcrypto.so.3", false;
+    void *tls = 0;
+    if (PTR(Text, authority)->len || PTR(Text, certificate)->len || PTR(Text, key)->len) {
+        /* Never send in the clear what was meant to be encrypted. */
+        if (!secure) return *why = "certificates need `secure: true`", false;
+        tls = ray_tls_context(PTR(Text, authority), PTR(Text, certificate), PTR(Text, key), why);
+        if (!tls) return false;
+    }
+    ray_retain(host);
+    *s = (Settings){ host, port, timeout, strdup(PTR(Text, database)->data), strdup(PTR(Text, user)->data),
+                     strdup(PTR(Text, password)->data), secure, tls };
+    return true;
+}
+
+/* A connection that is ready for statements, or null with `*error` set. */
+static Connection *establish(const Settings *s, const char *const *hosts, int64_t count, Val *error) {
+    const char *host = PTR(Text, s->host)->data;
+    char why[512] = "";
+    ray_refuse_unfaked(host);
+    int socket = ray_dial(s->host, s->port, s->timeout, hosts, count, error);
     if (socket < 0) return 0;
     Connection *c = ray_alloc(sizeof *c);
     *c = (Connection){ .handle = { 1, destroy, -1 }, .socket = socket };
     pthread_mutex_init(&c->lock, 0);
-    char why[512] = "";
-    if (secure) {
+    if (s->secure) {
         char ask[8] = { 0, 0, 0, 8, 4, (char)210, 22, 47 }; /* SSLRequest */
         char answer = 0;
         if (!write_all(c, ask, 8) || !read_all(c, &answer, 1) || answer != 'S')
             snprintf(why, sizeof why, "the server does not offer TLS");
-        else if (!(c->tls = ray_tls_client(socket, PTR(Text, host)->data)))
+        else if (!(c->tls = ray_tls_client_in(s->tls, socket, host)))
             snprintf(why, sizeof why, "the TLS handshake failed: check the certificate and the host name");
     }
-    if (!why[0] && start(c, PTR(Text, user)->data, PTR(Text, database)->data, PTR(Text, password)->data, why, sizeof why))
-        return VAL(c);
+    if (!why[0] && start(c, s->user, s->database, s->password, why, sizeof why)) return c;
     c->broken = true;
     destroy(&c->handle);
     ray_free(c);
-    return ray_error(why, error);
+    ray_error(why, error);
+    return 0;
+}
+
+Val ray_postgres_connect(Val host, int64_t port, Val database, Val user, Val password, int64_t secure,
+                          int64_t timeout, Val authority, Val certificate, Val key, const char *const *hosts,
+                          int64_t count, Val *error) {
+    Settings s;
+    const char *refused = 0;
+    if (!settle(&s, host, port, database, user, password, secure, timeout, authority, certificate, key, &refused))
+        return ray_error(refused, error);
+    Connection *c = establish(&s, hosts, count, error);
+    forget(&s); /* the session keeps what it needs of the context */
+    return c ? VAL(c) : 0;
+}
+
+static void close_pool(Handle *h) {
+    Pool *pool = (Pool *)h;
+    for (int64_t i = 0; i < pool->free; i++) {
+        Connection c = { .socket = pool->idle[i].socket, .tls = pool->idle[i].tls };
+        goodbye(&c);
+    }
+    free(pool->idle);
+    forget(&pool->settings);
+    pthread_mutex_destroy(&pool->lock);
+    pthread_cond_destroy(&pool->returned);
+}
+
+Val ray_postgres_pool(Val host, int64_t port, Val database, Val user, Val password, int64_t secure,
+                       int64_t timeout, Val authority, Val certificate, Val key, int64_t size,
+                       const char *const *hosts, int64_t count, Val *error) {
+    if (size < 1 || size > POOL_MAXIMUM) return ray_error("the size must be between 1 and 1000", error);
+    Settings s;
+    const char *refused = 0;
+    if (!settle(&s, host, port, database, user, password, secure, timeout, authority, certificate, key, &refused))
+        return ray_error(refused, error);
+    /* One now, so that wrong settings fail here. The host is checked here too:
+     * the ones opened later go to the same place. */
+    Connection *first = establish(&s, hosts, count, error);
+    if (!first) {
+        forget(&s);
+        return 0;
+    }
+    Pool *pool = ray_alloc(sizeof *pool);
+    *pool = (Pool){ .handle = { 1, close_pool, -1 }, .settings = s, .size = size, .open = 1, .free = 1,
+                    .idle = malloc((size_t)size * sizeof(Idle)) };
+    pthread_mutex_init(&pool->lock, 0);
+    pthread_cond_init(&pool->returned, 0);
+    pool->idle[0] = (Idle){ first->socket, first->tls };
+    pthread_mutex_destroy(&first->lock);
+    ray_free(first);
+    return VAL(pool);
+}
+
+/* An idle connection has nothing to say: if it does, the server is gone. */
+static bool quiet(Idle idle) {
+    struct pollfd ready = { idle.socket, POLLIN, 0 };
+    return poll(&ready, 1, 0) == 0;
+}
+
+static Val lend(Val pool, Connection *c) {
+    ray_retain(pool);
+    c->pool = pool;
+    return VAL(c);
+}
+
+Val ray_postgres_acquire(Val value, Val *error) {
+    Pool *pool = PTR(Pool, value);
+    struct timespec started, now;
+    clock_gettime(CLOCK_MONOTONIC, &started);
+    pthread_mutex_lock(&pool->lock);
+    for (;;) {
+        if (pool->free) {
+            Idle idle = pool->idle[--pool->free];
+            Connection *c = ray_alloc(sizeof *c);
+            *c = (Connection){ .handle = { 1, destroy, -1 }, .socket = idle.socket, .tls = idle.tls, .status = 'I' };
+            pthread_mutex_init(&c->lock, 0);
+            if (quiet(idle)) {
+                pthread_mutex_unlock(&pool->lock);
+                return lend(value, c);
+            }
+            c->broken = true;
+            destroy(&c->handle);
+            ray_free(c);
+            pool->open--;
+            continue;
+        }
+        if (pool->open < pool->size) {
+            pool->open++;
+            pthread_mutex_unlock(&pool->lock);
+            Connection *c = establish(&pool->settings, 0, 0, error);
+            if (c) return lend(value, c);
+            pthread_mutex_lock(&pool->lock);
+            pool->open--;
+            pthread_cond_signal(&pool->returned);
+            pthread_mutex_unlock(&pool->lock);
+            return 0;
+        }
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        const char *why = 0;
+        if (ray_cancelled()) why = "cancelled: another task failed";
+        else if ((now.tv_sec - started.tv_sec) * 1000 + (now.tv_nsec - started.tv_nsec) / 1000000 >=
+                 pool->settings.timeout)
+            why = "no connection of the pool became free in time";
+        if (why) {
+            pthread_mutex_unlock(&pool->lock);
+            return ray_error(why, error);
+        }
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += 50000000;
+        if (until.tv_nsec >= 1000000000) until.tv_sec++, until.tv_nsec -= 1000000000;
+        pthread_cond_timedwait(&pool->returned, &pool->lock, &until);
+    }
 }
 
 /* `:name` becomes `$n`, outside texts, identifiers and comments. */

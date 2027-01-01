@@ -18,5 +18,9 @@ int ray_tls_write(void *session, const void *from, int n);
 void ray_tls_close(void *session);
 /* net.c: what the database client dials with. */
 void *ray_tls_client(int socket, const char *name);
+/* A context with certificates of one's own, and a session over it. */
+void *ray_tls_context(const Text *authority, const Text *certificate, const Text *key, const char **why);
+void ray_tls_context_free(void *context);
+void *ray_tls_client_in(void *context, int socket, const char *name);
 int ray_dial(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error);
 #endif

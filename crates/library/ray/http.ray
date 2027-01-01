@@ -33,14 +33,105 @@ public native function get(url: Text): Response fails Error uses network
 
 public native function post(url: Text, body: Text): Response fails Error uses network
 
-/// Any method, with headers. `timeout` is in milliseconds.
+/// Any method, with headers. `timeout` is in milliseconds. A response body
+/// of more than `limit` bytes is an error.
 public native function request(
   method: Text,
   url: Text,
   body: Text,
   headers: Map<Text, Text> = {},
   timeout: Integer = 30000,
+  limit: Integer = 33_554_432,
 ): Response fails Error uses network
+
+/// A request whose body, response or both travel in parts. It closes when
+/// nothing holds it.
+public native type Stream
+
+/// The start of a response. Header names are in lower case.
+public type Head { status: Integer, headers: Map<Text, Text> }
+
+/// One server-sent event.
+public type Event { event: Text, data: Text, id: Text }
+
+/// Starts a request in parts. Nothing is sent until the first `send`,
+/// `response`, `receive` or `receiveEvent`. `timeout` bounds, in milliseconds,
+/// each of those calls while nothing moves.
+public native function open(
+  method: Text,
+  url: Text,
+  headers: Map<Text, Text> = {},
+  timeout: Integer = 30000,
+): Stream fails Error uses network
+
+/// Sends a part of the request body.
+public native function send(stream: Stream, data: Bytes): Unit fails Error
+
+/// Ends the request body and waits for the status and headers.
+public native function response(stream: Stream): Head fails Error
+
+/// At most `limit` bytes of the response body, or `none` at its end.
+public native function receive(stream: Stream, limit: Integer = 65536): Bytes? fails Error
+
+/// The next server-sent event, or `none` when the response ends. An event of
+/// more than `limit` bytes is an error.
+public native function receiveEvent(stream: Stream, limit: Integer = 1_048_576): Event? fails Error
+
+public native function close(stream: Stream)
+
+/// The body of a reply that is being sent.
+public native type Writer
+
+/// The reply of a handler that sends its body in parts: `write` runs once the
+/// status and headers are out, and the reply ends when it returns.
+public native function stream(
+  status: Integer,
+  headers: Map<Text, Text>,
+  write: (Writer) => Unit,
+): Reply
+
+/// Sends a part of the reply, waiting while the client is behind.
+public native function write(writer: Writer, data: Bytes): Unit fails Error
+
+/// `stream` as server-sent events, written with `writeEvent`.
+public function events(write: (Writer) => Unit): Reply {
+  headers = { "content-type": "text/event-stream", "cache-control": "no-cache" }
+  return stream(status: 200, headers: headers, write: write)
+}
+
+/// Sends one server-sent event. Each line of `data` is a `data` field.
+public function writeEvent(
+  writer: Writer,
+  data: Text,
+  event: Text = "",
+  id: Text = "",
+): Unit fails Error {
+  names = "{event}{id}"
+  if names.contains("\n") or names.contains("\r") {
+    fail Error(status: 0, message: "an event name or id cannot have a line break")
+  }
+  unified = data.replace("\r\n", "\n").replace("\r", "\n")
+  lines = [
+    if event != "" {
+      "event: {event}"
+    },
+    if id != "" {
+      "id: {id}"
+    },
+    for line in unified.split("\n") {
+      "data: {line}"
+    },
+    "",
+    "",
+  ]
+  separator = "\n"
+  text = lines.join(separator)
+  try write(writer, text.toBytes())
+}
+
+/// The next part of the body of `request`, or `none` at its end: only in the
+/// handler of a server with `streaming: true`.
+public native function receivePart(request: Request, limit: Integer = 65536): Bytes? fails Error
 
 public function reply(status: Integer, body: Text): Reply {
   return Reply(status: status, headers: {}, body: body)
@@ -60,12 +151,16 @@ public function jsonReply<T>(status: Integer, value: T): Reply {
 /// `timeout` is how long a client has to send a request, in milliseconds,
 /// rounded up to seconds.
 /// `ready` runs once the port is open, before the first connection.
+/// A request body of more than `limit` bytes is refused. With `streaming`,
+/// `request.body` is empty and the handler takes it with `receivePart`.
 public native function serve(
   address: Text,
   port: Integer,
   handler: (Request) => Reply,
   timeout: Integer = 30000,
   ready: () => Unit = () => {},
+  limit: Integer = 10_485_760,
+  streaming: Boolean = false,
 ): Unit fails Error uses listen
 
 /// Like `serve`, over TLS with the certificate chain and private key in these
@@ -78,4 +173,6 @@ public native function serveSecure(
   handler: (Request) => Reply,
   timeout: Integer = 30000,
   ready: () => Unit = () => {},
+  limit: Integer = 10_485_760,
+  streaming: Boolean = false,
 ): Unit fails Error uses listen, files

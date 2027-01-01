@@ -827,10 +827,11 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `files` | `read`, `readBytes`, `write(path:, content:)`, `writeBytes`, `append`, `copy(from:, to:)`, `exists`, `isDirectory`, `list`, `createDirectory`, `remove` | `files` |
 | `reflect` | `fields<T>()` | |
 | `paths` | `join(first:, second:)`, `name`, `parent`, `extension`, `isAbsolute` | |
-| `http` | `get(url)`, `post(url:, body:)`, `request(method:, url:, body:, headers:, timeout:)` | `network` |
+| `http` | `get(url)`, `post(url:, body:)`, `request(method:, url:, body:, headers:, timeout:, limit:)` | `network` |
+| `http` | `open(method:, url:, headers:, timeout:)`; on a stream `send`, `response`, `receive`, `receiveEvent`, `close`; see [HTTP](#http) | `network` to open |
 | `http` | `serve(address:, port:, handler:)` | `listen` |
 | `http` | `serveSecure(address:, port:, certificate:, key:, handler:)` | `listen`, `files` |
-| `http` | `reply(status:, body:)`, `jsonReply(status:, value:)` | |
+| `http` | `reply(status:, body:)`, `jsonReply(status:, value:)`, `stream(status:, headers:, write:)`, `events(write)`, `write`, `writeEvent`, `receivePart` | |
 | `net` | `connect(host:, port:, timeout:)`, `secure(...)` (TLS), `connectUnix(path)`; on a connection `send`, `receive`, `close` | `network` to open |
 | `net` | `listen(address:, port:)`, `udpBind(address:, port:)`; `accept`, `port`, `close` | `listen` to open |
 | `net` | `listenUnix(path)` | `listen`, `network` |
@@ -855,7 +856,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `websockets` | `connect(url, timeout:)`; on a socket `send`, `sendBytes`, `receive`, `close` | `network` to open |
 | `websockets` | `accept(request, handler)`, the reply of an `http.serve` handler | |
 | `sqlite` | `open(path)`; `execute`, `executeWith`, `query`, `queryWith` | `files` to open |
-| `postgres` | `connect(...)`; `execute`, `executeWith`, `query`, `queryWith` | `network` to open |
+| `postgres` | `connect(...)`, `pool(...)`; `acquire` on a pool; `execute`, `executeWith`, `query`, `queryWith` | `network` to open |
 | `random` | `integer(minimum:, maximum:)`, `float`, `boolean`, `choose`, `shuffle` | `random` |
 | `environment` | `get(name)` | `environment` |
 | `process` | `run(program:, arguments:)`, `arguments`, `exit` | `process` |
@@ -899,8 +900,10 @@ names: List<Text> = try database.queryWith("select name from users where id = ?"
 - Values are never pasted into the statement. A record or a map fills `:name`; a list fills `?` in SQLite and `$1`, `$2` in PostgreSQL.
 - A record row takes the columns named like its fields; any other `T` takes the only column. `T?` accepts `NULL`, a variant without fields is stored as its name, and a `Decimal` travels as text, without loss.
 - `postgres.connect(host:, port:, database:, user:, password:, secure:, timeout:)` (`timeout` in milliseconds, 30000 by default) needs `network` for the host. It speaks SCRAM-SHA-256, and TLS with `secure`. A connection is used by one call at a time.
+- `certificateAuthority`, `certificate` and `key` are optional PEM texts, read by the program with its own permissions, and need `secure: true`. `certificateAuthority` is trusted **instead of** the system's authorities; the host name is still checked. `certificate` (which may carry its chain) and `key` go together and are shown to a server that asks for a client certificate, with `password: ""` when it asks for no password. An encrypted key is refused.
+- `postgres.pool(...)` takes what `connect` takes and `size` (10 by default, at most 1000), and opens one connection at once. `acquire()` gives a `Connection`, opening one while there are fewer than `size`, and otherwise waits at most `timeout` for one to be free. It goes back when nothing holds it, also when a handler panics. A borrower never sees what the one before left: the pool runs `DISCARD ALL` on the way back, and closes instead a connection that broke or is inside a transaction. One that the server closed while idle is replaced.
 - A SQLite database reaches only the file it was opened on: `attach` and `vacuum into` are refused. A `numeric` column that SQLite keeps as floating point is read into `Decimal` only when exact to six places.
-- SQLite is the system's `libsqlite3`. `transaction(work)` runs a `() => T fails Error` between `begin` and `commit`, with `rollback` when it fails; it is not nested, and no other task may use the connection meanwhile. There is no connection pool.
+- SQLite is the system's `libsqlite3`. `transaction(work)` runs a `() => T fails Error` between `begin` and `commit`, with `rollback` when it fails; it is not nested, and no other task may use the connection meanwhile.
 
 ## Time
 
@@ -928,7 +931,7 @@ response = try http.request(
 )
 ```
 
-`headers` is `{}` and `timeout` 30000 unless given. The timeout is in milliseconds. A response has `status`, `body` and `headers` (names in lower case).
+`headers` is `{}`, `timeout` 30000 and `limit` 33554432 (32 MiB, also for `get` and `post`) unless given. The timeout is in milliseconds. A response has `status`, `body` and `headers` (names in lower case). A body of more than `limit` bytes is an error; `limit` is at most 1 TiB.
 
 ```ray
 match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.reply(status: 200, body: request.path)) {
@@ -940,10 +943,41 @@ match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.repl
 - A request has `method`, `path`, `query`, `headers` and `body`; a reply has `status`, `headers` and `body`. A reply header that is not a valid one, such as a value with a line break, answers 500 instead of being sent.
 - `ready: () => ...` runs once the port is open, before the first connection.
 - One thread per connection, at most 512 at once. A connection stays open for up to 100 requests.
-- Limits: 64 KiB of headers, 10 MiB of body, `timeout` to send a request (30000 milliseconds by default). `Transfer-Encoding` is rejected.
+- Limits: 64 KiB of headers, `limit` bytes of request body (10 MiB by default, at most 1 TiB; more answers 413), `timeout` to send a request (30000 milliseconds by default).
+- A request body may be `Transfer-Encoding: chunked`, read strictly: no chunk extensions, never together with `Content-Length`, HTTP/1.1 only. Other codings answer 501. `Expect: 100-continue` is answered.
 - `serveSecure(address:, port:, certificate:, key:, handler:)` is the same over TLS 1.2 or later, with PEM files.
 - SIGINT or SIGTERM stop `serve` and `serveSecure`: they accept no more, requests in flight have 10 seconds to finish, and the call returns, so the code after it runs. A second signal ends the program at once. Both keep their usual effect when no server is listening, and one that is ignored, as under `nohup`, stays ignored.
 - A panic in a handler answers 500 and the server goes on; what it had allocated is released, except inside the tasks of a `parallel` block and the arguments of a library function that stops it. Running out of stack still ends the program.
+
+### Bodies in parts
+
+```ray
+stream = try http.open(method: "POST", url: "https://example.com/upload")     // uses network
+try stream.send(part)                          // Bytes, as many times as needed
+head = try stream.response()                   // status, headers
+while true {
+  data = (try stream.receive(limit: 65536)) or break
+  save(data)
+}
+```
+
+- A stream sends nothing until it is used. Without `send` it has no request body. `receive` and `receiveEvent` end the request body as `response` does.
+- `send` returns once the part has been handed to the connection, and `receive` gives at most `limit` bytes (64 KiB by default, at most 16 MiB) or `none` at the end. Reading pauses when 256 KiB wait, so memory stays bounded whatever arrives; there is no limit on the total, which the program counts. Response headers are at most 64 KiB. A response cut short is an error.
+- `timeout` bounds each call while nothing moves, not the whole exchange. A stream that sends a body does not follow redirects.
+- `uses network(...)` is checked by `open`; whoever receives a stream can use it. `http.fake` answers streams too.
+- `receiveEvent(limit:)` reads [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) as `http.Event { event, data, id }`: `event` is `"message"` when not named, and `id` is the last one sent. An event of more than `limit` bytes (1 MiB by default) is an error, and one the stream ends in the middle of is dropped. It does not reconnect.
+
+```ray
+function handle(request: http.Request): http.Reply {
+  return http.events(writer => {
+    writer.writeEvent(data: "hello", event: "greeting") or _error => return
+  })
+}
+```
+
+- `http.stream(status:, headers:, write:)` is a reply whose body `write` sends with `writer.write(bytes)`, chunked (to HTTP/1.0 it ends by closing). It must be what the handler returns. The reply ends when `write` returns; a panic in it closes the connection without ending the reply. `events` is `stream` with the headers of server-sent events.
+- `write` waits while the client is behind, and fails once it is gone or has taken nothing for 10 seconds. A client that went away is only noticed by writing.
+- With `streaming: true`, on `serve` or `serveSecure`, the handler gets a request whose `body` is `""` and reads it with `request.receivePart(limit:)` until `none`, on the thread of the handler and not from a task of `parallel`. `timeout` then bounds each part rather than the request, `limit` still bounds the total, and a connection whose body was not all read closes after the reply.
 
 ## WebSockets
 
@@ -1094,7 +1128,7 @@ function largest<T: Ordered>(values: List<T>): T? { ... }
 
 ## Not in this version
 
-Database connection pools, certificates of your own for a PostgreSQL server.
+Reconnecting server-sent events, HTTP trailers, client certificates or certificate authorities of your own for HTTP.
 
 ## Known limits
 
