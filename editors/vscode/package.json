@@ -2,7 +2,7 @@
   "name": "ray",
   "displayName": "Ray",
   "description": "The Ray language: errors, completion, navigation and refactorings from rayline.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "Deverance",
   "author": "Deverance",
   "license": "MIT",
