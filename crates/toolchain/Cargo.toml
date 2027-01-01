@@ -14,4 +14,5 @@ ray-syntax.workspace = true
 ray-format.workspace = true
 ray-lsp.workspace = true
 ray-project.workspace = true
+ray-runtime.workspace = true
 serde_json.workspace = true

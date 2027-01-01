@@ -437,6 +437,7 @@ dependencies = [
  "ray-format",
  "ray-lsp",
  "ray-project",
+ "ray-runtime",
  "ray-source",
  "ray-syntax",
  "serde_json",
