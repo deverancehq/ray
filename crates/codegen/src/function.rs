@@ -12,6 +12,8 @@ pub struct Emitter<'a> {
     pub descriptors: HashMap<Type, String>,
     /// Count copies at run time through `ray_retain`.
     pub cost: bool,
+    /// Loops and recursion look for cancellation.
+    pub tasks: bool,
 }
 
 /// What to do with an error that leaves the function.
@@ -87,6 +89,10 @@ impl Emitter<'_> {
         // The frame is written where the body starts, once it is known which
         // partial results it has to hold.
         let (start, location) = (lowering.body.mark(), lowering.body.location.clone());
+        // Recursion is the other way to compute for long without calling out.
+        if ray_hir::calls_itself(function, index) {
+            lowering.checkpoint();
+        }
         lowering.block(&function.body);
         lowering.release_all();
         lowering.leave_frame();
@@ -176,6 +182,26 @@ impl<'e, 'a> Lowering<'e, 'a> {
             scope: None,
             spills: Vec::new(),
         }
+    }
+
+    /// Where a cancelled task that is only computing gets to stop: one load
+    /// while no block is being cancelled, nothing in a program without tasks.
+    pub fn checkpoint(&mut self) {
+        if !self.emitter.tasks {
+            return;
+        }
+        self.emitter.module.declare("@ray_cancelling = external global i32".into());
+        let pending = self.body.value("load atomic i32, ptr @ray_cancelling monotonic, align 4");
+        let any = self.body.value(format!("icmp ne i32 {pending}, 0"));
+        let (stop, go) = (self.body.label("stop"), self.body.label("go"));
+        self.body.branch(&any, &stop, &go);
+        self.body.start(&stop);
+        // Keeps the registers of the fast path where they are: without it, every
+        // call of a recursive function saves them for a path never taken.
+        self.emitter.module.declare("declare preserve_mostcc void @ray_checkpoint_cold() cold".into());
+        self.body.line("call preserve_mostcc void @ray_checkpoint_cold()");
+        self.body.jump(&go);
+        self.body.start(&go);
     }
 
     /// Registers the owned slots of this function so a panic releases them.

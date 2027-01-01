@@ -163,4 +163,7 @@ pub struct Program {
     pub bare: std::collections::HashSet<usize>,
     /// Some function was written from the declaration of a record.
     pub reflected: bool,
+    /// Runs tasks though the bodies at hand do not show it: set by a build that
+    /// only has some of them (see `runs_tasks`).
+    pub tasks: bool,
 }

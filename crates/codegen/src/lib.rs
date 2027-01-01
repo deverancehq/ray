@@ -74,14 +74,20 @@ fn declare_others(
     }
 }
 
+/// Whether a task of this program can be cancelled, and so has to be looked for.
+pub fn has_tasks(program: &Program, reachable: &[usize]) -> bool {
+    program.tasks || reachable.iter().any(|&index| ray_hir::runs_tasks(&program.functions[index]))
+}
+
 fn emitter<'a>(
     program: &'a Program,
     module: &'a mut ir::Module,
     location: &'a (dyn Fn(Span) -> String + Sync),
     position: Option<Position<'a>>,
     cost: bool,
+    tasks: bool,
 ) -> Emitter<'a> {
-    Emitter { program, module, location, position, descriptors: Default::default(), cost }
+    Emitter { program, module, location, position, descriptors: Default::default(), cost, tasks }
 }
 
 /// `location` renders a span as `file:line` for runtime messages; with a
@@ -106,7 +112,7 @@ pub fn emit_with_cost(
     let mut module = ir::Module::default();
     module.debug = position.map(|_| Default::default());
     let reachable = reachable_functions(program, entry);
-    let mut emitter = emitter(program, &mut module, location, position, cost);
+    let mut emitter = emitter(program, &mut module, location, position, cost, has_tasks(program, &reachable));
     for &index in &reachable {
         let function = &program.functions[index];
         let mode = if is_test(program, index, entry) { Mode::Test } else { Mode::Normal };
@@ -132,7 +138,7 @@ pub fn emit_shard(
     let mut module = ir::Module::default();
     module.debug = position.map(|_| Default::default());
     let defined: HashSet<usize> = group.iter().copied().collect();
-    let mut emitter = emitter(program, &mut module, location, position, cost);
+    let mut emitter = emitter(program, &mut module, location, position, cost, has_tasks(program, reachable));
     for &index in group {
         let function = &program.functions[index];
         let mode = if is_test(program, index, entry) { Mode::Test } else { Mode::Normal };
@@ -153,7 +159,7 @@ pub fn emit_glue(
 ) -> String {
     let mut glue = ir::Module::default();
     glue.debug = position.map(|_| Default::default());
-    let mut emitter = emitter(program, &mut glue, location, position, cost);
+    let mut emitter = emitter(program, &mut glue, location, position, cost, has_tasks(program, reachable));
     match entry {
         Entry::Main => emitter.main(),
         Entry::Tests => emitter.test_main(),

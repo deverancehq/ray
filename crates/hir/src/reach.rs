@@ -2,11 +2,15 @@
 use crate::{Block, Function, Program};
 use std::collections::VecDeque;
 
+/// Named by a body that runs tasks. No function has this number.
+const TASKS: usize = usize::MAX;
+
 /// The same walk, to read the function ids or to change them.
 macro_rules! walk {
     ($module:ident, [$($mutable:tt)?], $iterate:ident) => {
         mod $module {
-            use crate::{Block, Expr, ExprKind, Place, Stmt, UnionArm};
+            use super::TASKS;
+            use crate::{Block, Builtin, Expr, ExprKind, Place, Stmt, UnionArm};
 
             macro_rules! refer {
                 ($t:ty) => {
@@ -39,6 +43,12 @@ macro_rules! walk {
                         }
                     }
                     ExprKind::Constant(function) => out(function),
+                    ExprKind::Builtin { builtin: Builtin::ListParallelMap, args } => {
+                        out(borrow!({ TASKS }));
+                        for arg in args {
+                            visit_expr(arg, out);
+                        }
+                    }
                     ExprKind::Some(inner)
                     | ExprKind::Not(inner)
                     | ExprKind::Negate(inner)
@@ -176,6 +186,7 @@ macro_rules! walk {
                         visit_block(default, out);
                     }
                     Stmt::Parallel(tasks) => {
+                        out(borrow!({ TASKS }));
                         for task in tasks {
                             visit_expr(borrow!(task.value), out);
                         }
@@ -192,11 +203,29 @@ walk!(write, [mut], iter_mut);
 
 /// Rewrites the id of every function the body names.
 pub fn renumber(body: &mut Block, change: impl Fn(usize) -> usize) {
-    write::visit_block(body, &mut |id| *id = change(*id));
+    write::visit_block(body, &mut |id| {
+        if *id != TASKS {
+            *id = change(*id);
+        }
+    });
 }
 
 fn collect(function: &Function, out: &mut Vec<usize>) {
     read::visit_block(&function.body, &mut |id| out.push(*id));
+}
+
+/// Whether the body of `function`, which is number `id`, names itself.
+pub fn calls_itself(function: &Function, id: usize) -> bool {
+    let mut found = Vec::new();
+    collect(function, &mut found);
+    found.contains(&id)
+}
+
+/// Whether the body of `function` has a `parallel` or a `parallelMap`.
+pub fn runs_tasks(function: &Function) -> bool {
+    let mut found = Vec::new();
+    collect(function, &mut found);
+    found.contains(&TASKS)
 }
 
 /// Marks every function reachable from `roots` through calls, closures and constants.

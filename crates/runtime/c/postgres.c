@@ -588,3 +588,7 @@ Val ray_postgres_fill(Val connection, Val query, Val values, Val into, const Ray
     ray_release(out, list);
     return ray_error(why, error);
 }
+
+void ray_postgres_hold(void) { ray_shielded++; }
+
+void ray_postgres_resume(void) { ray_shielded--; }

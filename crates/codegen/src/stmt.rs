@@ -107,6 +107,7 @@ impl Lowering<'_, '_> {
             depth: self.scopes.len(),
             temps: self.temps.len(),
         });
+        self.checkpoint();
         self.block(body);
         self.loops.pop();
     }
@@ -170,6 +171,7 @@ impl Lowering<'_, '_> {
             depth: self.scopes.len() - 1,
             temps: self.temps.len(),
         });
+        self.checkpoint();
         self.block(body);
         self.loops.pop();
         self.scopes.pop();

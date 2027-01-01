@@ -238,3 +238,7 @@ Val ray_sqlite_fill(Val database, Val query, Val values, Val into, const RayType
     ray_release(out, list);
     return ray_error(why, error);
 }
+
+void ray_sqlite_hold(void) { ray_shielded++; }
+
+void ray_sqlite_resume(void) { ray_shielded--; }
