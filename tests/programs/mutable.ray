@@ -1,5 +1,5 @@
-import console
 import channels { Channel, channel }
+import console
 
 type World { names: List<Text>, ticks: Integer }
 

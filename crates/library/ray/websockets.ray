@@ -24,7 +24,10 @@ public function accept(request: Request, handler: (Socket) => Unit): Reply {
   upgrade = request.headers.get("upgrade") or ""
   version = request.headers.get("sec-websocket-version") or ""
   key = request.headers.get("sec-websocket-key") or ""
-  if request.method != "GET" or upgrade.toLowerCase() != "websocket" or version != "13" or key == "" {
+  if request.method != "GET"
+    or upgrade.toLowerCase() != "websocket"
+    or version != "13"
+    or key == "" {
     return reply(status: 400, body: "expected a WebSocket")
   }
   remember(key, handler: handler)

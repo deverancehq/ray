@@ -8,9 +8,7 @@ type User { id: UserId, email: Text }
 type LoadError = NotFound(id: UserId) | Network(status: Integer)
 
 /// Loads a user by id. No caching.
-function load(id: UserId): User fails LoadError
-  uses network("api.example.com")
-{
+function load(id: UserId): User fails LoadError uses network("api.example.com") {
   response = try http.get("https://api.example.com/users/{id}")
     or error => fail Network(status: error.status)
 

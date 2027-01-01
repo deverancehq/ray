@@ -1,13 +1,15 @@
+import bytes
 import console
 import crypto { Error, exchangeKeys, sharedSecret, sign, signingKeys, verify }
-import bytes
 
 function run() fails Error uses console, random {
   pair = try signingKeys()
   message = bytes.of("pay 10")
   signature = try sign(data: message, privateKey: pair.privateKey)
   console.write(try verify(data: message, signature: signature, publicKey: pair.publicKey))
-  console.write(try verify(data: bytes.of("pay 1000"), signature: signature, publicKey: pair.publicKey))
+  console.write(
+    try verify(data: bytes.of("pay 1000"), signature: signature, publicKey: pair.publicKey),
+  )
   other = try signingKeys()
   console.write(try verify(data: message, signature: signature, publicKey: other.publicKey))
   alice = try exchangeKeys()

@@ -62,7 +62,11 @@ function main() uses console {
   }
   empty: Buffer<Text> = Buffer(items: [])
   console.write(last(empty))
-  sizes: List<Sized> = [Buffer(items: [1, 2, 3]), Buffer(items: ["x"]), Pair(first: "y", second: "z")]
+  sizes: List<Sized> = [
+    Buffer(items: [1, 2, 3]),
+    Buffer(items: ["x"]),
+    Pair(first: "y", second: "z"),
+  ]
   for thing in sizes {
     console.write(thing.size())
   }

@@ -30,7 +30,9 @@ function main() uses console {
   console.write("añob".indexOf("o"))
   console.write(math.absolute(-4) + math.minimum(2, 9) + math.maximum(2, 9))
   console.write(math.squareRoot(2.0))
-  console.write("{math.floor(2.7)} {math.ceiling(2.2)} {math.round(2.5)} {math.power(base: 2.0, exponent: 10.0)}")
+  console.write(
+    "{math.floor(2.7)} {math.ceiling(2.2)} {math.round(2.5)} {math.power(base: 2.0, exponent: 10.0)}",
+  )
   mutable lines: List<Text> = []
   while true {
     match console.readLine() {

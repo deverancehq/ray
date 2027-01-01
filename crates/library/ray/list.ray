@@ -57,7 +57,11 @@ public function count<T, E>(items: List<T>, matches: (T) => Boolean fails E): In
 }
 
 /// Folds the list from the left, starting with `initial`.
-public function reduce<T, U, E>(items: List<T>, initial: U, combine: (U, T) => U fails E): U fails E {
+public function reduce<T, U, E>(
+  items: List<T>,
+  initial: U,
+  combine: (U, T) => U fails E,
+): U fails E {
   mutable result = initial
   for item in items {
     result = try combine(result, item)

@@ -16,7 +16,10 @@ function main() uses console, process {
   numbers = range(0, input())
   mutable total = 0
   for round in range(0, 10) {
-    total = total + numbers.map(n => n * 3 + round).filter(n => n % 2 == 0).reduce(initial: 0, combine: (a, b) => a + b)
+    total = total + numbers
+      .map(n => n * 3 + round)
+      .filter(n => n % 2 == 0)
+      .reduce(initial: 0, combine: (a, b) => a + b)
   }
   console.write(total)
 }

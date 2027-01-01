@@ -1,5 +1,5 @@
-import console
 import bytes
+import console
 import net
 
 function main() uses console, network {

@@ -35,7 +35,12 @@ public function queryWith<T, P>(database: Database, sql: Text, values: P): List<
   return try fill(database, sql, values, rows)
 }
 
-native function fill<T, P>(database: Database, sql: Text, values: P, into: List<T>): List<T> fails Error
+native function fill<T, P>(
+  database: Database,
+  sql: Text,
+  values: P,
+  into: List<T>,
+): List<T> fails Error
 
 /// Runs `work` between `begin` and `commit`, with a `rollback` when it fails.
 /// Not nested, and no other task may use the database meanwhile.

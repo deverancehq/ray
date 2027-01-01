@@ -1,6 +1,5 @@
 /// Both ends included.
-public native function integer(minimum: Integer, maximum: Integer): Integer
-  uses random
+public native function integer(minimum: Integer, maximum: Integer): Integer uses random
 
 /// From 0 up to, not including, 1.
 public native function float(): Float uses random

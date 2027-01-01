@@ -99,7 +99,15 @@ type Parser {
 
 public function parse(source: Text): Module fails Failure {
   lexed = try lex(source, from: 0, to: source.length)
-  mutable parser = Parser(source: source, tokens: lexed.tokens, comments: lexed.comments, at: 0, lastStart: 0, lastEnd: 0, bare: false)
+  mutable parser = Parser(
+    source: source,
+    tokens: lexed.tokens,
+    comments: lexed.comments,
+    at: 0,
+    lastStart: 0,
+    lastEnd: 0,
+    bare: false,
+  )
   mutable imports: List<Import> = []
   mutable items: List<Item> = []
   while not parser.ended() {
@@ -235,7 +243,12 @@ function splitGreaterEqual(mutable parser: Parser) {
     parser.lastStart = token.start
     parser.lastEnd = token.start + 1
     mutable rest = parser.tokens
-    rest[parser.at] = Token(kind: Symbol(mark: "="), start: token.start + 1, end: token.end, newline: false)
+    rest[parser.at] = Token(
+      kind: Symbol(mark: "="),
+      start: token.start + 1,
+      end: token.end,
+      newline: false,
+    )
     parser.tokens = rest
     // What was read is the `>`.
     pendingClose(mutable parser)
@@ -333,7 +346,8 @@ function item(mutable parser: Parser): Item fails Failure {
   begin = parser.start()
   doc = parser.documentation(begin)
   public_ = parser.eat("public")
-  if anyName(parser.current().kind) and (spells(parser.ahead(1), text: "=") or spells(parser.ahead(1), text: ":")) {
+  if anyName(parser.current().kind)
+    and (spells(parser.ahead(1), text: "=") or spells(parser.ahead(1), text: ":")) {
     name = try parser.identifier()
     annotation: TypeName? = if parser.eat(":") { try typeName(mutable parser) } else { none }
     try parser.demand("=")
@@ -342,11 +356,16 @@ function item(mutable parser: Parser): Item fails Failure {
     return Item(public_: public_, doc: doc, kind: kind, span: parser.from(begin))
   }
   next = parser.ahead(1)
-  native_ = isName(parser.current().kind, word: "native") and (spells(next, text: "type") or spells(next, text: "function") or isName(next, word: "substitute"))
+  native_ = isName(parser.current().kind, word: "native")
+    and (spells(next, text: "type")
+      or spells(next, text: "function")
+      or isName(next, word: "substitute"))
   if native_ {
     _ = advance(mutable parser)
   }
-  if native_ and isName(parser.current().kind, word: "substitute") and spells(parser.ahead(1), text: "function") {
+  if native_
+    and isName(parser.current().kind, word: "substitute")
+    and spells(parser.ahead(1), text: "function") {
     _ = advance(mutable parser)
   }
   mutable kind: Declaration = TestItem(function_: emptyFunction())
@@ -356,7 +375,12 @@ function item(mutable parser: Parser): Item fails Failure {
   } else if native_ and parser.eat("type") {
     name = try parser.identifier()
     params = try typeParams(mutable parser)
-    declaration = TypeDeclaration(name: name.name, params: params, definition: Native, implements: [])
+    declaration = TypeDeclaration(
+      name: name.name,
+      params: params,
+      definition: Native,
+      implements: [],
+    )
     kind = TypeItem(declaration: declaration)
   } else if parser.eat("type") {
     kind = TypeItem(declaration: try typeDeclaration(mutable parser))
@@ -371,7 +395,19 @@ function item(mutable parser: Parser): Item fails Failure {
 }
 
 function emptyFunction(): FunctionDeclaration {
-  return FunctionDeclaration(name: "", typeParams: [], bounds: [], params: [], ret: none, raises: none, permits: [], failsAt: 0, signatureEnd: 0, native_: false, body: Block(statements: [], span: Span(start: 0, end: 0)))
+  return FunctionDeclaration(
+    name: "",
+    typeParams: [],
+    bounds: [],
+    params: [],
+    ret: none,
+    raises: none,
+    permits: [],
+    failsAt: 0,
+    signatureEnd: 0,
+    native_: false,
+    body: Block(statements: [], span: Span(start: 0, end: 0)),
+  )
 }
 
 function typeParams(mutable parser: Parser): List<Named> fails Failure {
@@ -397,7 +433,8 @@ function typeDeclaration(mutable parser: Parser): TypeDeclaration fails Failure 
     try parser.demand("=")
     leading = parser.eat("|")
     after = parser.ahead(1)
-    if anyName(parser.current().kind) and (leading or spells(after, text: "(") or spells(after, text: "|")) {
+    if anyName(parser.current().kind)
+      and (leading or spells(after, text: "(") or spells(after, text: "|")) {
       mutable variants = [try variant(mutable parser)]
       while parser.eat("|") {
         variants.push(try variant(mutable parser))
@@ -422,7 +459,12 @@ function typeDeclaration(mutable parser: Parser): TypeDeclaration fails Failure 
       }
     }
   }
-  return TypeDeclaration(name: name.name, params: params, definition: definition, implements: implements)
+  return TypeDeclaration(
+    name: name.name,
+    params: params,
+    definition: definition,
+    implements: implements,
+  )
 }
 
 function fields(mutable parser: Parser, close: Text): List<Field> fails Failure {
@@ -433,7 +475,9 @@ function fields(mutable parser: Parser, close: Text): List<Field> fails Failure 
     annotation = try typeName(mutable parser)
     fallback: Expression? = if parser.eat("=") { try expression(mutable parser) } else { none }
     doc = parser.documentation(name.span.start)
-    all.push(Field(doc: doc, name: name.name, annotation: annotation, span: name.span, fallback: fallback))
+    all.push(
+      Field(doc: doc, name: name.name, annotation: annotation, span: name.span, fallback: fallback),
+    )
     if not try separated(mutable parser, close: close) {
       break
     }
@@ -459,7 +503,12 @@ function interfaceDeclaration(mutable parser: Parser): TypeDeclaration fails Fai
   while not parser.eat("\}") {
     methods.push(try method(mutable parser))
   }
-  return TypeDeclaration(name: name.name, params: params, definition: Interface(methods: methods), implements: [])
+  return TypeDeclaration(
+    name: name.name,
+    params: params,
+    definition: Interface(methods: methods),
+    implements: [],
+  )
 }
 
 function method(mutable parser: Parser): Method fails Failure {
@@ -477,13 +526,30 @@ function method(mutable parser: Parser): Method fails Failure {
     try parser.demand(":")
     annotation = try typeName(mutable parser)
     about = parser.documentation(param.span.start)
-    params.push(Param(doc: about, name: param.name, annotation: annotation, span: param.span, fallback: none, lent: false))
+    params.push(
+      Param(
+        doc: about,
+        name: param.name,
+        annotation: annotation,
+        span: param.span,
+        fallback: none,
+        lent: false,
+      ),
+    )
   }
   try parser.demand(")")
   ret: TypeName? = if parser.eat(":") { try typeName(mutable parser) } else { none }
   fails_: TypeName? = if parser.eat("fails") { try typeName(mutable parser) } else { none }
   uses_ = try permissions(mutable parser)
-  return Method(doc: doc, name: name.name, params: params, ret: ret, raises: fails_, permits: uses_, span: parser.from(begin))
+  return Method(
+    doc: doc,
+    name: name.name,
+    params: params,
+    ret: ret,
+    raises: fails_,
+    permits: uses_,
+    span: parser.from(begin),
+  )
 }
 
 function permissions(mutable parser: Parser): List<Permission> fails Failure {
@@ -532,7 +598,16 @@ function parameters(mutable parser: Parser): List<Param> fails Failure {
     annotation = try typeName(mutable parser)
     fallback: Expression? = if parser.eat("=") { try expression(mutable parser) } else { none }
     doc = parser.documentation(name.span.start)
-    params.push(Param(doc: doc, name: name.name, annotation: annotation, span: name.span, fallback: fallback, lent: lent))
+    params.push(
+      Param(
+        doc: doc,
+        name: name.name,
+        annotation: annotation,
+        span: name.span,
+        fallback: fallback,
+        lent: lent,
+      ),
+    )
     if not parser.eat(",") {
       try parser.demand(")")
       break
@@ -541,7 +616,10 @@ function parameters(mutable parser: Parser): List<Param> fails Failure {
   return params
 }
 
-function functionDeclaration(mutable parser: Parser, native_: Boolean): FunctionDeclaration fails Failure {
+function functionDeclaration(
+  mutable parser: Parser,
+  native_: Boolean,
+): FunctionDeclaration fails Failure {
   name = try parser.member()
   mutable bounds: List<Bound> = []
   mutable generics: List<Named> = []
@@ -571,7 +649,19 @@ function functionDeclaration(mutable parser: Parser, native_: Boolean): Function
   if not native_ {
     body = try block(mutable parser)
   }
-  return FunctionDeclaration(name: name.name, typeParams: generics, bounds: bounds, params: params, ret: ret, raises: fails_, permits: uses_, failsAt: failsAt, signatureEnd: signatureEnd, native_: native_, body: body)
+  return FunctionDeclaration(
+    name: name.name,
+    typeParams: generics,
+    bounds: bounds,
+    params: params,
+    ret: ret,
+    raises: fails_,
+    permits: uses_,
+    failsAt: failsAt,
+    signatureEnd: signatureEnd,
+    native_: native_,
+    body: body,
+  )
 }
 
 function isQuoted(kind: Kind): Boolean {
@@ -614,8 +704,14 @@ function suite(mutable parser: Parser): List<Item> fails Failure {
     for permission in written.permits {
       permits.push(permission)
     }
-    whole = written.with(name: "{name}: {written.name}", permits: permits, body: written.body.with(statements: statements))
-    tests.push(Item(public_: false, doc: doc, kind: TestItem(function_: whole), span: parser.from(begin)))
+    whole = written.with(
+      name: "{name}: {written.name}",
+      permits: permits,
+      body: written.body.with(statements: statements),
+    )
+    tests.push(
+      Item(public_: false, doc: doc, kind: TestItem(function_: whole), span: parser.from(begin)),
+    )
   }
   return tests
 }
@@ -623,7 +719,11 @@ function suite(mutable parser: Parser): List<Item> fails Failure {
 function testDeclaration(mutable parser: Parser): FunctionDeclaration fails Failure {
   token = advance(mutable parser)
   name = try literalText(parser, kind: token.kind)
-  params: List<Param> = if spells(parser.current().kind, text: "(") { try parameters(mutable parser) } else { [] }
+  params: List<Param> = if spells(parser.current().kind, text: "(") {
+    try parameters(mutable parser)
+  } else {
+    []
+  }
   mutable signatureEnd = parser.lastEnd
   mutable statements: List<Statement> = []
   if isName(parser.current().kind, word: "with") {
@@ -646,7 +746,19 @@ function testDeclaration(mutable parser: Parser): FunctionDeclaration fails Fail
     statements.push(statement)
   }
   body = written.with(statements: statements)
-  return FunctionDeclaration(name: name, typeParams: [], bounds: [], params: params, ret: none, raises: none, permits: uses_, failsAt: signatureEnd, signatureEnd: signatureEnd, native_: false, body: body)
+  return FunctionDeclaration(
+    name: name,
+    typeParams: [],
+    bounds: [],
+    params: params,
+    ret: none,
+    raises: none,
+    permits: uses_,
+    failsAt: signatureEnd,
+    signatureEnd: signatureEnd,
+    native_: false,
+    body: body,
+  )
 }
 
 // ---- Types
@@ -682,7 +794,13 @@ function typeName(mutable parser: Parser): TypeName fails Failure {
     }
   }
   optional = parser.eat("?")
-  return TypeName(path: path, args: inner, raises: none, optional: optional, span: parser.from(begin))
+  return TypeName(
+    path: path,
+    args: inner,
+    raises: none,
+    optional: optional,
+    span: parser.from(begin),
+  )
 }
 
 // ---- Statements
@@ -714,14 +832,24 @@ function action(mutable parser: Parser): Action fails Failure {
     name = try parser.identifier()
     annotation: TypeName? = if parser.eat(":") { try typeName(mutable parser) } else { none }
     try parser.demand("=")
-    return Declare(mutable_: true, name: name.name, annotation: annotation, value: try expression(mutable parser))
+    return Declare(
+      mutable_: true,
+      name: name.name,
+      annotation: annotation,
+      value: try expression(mutable parser),
+    )
   }
   if anyName(parser.current().kind) and spells(parser.ahead(1), text: ":") {
     name = try parser.identifier()
     try parser.demand(":")
     annotation = try typeName(mutable parser)
     try parser.demand("=")
-    return Declare(mutable_: false, name: name.name, annotation: annotation, value: try expression(mutable parser))
+    return Declare(
+      mutable_: false,
+      name: name.name,
+      annotation: annotation,
+      value: try expression(mutable parser),
+    )
   }
   if parser.eat("return") {
     bare = parser.peekIs("\}") or parser.newline()
@@ -739,7 +867,12 @@ function action(mutable parser: Parser): Action fails Failure {
     second: Named? = if parser.eat(",") { try parser.identifier() } else { none }
     try parser.demand("in")
     iterable = try headed(mutable parser)
-    return Each(name: name.name, second: second, iterable: iterable, body: try block(mutable parser))
+    return Each(
+      name: name.name,
+      second: second,
+      iterable: iterable,
+      body: try block(mutable parser),
+    )
   }
   if parser.eat("while") {
     condition = try headed(mutable parser)
@@ -912,7 +1045,11 @@ function binary(mutable parser: Parser, lowest: Integer): Expression fails Failu
   return try operators(mutable parser, first: first, lowest: lowest)
 }
 
-function operators(mutable parser: Parser, first: Expression, lowest: Integer): Expression fails Failure {
+function operators(
+  mutable parser: Parser,
+  first: Expression,
+  lowest: Integer,
+): Expression fails Failure {
   mutable left = first
   while true {
     power = precedence(parser.current().kind, newline: parser.newline())
@@ -925,7 +1062,10 @@ function operators(mutable parser: Parser, first: Expression, lowest: Integer): 
       Reserved(word) => word
       _ => ""
     }
-    exits = parser.peekIs("return") or parser.peekIs("fail") or parser.peekIs("break") or parser.peekIs("continue")
+    exits = parser.peekIs("return")
+      or parser.peekIs("fail")
+      or parser.peekIs("break")
+      or parser.peekIs("continue")
     mutable right = left
     if operator == "or" and exits {
       exit = try statement(mutable parser)
@@ -943,7 +1083,10 @@ function unary(mutable parser: Parser): Expression fails Failure {
   if parser.peekIs("not") {
     token = advance(mutable parser)
     value = try binary(mutable parser, lowest: 3)
-    return Expression(kind: NotForm(value: value), span: Span(start: token.start, end: value.span.end))
+    return Expression(
+      kind: NotForm(value: value),
+      span: Span(start: token.start, end: value.span.end),
+    )
   }
   if not parser.peekIs("-") {
     value = try primary(mutable parser)
@@ -963,7 +1106,10 @@ function unary(mutable parser: Parser): Expression fails Failure {
   } else {
     value = try unary(mutable parser)
   }
-  negated = Expression(kind: NegateForm(value: value), span: Span(start: token.start, end: value.span.end))
+  negated = Expression(
+    kind: NegateForm(value: value),
+    span: Span(start: token.start, end: value.span.end),
+  )
   if signed {
     return try members(mutable parser, first: negated)
   }
@@ -1117,7 +1263,10 @@ function lambda(mutable parser: Parser): Expression fails Failure {
     only = Statement(kind: Evaluate(value: value), span: value.span)
     body = Block(statements: [only], span: value.span)
   }
-  return Expression(kind: LambdaForm(params: params, body: body, braced: braced), span: parser.from(begin))
+  return Expression(
+    kind: LambdaForm(params: params, body: body, braced: braced),
+    span: parser.from(begin),
+  )
 }
 
 function segments(parser: Parser, parts: List<Part>): List<Segment> fails Failure {
@@ -1127,7 +1276,15 @@ function segments(parser: Parser, parts: List<Part>): List<Segment> fails Failur
       Literal(value) => all.push(Words(value: value))
       Code(begin, end) => {
         lexed = try lex(parser.source, from: begin, to: end)
-        mutable inner = Parser(source: parser.source, tokens: lexed.tokens, comments: [], at: 0, lastStart: 0, lastEnd: 0, bare: false)
+        mutable inner = Parser(
+          source: parser.source,
+          tokens: lexed.tokens,
+          comments: [],
+          at: 0,
+          lastStart: 0,
+          lastEnd: 0,
+          bare: false,
+        )
         value = try expression(mutable inner)
         if not inner.ended() {
           fail inner.broken("unexpected code inside an interpolation")

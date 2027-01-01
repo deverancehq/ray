@@ -2,7 +2,10 @@ import console
 
 type Style { padding: Integer = 0, color: Text = "black" }
 
-type Node = Text_(content: Text, style: Style = Style()) | Column(children: List<Node>, gap: Integer = 0) | Spacer
+type Node =
+  | Text_(content: Text, style: Style = Style())
+  | Column(children: List<Node>, gap: Integer = 0)
+  | Spacer
 
 type Panel { title: Text = "panel", children: List<Text> }
 
@@ -33,7 +36,10 @@ function view(items: List<Text>, show: Boolean): Node {
     if items.length == 0 {
       Text_(content: "empty")
     } else if show {
-      Text_(content: "{items.length} items", style: Style(padding: 2, color: if show { "blue" } else { "gray" }))
+      Text_(
+        content: "{items.length} items",
+        style: Style(padding: 2, color: if show { "blue" } else { "gray" }),
+      )
     }
     Column() {}
     match items.get(0) {

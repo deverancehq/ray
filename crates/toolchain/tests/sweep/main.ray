@@ -1,6 +1,7 @@
 import console
-import source.shapes
 import time
+
+import source.shapes
 
 type UserId = Text
 
@@ -37,7 +38,7 @@ function main() uses console, clock {
   users = [User(id: UserId("a"), home: point)]
   doubled = users.map(user => user.home.x * 2)
   head = first(users)
-  ages = {"a": total}
+  ages = { "a": total }
   now = time.now()
   match find(users, UserId("a")) {
     found: User => console.write(greet("{found.id.length} {found.home.y}"))

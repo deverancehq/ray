@@ -6,13 +6,25 @@ type Role = Admin | Guest
 type User { id: Integer, name: Text, active: Boolean, balance: Decimal, role: Role, note: Text? }
 
 function seed(database: Database) fails Error {
-  _ = try database.execute("create table users (id integer primary key, name text, active integer, balance text, role text, note text)")
+  _ = try database.execute(
+    "create table users (id integer primary key, name text, active integer, balance text, role text, note text)",
+  )
   people: List<User> = [
     User(id: 1, name: "Ann", active: true, balance: 10.25, role: Admin, note: none),
-    User(id: 2, name: "Bo'); drop table users; --", active: false, balance: -0.5, role: Guest, note: "new"),
+    User(
+      id: 2,
+      name: "Bo'); drop table users; --",
+      active: false,
+      balance: -0.5,
+      role: Guest,
+      note: "new",
+    ),
   ]
   for person in people {
-    _ = try database.executeWith("insert into users values (:id, :name, :active, :balance, :role, :note)", person)
+    _ = try database.executeWith(
+      "insert into users values (:id, :name, :active, :balance, :role, :note)",
+      person,
+    )
   }
 }
 
@@ -29,7 +41,10 @@ function run() fails Error uses console, files {
   }
   names: List<Text> = try database.queryWith("select name from users where id = ?", [1])
   console.write(names)
-  changed = try database.executeWith("update users set active = :active where id > :id", { "active": 1, "id": 0 })
+  changed = try database.executeWith(
+    "update users set active = :active where id > :id",
+    { "active": 1, "id": 0 },
+  )
   console.write("changed {changed}")
   totals: List<Integer> = try database.query("select count(*) from users")
   console.write(totals)

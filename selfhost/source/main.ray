@@ -1,10 +1,11 @@
 import console
 import files
 import process
+
 import source.ast { Module }
 import source.dump { dump }
-import source.parser { parse }
 import source.lexer { Kind, Lexed, Part, lex, Failure }
+import source.parser { parse }
 
 /// Prints the tokens and comments of each file given, one per line.
 function main() uses console, files, process {
@@ -42,7 +43,11 @@ function show(source: Text) uses console {
 
 /// On one line.
 function visible(text: Text): Text {
-  return text.replace(from: "\\", to: "\\\\").replace(from: "\n", to: "\\n").replace(from: "\r", to: "\\r").replace(from: "\t", to: "\\t")
+  return text
+    .replace(from: "\\", to: "\\\\")
+    .replace(from: "\n", to: "\\n")
+    .replace(from: "\r", to: "\\r")
+    .replace(from: "\t", to: "\\t")
 }
 
 function describe(kind: Kind): Text {

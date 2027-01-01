@@ -3,8 +3,7 @@ public type Result { status: Integer, output: Text, errors: Text }
 public type Error { message: Text }
 
 /// Runs a program directly, without a shell, and collects what it writes.
-public native function run(program: Text, arguments: List<Text>): Result fails Error
-  uses process
+public native function run(program: Text, arguments: List<Text>): Result fails Error uses process
 
 /// What the program was started with.
 public native function arguments(): List<Text> uses process

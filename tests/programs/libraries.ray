@@ -1,6 +1,6 @@
-import console
 import bits
 import bytes
+import console
 import crypto
 import files
 import http
@@ -43,18 +43,37 @@ function disk() fails files.Error uses console, files {
 }
 
 function main() uses console, files, random {
-  console.write("{math.minimum(2, 9)} {math.maximum(first: 1.5, second: 0.5)} {math.clamp(value: 15, lowest: 0, highest: 10)}")
-  console.write("{math.absolute(-4)} {math.sum(values: [1, 2, 3], start: 0)} {math.maximum(first: "a", second: "b")}")
-  console.write("{math.floor(math.pi)} {math.ceiling(2.1)} {math.round(math.squareRoot(10.0))} {math.cosine(0.0)}")
-  console.write("{bits.both(first: 12, second: 10)} {bits.either(first: 12, second: 10)} {bits.differ(first: 12, second: 10)}")
-  console.write("{bits.shiftLeft(value: 1, places: 10)} {bits.shiftRight(value: -1, places: 60)} {bits.invert(0)}")
-  console.write("[{"7".padStart(width: 3, fill: "0")}] [{"ab".padEnd(width: 4, fill: ".")}] {"ray".capitalize()}")
-  console.write("{paths.name("/a/b/c.tar.gz")} {paths.parent("/a/b/c")} {paths.extension("x.tar.gz")} {paths.extension(".env")}")
+  console.write(
+    "{math.minimum(2, 9)} {math.maximum(first: 1.5, second: 0.5)} {math.clamp(value: 15, lowest: 0, highest: 10)}",
+  )
+  console.write(
+    "{math.absolute(-4)} {math.sum(values: [1, 2, 3], start: 0)} {math.maximum(first: "a", second: "b")}",
+  )
+  console.write(
+    "{math.floor(math.pi)} {math.ceiling(2.1)} {math.round(math.squareRoot(10.0))} {math.cosine(0.0)}",
+  )
+  console.write(
+    "{bits.both(first: 12, second: 10)} {bits.either(first: 12, second: 10)} {bits.differ(first: 12, second: 10)}",
+  )
+  console.write(
+    "{bits.shiftLeft(value: 1, places: 10)} {bits.shiftRight(value: -1, places: 60)} {bits.invert(0)}",
+  )
+  console.write(
+    "[{"7".padStart(width: 3, fill: "0")}] [{"ab".padEnd(width: 4, fill: ".")}] {"ray".capitalize()}",
+  )
+  console.write(
+    "{paths.name("/a/b/c.tar.gz")} {paths.parent("/a/b/c")} {paths.extension("x.tar.gz")} {paths.extension(".env")}",
+  )
 
   console.write(crypto.sha256(bytes.of("abc")).toHex())
-  signature = crypto.hmacSha256(key: bytes.of("key"), data: bytes.of("The quick brown fox jumps over the lazy dog"))
+  signature = crypto.hmacSha256(
+    key: bytes.of("key"),
+    data: bytes.of("The quick brown fox jumps over the lazy dog"),
+  )
   console.write(signature.toHex())
-  console.write("{crypto.equal(first: signature, second: signature)} {crypto.randomBytes(16).length}")
+  console.write(
+    "{crypto.equal(first: signature, second: signature)} {crypto.randomBytes(16).length}",
+  )
 
   show("2026-12-28T09:30:00Z")
   show("2026-07-01T23:59:59+02:00")

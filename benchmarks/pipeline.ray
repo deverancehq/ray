@@ -12,7 +12,9 @@ function main() uses console, process {
   for i in range(0, count) {
     rows.push(Row(id: i, group: i % 64, value: ((i % 1000) * 2654435761) % 1000))
   }
-  picked = rows.filter(row => row.value % 3 == 0).map(row => Row(id: row.id, group: row.group, value: row.value * 2))
+  picked = rows
+    .filter(row => row.value % 3 == 0)
+    .map(row => Row(id: row.id, group: row.group, value: row.value * 2))
   sorted = picked.sortBy(row => row.value)
   mutable sums: Map<Integer, Integer> = {}
   for row in sorted {

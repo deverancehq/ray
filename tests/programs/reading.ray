@@ -3,7 +3,13 @@ import json
 
 type Style { padding: Integer = 3, color: Text = "black" }
 
-type Item { name: Text, tags: List<Text> = ["new"], style: Style = Style(), note: Text? = "none yet", price: Decimal? }
+type Item {
+  name: Text,
+  tags: List<Text> = ["new"],
+  style: Style = Style(),
+  note: Text? = "none yet",
+  price: Decimal?,
+}
 
 type Box<T> { items: List<T> = [], label: Text = "box" }
 

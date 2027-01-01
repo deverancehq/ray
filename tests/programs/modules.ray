@@ -17,9 +17,7 @@ function length(link: Link): Integer {
   }
 }
 
-function main() fails Failure
-  uses console, environment, files, process, random
-{
+function main() fails Failure uses console, environment, files, process, random {
   chain = Link(id: 1, next: Link(id: 2, next: none))
   console.write(length(chain))
   path = "output.txt"

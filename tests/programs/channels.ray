@@ -1,5 +1,5 @@
-import console
 import channels { Channel, channel }
+import console
 
 type Job = Work(id: Integer, name: Text) | Stop
 

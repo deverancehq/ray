@@ -44,7 +44,12 @@ public function queryWith<T, P>(connection: Connection, sql: Text, values: P): L
   return try fill(connection, sql, values, rows)
 }
 
-native function fill<T, P>(connection: Connection, sql: Text, values: P, into: List<T>): List<T> fails Error
+native function fill<T, P>(
+  connection: Connection,
+  sql: Text,
+  values: P,
+  into: List<T>,
+): List<T> fails Error
 
 /// Runs `work` between `begin` and `commit`, with a `rollback` when it fails.
 /// Not nested, and no other task may use the connection meanwhile.

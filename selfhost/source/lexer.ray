@@ -1,7 +1,14 @@
 /// The lexer of Rayline, written in Ray. Positions count characters.
 public type Part = Literal(value: Text) | Code(from: Integer, to: Integer)
 
-public type Kind = Name(word: Text) | Reserved(word: Text) | Whole(digits: Text) | Fraction(digits: Text) | Quoted(parts: List<Part>) | Symbol(mark: Text) | End
+public type Kind =
+  | Name(word: Text)
+  | Reserved(word: Text)
+  | Whole(digits: Text)
+  | Fraction(digits: Text)
+  | Quoted(parts: List<Part>)
+  | Symbol(mark: Text)
+  | End
 
 public type Token { kind: Kind, start: Integer, end: Integer, newline: Boolean }
 
@@ -59,7 +66,15 @@ type Cursor {
 
 /// Reads `source` from `from` up to `to`.
 public function lex(source: Text, from: Integer, to: Integer): Lexed fails Failure {
-  mutable cursor = Cursor(source: source, at: from, limit: to, newline: false, blank: true, tokens: [], comments: [])
+  mutable cursor = Cursor(
+    source: source,
+    at: from,
+    limit: to,
+    newline: false,
+    blank: true,
+    tokens: [],
+    comments: [],
+  )
   while cursor.at < cursor.limit {
     try step(mutable cursor)
   }

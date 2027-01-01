@@ -16,7 +16,12 @@ public type FakeReply { url: Text, status: Integer, body: Text, method: Text }
 /// A reply for `fake`. `*` stands for any URL or method.
 // A function and not field defaults: those would cost every program its
 // incremental build.
-public function fakeReply(url: Text, status: Integer = 200, body: Text = "", method: Text = "*"): FakeReply {
+public function fakeReply(
+  url: Text,
+  status: Integer = 200,
+  body: Text = "",
+  method: Text = "*",
+): FakeReply {
   return FakeReply(url: url, status: status, body: body, method: method)
 }
 
@@ -26,8 +31,7 @@ public native substitute function fake(replies: List<FakeReply>) uses network
 
 public native function get(url: Text): Response fails Error uses network
 
-public native function post(url: Text, body: Text): Response fails Error
-  uses network
+public native function post(url: Text, body: Text): Response fails Error uses network
 
 /// Any method, with headers. `timeout` is in milliseconds.
 public native function request(
@@ -44,15 +48,23 @@ public function reply(status: Integer, body: Text): Reply {
 
 /// A reply with `value` as its JSON body.
 public function jsonReply<T>(status: Integer, value: T): Reply {
-  return Reply(status: status, headers: { "content-type": "application/json" }, body: json.encode(value))
+  return Reply(
+    status: status,
+    headers: { "content-type": "application/json" },
+    body: json.encode(value),
+  )
 }
 
 /// Answers requests until the task it runs in is cancelled. A connection stays
 /// open for the next request, and a panic in `handler` answers 500.
 /// `timeout` is how long a client has to send a request, in milliseconds,
 /// rounded up to seconds.
-public native function serve(address: Text, port: Integer, handler: (Request) => Reply, timeout: Integer = 30000): Unit fails Error
-  uses listen
+public native function serve(
+  address: Text,
+  port: Integer,
+  handler: (Request) => Reply,
+  timeout: Integer = 30000,
+): Unit fails Error uses listen
 
 /// Like `serve`, over TLS with the certificate chain and private key in these
 /// PEM files.
