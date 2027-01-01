@@ -452,7 +452,8 @@ static Val child_read(Val handle, int which, bool by_line, int64_t limit, Val ti
         if (!done) {
             pump(child);
             Stream *stream = &child->streams[which];
-            char *from = stream->data.data + stream->taken;
+            /* Nothing was read yet: no buffer to point into. */
+            char *from = stream->data.data ? stream->data.data + stream->taken : "";
             size_t ready = stream->data.len - stream->taken;
             if (!by_line) {
                 if (ready) {
@@ -467,7 +468,9 @@ static Val child_read(Val handle, int which, bool by_line, int64_t limit, Val ti
                 size_t unsearched = stream->data.len - stream->searched;
                 char *newline = unsearched ? memchr(stream->data.data + stream->searched, '\n', unsearched) : 0;
                 size_t length = newline ? (size_t)(newline - from) : ready;
-                stream->searched = stream->data.len;
+                /* What has no newline need not be searched again; a newline left
+                 * for later must be found again. */
+                stream->searched = newline ? (size_t)(newline - stream->data.data) : stream->data.len;
                 if (length > (size_t)limit) {
                     why = "the line is longer than `limit`";
                     done = true;
@@ -479,8 +482,6 @@ static Val child_read(Val handle, int which, bool by_line, int64_t limit, Val ti
                     out = line_value(&line, newline != 0, &why);
                     done = true;
                 } else done = stream->fd < 0;
-                /* What was searched without a newline need not be searched again. */
-                if (!done) stream->searched = stream->data.len;
             }
             if (!done && full(&child->streams[!which])) {
                 why = "more than 64 MiB of the other stream is unread";
