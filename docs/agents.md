@@ -78,7 +78,7 @@ cold, no-op, edit, revert and test rebuild times.
 `rayline test` also caches pure test verdicts in `target/ray/test-cache`.
 Selection uses each test's transitive import cone: editing a module reruns its
 own tests and the tests of modules that import it, while unrelated pure tests
-stay cached. A test is pure when it declares no `uses` and its AST has no
+stay cached. A test is pure when it declares no `uses`, no `with` and its AST has no
 `parallel`; impure tests always run. Keys include the compiler build, test
 recipe, test name/ordinal, module identity and cone content hash. Only passes
 are stored, old verdicts are preserved so reverting is a hit, failures are never
@@ -89,26 +89,18 @@ refresh passes; `--no-cache` disables verdict reads, writes and selection. When
 every test is cached no binary is compiled or executed, and human output marks
 cached tests and adds the cached count to the summary.
 
-## 4. Run with fixtures
+## 4. Learn and look before writing
 
-External effects can be made deterministic with environment variables:
-
-| Variable | Meaning |
-|---|---|
-| `RAY_CLOCK` | Fixed `time.now()` in milliseconds since the Unix epoch |
-| `RAY_RANDOM_SEED` | Seed for a deterministic `random.integer` / `random.float` stream |
-| `RAY_HTTP_FIXTURES` | File of tab-separated `METHOD URL STATUS BODY` lines; `*` matches any method or URL |
-| `RAY_PARALLEL_LIMIT` | Maximum concurrent workers for `parallel` and `parallelMap` (default 32) |
-
-HTTP fixture example:
-
-```text
-GET	https://api.example.com/users/1	200	{"name":"Ada"}
-POST	*	503	unavailable
+```bash
+rayline guide              # the topics; `rayline guide testing` prints one
+rayline show load --callers
 ```
 
-When `RAY_HTTP_FIXTURES` is set, requests never touch the network. A request
-without a matching line fails with a normal `http.Error`.
+Tests replace the world in their header (`with http.fake(...)`,
+`time.fixed(...)`, `random.seeded(...)`, `environment.fake(...)`,
+`files.temporary(...)`); see SPEC.md. Environment variables cannot fake
+anything in a built program. `RAY_PARALLEL_LIMIT` bounds the workers of
+`parallel` and `parallelMap` (32 by default).
 
 ## 5. C FFI
 

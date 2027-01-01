@@ -25,7 +25,7 @@ function main() fails files.Error
 
 The order is always: parameters, `: Result`, `fails Error`, `uses permission, permission`. A function without a result omits `: Result`. `return` is explicit. There are only `import`, `type`, `function` and `test` at the top level. Comments are `//`.
 
-Keywords may name functions, fields and members after a dot: `function fail(...)` and `console.fail(...)` are names, while `fail Variant` keeps its meaning as a statement.
+Keywords may name functions, fields and members after a dot: `function fail(...)` and `console.error(...)` are names, while `fail Variant` keeps its meaning as a statement.
 
 ## Values
 
@@ -83,6 +83,17 @@ match find(id) {
 }
 ```
 
+A nominal number or text may add a condition every value holds:
+
+```ray
+type Month = Integer where self >= 1 and self <= 12
+
+june: Month = 6                     // a literal is judged when compiling
+next = Month(Integer(june) + 1)     // `Month?`
+```
+
+The condition sees only `self`: it declares no permissions and cannot fail. `Month(x)` gives `Month?`. A literal that does not hold it is an error, and so is one that cannot be judged when compiling. Compiling judges an Integer, Decimal, Float or Text literal (a text without interpolation) against a condition made of `self`, number and text literals, unary `-`, comparisons, `and`, `or`, `not`, `.length` of a text, and `+`, `-`, `%` on integers; a call such as `startsWith` is judged only when the program runs. JSON and database values are checked when read. Arithmetic gives the plain number, and a refined type is not a `Number` for a generic.
+
 ## Constants
 
 ```ray
@@ -105,7 +116,7 @@ shape.area()
 
 Two functions of a file may share a name when their first parameters are different types declared there, so that each type can have its own `area`. It is the only overloading: the first argument says which one is called, and as a value it has to be chosen with a lambda.
 
-A method on a number, such as `5.clamp(lowest: 0, highest: 3)`, is a function of `math`; numbers also have `toString()`, and the conversions `toDecimal()`, `toFloat()` and `toInteger()`.
+A method on a number, such as `5.clamp(lowest: 0, highest: 3)`, is a function of `math`. Numbers also have `toString()`; one numeric type becomes another only with `Integer(x)`, `Decimal(x)` and `Float(x)`.
 
 ## Interfaces
 
@@ -447,15 +458,47 @@ test "adds" {
 
 `expect` takes a condition, or a call followed by `fails Variant`.
 
+### Substitutes
+
+The header of a test may put substitutes in place of what it would touch:
+
+```ray
+test "an unknown user" with http.fake([http.fakeReply(url: "*", status: 404)]), time.fixed(time.Instant(0)) {
+  expect load("0") fails NotFound
+}
+```
+
+| Substitute | Effect |
+|---|---|
+| `http.fake(replies)` | requests take the first `http.fakeReply` matching method and URL; other connections stop the test |
+| `time.fixed(at)` | the clock starts at `at`; only `sleep` moves it, without waiting |
+| `random.seeded(seed)` | the same values for the same seed; `crypto` stays random |
+| `environment.fake(values)` | the only variables there are |
+| `files.temporary(contents)` | the test runs in a new directory with those files; only relative paths inside it work |
+
+Each allows the whole test the permission it stands in for. Nothing else may call them, so a built program cannot be given substitutes.
+
+### Generated values
+
+A test with parameters runs 100 times, stopping at the first failure and printing its values. Each case puts its substitutes in place again:
+
+```ray
+test "reversing twice changes nothing" (values: List<Integer>) {
+  expect values.reverse().reverse() == values
+}
+```
+
+Parameters are whatever can be read from JSON, and refined types keep their condition. The values are the same every run; `rayline test --seed n` gives others.
+
 ## Toolchain
 
-One binary: `rayline new | add | check | audit | test | run | build | format | doc | explain | hooks | lsp`. `test` selects affected tests automatically by content cones, `--only <name>` (repeatable) runs selected tests, `--all` and `--all-reaching` run every test, and `--no-cache` disables verdict caching.
+One binary: `rayline new | add | check | audit | test | run | build | format | doc | guide | show | explain | hooks | lsp`. `guide [topic]` prints a short card of the language; `show name [--callers]` prints a declaration with its body and who uses it. `test` selects affected tests automatically by content cones, `--only <name>` (repeatable) runs selected tests, `--all` and `--all-reaching` run every test, and `--no-cache` disables verdict caching.
 
 `audit [--json]` reports declared and required permissions, dynamic permission targets and differences with package allowances. `check --strict` adds warnings for unused parameters and `_`-named locals. `build --explain-cost` prints the static copy plan and `run --cost` reports the number of copies measured at run time. Builds cache verified artifacts, source fingerprints, full and stripped parsed ASTs, module interfaces and a per-recipe shard manifest, emit reachable functions only, and compile changed functions per shard through a content-addressed IR/object cache; body-only edits reuse unchanged shards and `check` loads stripped ASTs for unchanged modules. `--self-profile-json` reports phase timings and `RAYLINE_NO_CACHE=1` bypasses caches.
 
-Test verdicts live in `target/ray/test-cache`. A test is cacheable only when it declares no `uses` permission and its AST contains no `parallel`; its SHA-256 key covers the test name and ordinal, module identity, the compilation recipe, `ray_source::BUILD_ID` and the full content hash of its module plus every module reachable through imports. Only passes are stored, and verdicts from older content states are kept so reverting an edit is a cache hit; failures are never cached and remove the current verdict. Cached tests are reported as `cached`, all-cached runs do not compile or execute a binary, and impure tests always run. `--only` tests always execute, `--all`/`--all-reaching` ignore cached verdicts but refresh passes unless `--no-cache` or `RAYLINE_NO_CACHE=1` is set. Runtime filtering uses `RAY_TEST_FILTER_FILE` with binary-framed names; cached human output inserts `ok     <name> (cached)` lines and a `cached` summary count while otherwise preserving runtime output.
+Test verdicts live in `target/ray/test-cache`. A test is cacheable only when it declares no `uses` permission, no `with` substitutes and its AST contains no `parallel`; its SHA-256 key covers the test name and ordinal, module identity, the compilation recipe, `ray_source::BUILD_ID` and the full content hash of its module plus every module reachable through imports. Only passes are stored, and verdicts from older content states are kept so reverting an edit is a cache hit; failures are never cached and remove the current verdict. Cached tests are reported as `cached`, all-cached runs do not compile or execute a binary, and impure tests always run. `--only` tests always execute, `--all`/`--all-reaching` ignore cached verdicts but refresh passes unless `--no-cache` or `RAYLINE_NO_CACHE=1` is set. Runtime filtering uses `RAY_TEST_FILTER_FILE` with binary-framed names; cached human output inserts `ok     <name> (cached)` lines and a `cached` summary count while otherwise preserving runtime output.
 
-For deterministic tests, `RAY_CLOCK` fixes `time.now()`, `RAY_RANDOM_SEED` seeds random values, `RAY_HTTP_FIXTURES` serves tab-separated `METHOD URL STATUS BODY` responses, and `RAY_PARALLEL_LIMIT` bounds concurrent workers (32 by default).
+`RAY_PARALLEL_LIMIT` bounds concurrent workers (32 by default).
 
 `run` and `test` build with debug information: `gdb` and `lldb` stop at lines of `.ray` files, step through them, show the call stack and print locals (numbers, booleans and texts; other values as addresses). `build` leaves it out.
 
@@ -510,7 +553,7 @@ Conversions: `Text(x)`, `Integer(x)`, `Decimal(x)`, `Float(x)`. A nominal type i
 
 Without import: `range(start, end)`, without `end`. `console` is a library imported like any other: `import console`.
 
-`console.write(value)` writes a line on standard output, `console.warn(value)` writes a line on standard error after `warning: `, and `console.fail(value)` writes a line on standard error after `error: ` and continues executing. `console.readLine()` reads one line of standard input and returns `Text?`. They all need permission `console` and show any value as text.
+`console.write(value)` writes a line on standard output, `console.warn(value)` writes a line on standard error after `warning: `, and `console.error(value)` writes a line on standard error after `error: ` and continues executing. `console.readLine()` reads one line of standard input and returns `Text?`. They all need permission `console` and show any value as text.
 
 A `Decimal` shows without trailing zeros (`3.00` is `3`, `0.30` is `0.3`). A list shows as `[1, 2]`.
 
@@ -561,7 +604,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 
 | Library | Functions | Permission |
 |---|---|---|
-| `console` | `write(value)`, `warn(value)`, `fail(value)`, `readLine(): Text?` | `console` |
+| `console` | `write(value)`, `warn(value)`, `error(value)`, `readLine(): Text?` | `console` |
 | `files` | `read`, `readBytes`, `write(path:, content:)`, `writeBytes`, `append`, `copy(from:, to:)`, `exists`, `isDirectory`, `list`, `createDirectory`, `remove` | `files` |
 | `paths` | `join(first:, second:)`, `name`, `parent`, `extension`, `isAbsolute` | |
 | `http` | `get(url)`, `post(url:, body:)`, `request(method:, url:, body:, headers:, timeout:)` | `network` |
@@ -697,7 +740,7 @@ Database connection pools, certificates of your own for a PostgreSQL server.
 
 ## Known limits
 
-- `Decimal` keeps 6 decimal places and reaches about ±9.2 trillion.
+- `Decimal` keeps 18 decimal places and reaches about ±1.7 × 10²⁰. Each value is a counted object, so arithmetic on it costs an allocation.
 - `parallel` cancels cooperatively: network, files, processes and `clock.sleep` are interrupted; a pure computation loop is not.
 - `toUpperCase` and `toLowerCase` only change ASCII letters.
 - Recursion that is too deep ends the program with a message.
