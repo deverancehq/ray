@@ -1,4 +1,4 @@
-//! Who calls a function, and what it calls.
+//! Who calls a function and what it calls; which types are which interfaces.
 use crate::analysis::Analysis;
 use crate::features::navigation::symbol_at;
 use crate::workspace::Workspace;
@@ -106,4 +106,70 @@ pub fn outgoing(
             Some(CallHierarchyOutgoingCall { to: item(&analysis, callee)?, from_ranges })
         })
         .collect())
+}
+
+fn type_item(analysis: &Analysis, symbol: usize) -> Option<TypeHierarchyItem> {
+    let found = &analysis.index.symbols[symbol];
+    let at = found.definition.filter(|_| found.kind == Kind::Type)?;
+    let interface = found.detail.starts_with("interface ");
+    Some(TypeHierarchyItem {
+        name: found.name.clone(),
+        kind: if interface { SymbolKind::INTERFACE } else { SymbolKind::STRUCT },
+        tags: None,
+        detail: Some(found.detail.clone()),
+        uri: analysis.uri(at.file)?,
+        range: analysis.range(at),
+        selection_range: analysis.range(at),
+        data: None,
+    })
+}
+
+/// Offered for interfaces and the types that are one.
+pub fn prepare_types(
+    workspace: &mut Workspace,
+    params: TypeHierarchyPrepareParams,
+) -> Result<Option<Vec<TypeHierarchyItem>>, String> {
+    let Some((analysis, _, symbol)) = symbol_at(workspace, &params.text_document_position_params)? else {
+        return Ok(None);
+    };
+    let related = analysis.index.implements.iter().any(|p| p.0 == symbol || p.1 == symbol);
+    let item = type_item(&analysis, symbol).filter(|i| related || i.kind == SymbolKind::INTERFACE);
+    Ok(item.map(|i| vec![i]))
+}
+
+/// The interfaces a type is, or with `below` the types that are an interface.
+fn relatives(
+    workspace: &mut Workspace,
+    item: &TypeHierarchyItem,
+    below: bool,
+) -> Result<Vec<TypeHierarchyItem>, String> {
+    let position = TextDocumentPositionParams {
+        text_document: TextDocumentIdentifier { uri: item.uri.clone() },
+        position: item.selection_range.start,
+    };
+    let Some((analysis, _, symbol)) = symbol_at(workspace, &position)? else { return Ok(Vec::new()) };
+    Ok(analysis
+        .index
+        .implements
+        .iter()
+        .filter_map(|&(ty, interface)| match below {
+            true => (interface == symbol).then_some(ty),
+            false => (ty == symbol).then_some(interface),
+        })
+        .filter_map(|s| type_item(&analysis, s))
+        .collect())
+}
+
+pub fn supertypes(
+    workspace: &mut Workspace,
+    params: TypeHierarchySupertypesParams,
+) -> Result<Vec<TypeHierarchyItem>, String> {
+    relatives(workspace, &params.item, false)
+}
+
+pub fn subtypes(
+    workspace: &mut Workspace,
+    params: TypeHierarchySubtypesParams,
+) -> Result<Vec<TypeHierarchyItem>, String> {
+    relatives(workspace, &params.item, true)
 }

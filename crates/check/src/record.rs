@@ -268,27 +268,50 @@ fn method_symbols(env: &mut Env) {
     }
 }
 
+/// What answers what. Only once the bodies are checked: methods are matched to
+/// their implementers there.
+pub fn relations(env: &mut Env) {
+    relate_methods(env);
+    relate_types(env);
+}
+
 /// A method and what answers to it are renamed together.
 fn relate_methods(env: &mut Env) {
-    let pairs: Vec<(usize, usize)> = env
+    // By where they are written: instances of generics are functions and
+    // interfaces of their own.
+    let symbol = |span| env.index.as_ref()?.find(span, SymbolKind::Function);
+    let mut symbols: Vec<(usize, usize)> = env
         .interfaces
         .values()
         .flat_map(|i| i.methods.iter())
-        .flat_map(|m| m.answers.iter().map(move |&answer| (m.dispatcher, answer)))
+        .flat_map(|m| m.answers.iter().map(move |&answer| (m.name_span, answer)))
+        .filter_map(|(method, answer)| Some((symbol(method)?, symbol(env.program.functions[answer].span)?)))
         .collect();
-    let symbols: Vec<(usize, usize)> = pairs
-        .iter()
-        .filter_map(|(a, b)| Some((*env.function_symbols.get(a)?, *env.function_symbols.get(b)?)))
-        .collect();
+    symbols.sort_unstable();
+    symbols.dedup();
     if let Some(index) = env.indexing() {
         index.related = symbols;
+    }
+}
+
+/// Which type symbol is which interface; instances of a generic count as it.
+fn relate_types(env: &mut Env) {
+    let mut pairs: Vec<(usize, usize)> = env
+        .implements
+        .iter()
+        .flat_map(|(&ty, all)| all.iter().map(move |&interface| (ty, interface)))
+        .filter_map(|(ty, interface)| Some((env.type_symbol(ty)?, env.type_symbol(interface)?)))
+        .collect();
+    pairs.sort_unstable();
+    pairs.dedup();
+    if let Some(index) = env.indexing() {
+        index.implements = pairs;
     }
 }
 
 /// The names listed by each `import` point at what they name.
 fn imported_names(env: &mut Env) {
     method_symbols(env);
-    relate_methods(env);
     let listed: Vec<(usize, usize, String, Span)> =
         env.imported.iter().map(|((module, name), i)| (*module, i.target, name.clone(), i.span)).collect();
     for (_, target, name, span) in listed {

@@ -27,6 +27,21 @@ fn escape(bytes: &[u8]) -> String {
 }
 
 impl Module {
+    /// Puts the pretty-printer in the binary, where gdb looks for it.
+    pub fn debug_script(&mut self) {
+        if self.debug.is_none() {
+            return;
+        }
+        // Entry kind 4: a Python script held in the section, its name first.
+        let script = concat!("ray\n", include_str!("ray_debug.py"), "\0");
+        let bytes: Vec<String> = std::iter::once(4).chain(script.bytes()).map(|b| b.to_string()).collect();
+        self.globals.push_str("module asm \".pushsection .debug_gdb_scripts, \\22MS\\22,%progbits,1\"\n");
+        for line in bytes.chunks(32) {
+            let _ = writeln!(self.globals, "module asm \".byte {}\"", line.join(","));
+        }
+        self.globals.push_str("module asm \".popsection\"\n");
+    }
+
     pub fn global(&mut self, prefix: &str) -> String {
         self.next_global += 1;
         format!("@{prefix}.{}", self.next_global)

@@ -76,6 +76,8 @@ pub struct Index {
     /// Symbols that are one thing to rename: a method of an interface and the
     /// functions that answer to it.
     pub related: Vec<(usize, usize)>,
+    /// A type and an interface it says it is.
+    pub implements: Vec<(usize, usize)>,
     by_definition: HashMap<(Span, SymbolKind), usize>,
     builtins: HashMap<String, usize>,
 }
