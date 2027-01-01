@@ -73,7 +73,7 @@ fn content_hash(bytes: &[u8]) -> String {
 }
 
 fn stat_path(root: &Path) -> PathBuf {
-    root.join("target/ray/source-stat")
+    root.join("build/source-stat")
 }
 
 fn read_stat(root: &Path) -> HashMap<(usize, String), StatEntry> {

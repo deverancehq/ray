@@ -156,7 +156,7 @@ fn artifact_cache_skips_check_codegen_and_clang() {
         let output = std::process::Command::new(sandbox.path.join(binary)).output().expect("run");
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
-    assert_eq!(run("target/ray/release/demo"), "one\n");
+    assert_eq!(run("build/release/demo"), "one\n");
 
     let again = sandbox.rayline(".", &["build", "--self-profile-json"]);
     assert!(again.status.success(), "{}", text(&again));
@@ -168,13 +168,13 @@ fn artifact_cache_skips_check_codegen_and_clang() {
     let edited = sandbox.rayline(".", &["build", "--self-profile-json"]);
     assert!(edited.status.success(), "{}", text(&edited));
     assert_eq!(profile(&edited)["metrics"]["artifact_hit"], 0);
-    assert_eq!(run("target/ray/release/demo"), "two\n");
+    assert_eq!(run("build/release/demo"), "two\n");
 
     sandbox.write("source/main.ray", &source("one"));
     let reverted = sandbox.rayline(".", &["build", "--self-profile-json"]);
     assert!(reverted.status.success(), "{}", text(&reverted));
     assert_eq!(profile(&reverted)["metrics"]["artifact_hit"], 1);
-    assert_eq!(run("target/ray/release/demo"), "one\n");
+    assert_eq!(run("build/release/demo"), "one\n");
 
     let bypass = sandbox.rayline_with(".", &["build", "--self-profile-json"], &[("RAYLINE_NO_CACHE", "1")]);
     assert!(bypass.status.success(), "{}", text(&bypass));
@@ -198,7 +198,7 @@ fn shard_object_cache_reuses_unchanged_functions() {
     assert!(first["metrics"]["shards"].as_i64().is_some_and(|n| n > 1), "{first}");
     assert!(first["metrics"]["object_misses"].as_i64().is_some_and(|n| n > 0), "{first}");
     let binary_output = |output: &std::process::Output| {
-        let run = std::process::Command::new(sandbox.path.join("target/ray/release/demo")).output().expect("run");
+        let run = std::process::Command::new(sandbox.path.join("build/release/demo")).output().expect("run");
         (output.status.success(), String::from_utf8_lossy(&run.stdout).into_owned())
     };
     assert_eq!(binary_output(&built), (true, "a\nb\n".into()));
@@ -222,7 +222,7 @@ fn manifest_incremental_build_and_structural_fallback() {
     sandbox.write("source/math.ray", &math("x * 2"));
     sandbox.write("source/main.ray", main);
     let env = [("RAYLINE_SHARD_SIZE", "1")];
-    let binary = sandbox.path.join("target/ray/release/demo");
+    let binary = sandbox.path.join("build/release/demo");
     let build = |expected: &str, edit: &dyn Fn(&std::process::Output) -> Value| {
         let output = sandbox.rayline_with(".", &["build", "--self-profile-json"], &env);
         assert!(output.status.success(), "{}", text(&output));
@@ -308,7 +308,7 @@ fn checking_on_threads_gives_the_serial_result() {
     let threads = [("RAYLINE_PARALLEL_CHECK", "1")];
     let built = sandbox.rayline_with(".", &["build"], &threads);
     assert!(built.status.success(), "{}", text(&built));
-    let run = std::process::Command::new(sandbox.path.join("target/ray/release/demo")).output().expect("run");
+    let run = std::process::Command::new(sandbox.path.join("build/release/demo")).output().expect("run");
     assert_eq!(String::from_utf8_lossy(&run.stdout), "93\n");
 
     sandbox.write("source/main.ray", &source.replace("return sum", "return missing"));
@@ -335,5 +335,5 @@ fn testing_a_file_of_a_project_builds_with_the_project() {
         assert!(tested.status.success(), "{}", text(&tested));
         assert!(text(&tested).contains("1 passed, 0 failed"), "{}", text(&tested));
     }
-    assert!(!sandbox.path.join("source/functions/target").exists());
+    assert!(!sandbox.path.join("source/functions/build").exists());
 }

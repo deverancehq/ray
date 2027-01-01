@@ -24,7 +24,7 @@ pub struct Prepared {
 
 impl Prepared {
     pub fn output_path(&self, kind: &str) -> PathBuf {
-        self.root.join("target/ray").join(kind).join(&self.name)
+        self.root.join("build").join(kind).join(&self.name)
     }
 
     pub fn open(self) -> Result<Target, String> {

@@ -59,7 +59,7 @@ Useful variables: `RAYLINE_CACHE`, `RAYLINE_SANITIZE`, `RAY_LEAKCHECK`,
 `RAYLINE_NO_CACHE=1` to force a full rebuild, and `--self-profile-json` for
 phase timings. Projects also keep source fingerprints, full and stripped AST
 caches, module interface hashes and per-recipe build manifests under
-`target/ray/`: unchanged commands avoid parsing, `check` loads stripped ASTs
+`build/`: unchanged commands avoid parsing, `check` loads stripped ASTs
 for unchanged modules, and body-only edits reuse the previous shard layout and
 recompile only the affected shards. Release builds use per-shard native objects
 for fast relinks.

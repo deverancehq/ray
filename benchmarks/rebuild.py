@@ -75,7 +75,7 @@ def bench(rayline, work, env, label):
     cases["revert"] = reverts
     cases["test"] = tests
     # Test verdict cache: cold, cached no-op and test after an edit.
-    shutil.rmtree(project / "target/ray/test-cache", ignore_errors=True)
+    shutil.rmtree(project / "build/test-cache", ignore_errors=True)
     cases["test_cold"] = [test()]
     cases["test_cached"] = [test() for _ in range(RUNS)]
     test_edits = []

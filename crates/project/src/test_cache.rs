@@ -201,7 +201,7 @@ fn expr_parallel(expr: &ast::Expr) -> bool {
 
 /// The verdict cache path below the target root.
 pub fn verdicts_path(root: &Path) -> PathBuf {
-    root.join("target/ray/test-cache")
+    root.join("build/test-cache")
 }
 
 fn valid_key(line: &str) -> bool {
@@ -257,7 +257,7 @@ struct Snapshot {
 }
 
 fn snapshot_path(root: &Path) -> PathBuf {
-    root.join("target/ray/test-state")
+    root.join("build/test-state")
 }
 
 fn verdict_digest(root: &Path) -> Option<String> {

@@ -136,7 +136,7 @@ fn apply(target: &compiler::Target, diagnostics: &[Diagnostic]) -> Result<bool, 
 const STATE_VERSION: &str = "# rayline-check-state-v1";
 
 fn state_path(root: &std::path::Path) -> PathBuf {
-    root.join("target/ray/check-state")
+    root.join("build/check-state")
 }
 
 fn load_state(root: &std::path::Path, fingerprint: &str, strict: bool) -> Option<usize> {

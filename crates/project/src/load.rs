@@ -304,7 +304,7 @@ const PARSE_CACHE_VERSION: &[u8] = b"rayline-parse-cache-v1";
 const SLIM_CACHE_VERSION: &[u8] = b"rayline-parse-cache-v1-slim";
 
 fn parse_cache_directory(root: &Path) -> PathBuf {
-    root.join("target/ray/parse-cache")
+    root.join("build/parse-cache")
 }
 
 fn versioned_key(version: &[u8], file: u32, source: &str) -> String {

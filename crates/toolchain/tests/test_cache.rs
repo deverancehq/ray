@@ -47,14 +47,14 @@ fn pure_tests_cache_by_transitive_content_cone() {
     assert_eq!(statuses(&first), status_map(&[("a", "passed"), ("b", "passed"), ("c", "passed")]), "{first}");
 
     // All cached: no compile and no process run.
-    let binary = sandbox.path.join("target/ray/test/demo");
+    let binary = sandbox.path.join("build/test/demo");
     std::fs::remove_file(&binary).expect("remove test binary");
     let (ok, second, full) = run_json(&sandbox, &["test", "--json"]);
     assert!(ok, "{full}");
     assert_eq!(statuses(&second), status_map(&[("a", "cached"), ("b", "cached"), ("c", "cached")]), "{second}");
     assert_eq!(second["output"], "", "{second}");
     assert!(!binary.exists(), "cached run must not compile or restore the binary");
-    let cache = sandbox.path.join("target/ray/test-cache");
+    let cache = sandbox.path.join("build/test-cache");
     let content = std::fs::read_to_string(&cache).expect("verdict cache");
     assert!(content.starts_with("rayline-test-cache-v1\n"), "{content}");
 
@@ -101,7 +101,7 @@ fn impure_console_and_parallel_tests_always_run() {
 fn failing_tests_are_never_cached_and_fixes_are() {
     let sandbox = Sandbox::new("test-cache-failure");
     sandbox.write("main.ray", "test \"fails\" {\n  expect 1 == 2\n}\n");
-    let cache = sandbox.path.join("target/ray/test-cache");
+    let cache = sandbox.path.join("build/test-cache");
 
     let (ok, first, full) = run_json(&sandbox, &["test", "--json", "main.ray"]);
     assert!(!ok, "{full}");
@@ -141,7 +141,7 @@ fn all_no_cache_and_only_flags() {
         "main.ray",
         "test \"one\" {\n  expect 1 == 1\n}\n\ntest \"two\" {\n  expect 2 == 2\n}\n\ntest \"three\" {\n  expect 3 == 3\n}\n",
     );
-    let cache = sandbox.path.join("target/ray/test-cache");
+    let cache = sandbox.path.join("build/test-cache");
 
     let (ok, no_cache, full) = run_json(&sandbox, &["test", "--json", "--no-cache", "main.ray"]);
     assert!(ok, "{full}");
@@ -202,7 +202,7 @@ fn runtime_filter_runs_only_selected_tests_and_cleans_up() {
     assert!(ok, "{full}");
     assert_eq!(statuses(&value), status_map(&[("chosen", "passed")]), "{value}");
     assert_eq!(value["tests"].as_array().expect("tests").len(), 1, "{value}");
-    let directory = sandbox.path.join("target/ray/test");
+    let directory = sandbox.path.join("build/test");
     if let Ok(entries) = std::fs::read_dir(&directory) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();

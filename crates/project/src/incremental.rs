@@ -91,7 +91,7 @@ pub struct ModuleHashes {
 }
 
 fn face_path(root: &Path) -> PathBuf {
-    root.join("target/ray/interface-cache")
+    root.join("build/interface-cache")
 }
 
 /// Content hash used by the interface cache (compiler + source text).
@@ -219,7 +219,7 @@ pub struct Incremental {
 impl Incremental {
     /// Marks the unchanged modules of `loaded`.
     pub fn plan(root: &Path, loaded: &mut Loaded) -> Self {
-        let file = root.join("target/ray/check-cache");
+        let file = root.join("build/check-cache");
         let raw = std::fs::read_to_string(&file).unwrap_or_default();
         let previous: BTreeMap<String, String> = raw
             .lines()

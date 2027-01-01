@@ -31,7 +31,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let manifest = format!("[package]\nname = \"{package}\"\nversion = \"0.1.0\"\n\n[hooks]\npre-commit = [\"format --check\", \"check\"]\npre-push = [\"test\"]\n");
     std::fs::write(directory.join(ray_project::MANIFEST), manifest).map_err(io)?;
     std::fs::write(directory.join("source/main.ray"), MAIN).map_err(io)?;
-    std::fs::write(directory.join(".gitignore"), "target/\n").map_err(io)?;
+    std::fs::write(directory.join(".gitignore"), "/build/\n").map_err(io)?;
     println!("created {name}; try `cd {name}` and `rayline run`");
     Ok(ExitCode::SUCCESS)
 }

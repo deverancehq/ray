@@ -22,7 +22,9 @@ pub fn files(directory: &Path) -> Result<Vec<PathBuf>> {
             let entry = entry.map_err(|e| e.to_string())?;
             let path = entry.path();
             let kind = entry.file_type().map_err(|e| e.to_string())?;
-            if matches!(entry.file_name().to_str(), Some(".git" | "target")) {
+            // `build/` only at the top: a module may carry that name.
+            let output = current == directory && entry.file_name() == "build";
+            if output || matches!(entry.file_name().to_str(), Some(".git" | "target")) {
                 continue;
             }
             if kind.is_symlink() {

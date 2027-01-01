@@ -30,7 +30,7 @@ pub fn key(target: &Target, recipe: &str) -> String {
 }
 
 fn directory(root: &Path) -> PathBuf {
-    root.join("target/ray/artifacts")
+    root.join("build/artifacts")
 }
 
 fn digest(path: &Path) -> Option<String> {

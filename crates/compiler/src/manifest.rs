@@ -157,7 +157,7 @@ fn manifest_path(root: &Path, recipe: &str, shard_size: usize, target: &str) -> 
     hash_part(&mut hash, recipe.as_bytes());
     hash_part(&mut hash, target.as_bytes());
     hash.update((shard_size as u64).to_le_bytes());
-    root.join("target/ray/manifests").join(format!("{}.bin", hex(hash)))
+    root.join("build/manifests").join(format!("{}.bin", hex(hash)))
 }
 
 fn save_path(path: &Path, manifest: &Manifest) {

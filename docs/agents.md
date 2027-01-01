@@ -26,7 +26,7 @@ use a non-zero exit status.
 ```json
 { "ok": true, "diagnostics": [] }
 { "ok": false, "diagnostics": [ { "code": "type", "file": "main.ray", "line": 4, "column": 3 } ] }
-{ "ok": true, "diagnostics": [], "output": "target/ray/release/app" }
+{ "ok": true, "diagnostics": [], "output": "build/release/app" }
 { "ok": true, "diagnostics": [], "tests": [ { "name": "adds", "status": "cached", "message": "" } ] }
 { "ok": true, "diagnostics": [], "exitCode": 0, "stdout": "hi\n", "stderr": "" }
 ```
@@ -75,7 +75,7 @@ untouched shards after body-only edits (falling back to a full build when
 structure, generics, defaults or calls change). `benchmarks/rebuild.py` measures
 cold, no-op, edit, revert and test rebuild times.
 
-`rayline test` also caches pure test verdicts in `target/ray/test-cache`.
+`rayline test` also caches pure test verdicts in `build/test-cache`.
 Selection uses each test's transitive import cone: editing a module reruns its
 own tests and the tests of modules that import it, while unrelated pure tests
 stay cached. A test is pure when it declares no `uses`, no `with` and its AST has no
