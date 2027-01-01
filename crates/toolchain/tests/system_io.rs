@@ -251,12 +251,15 @@ fn no_child_outlives_the_program() {
         );
         let mut program =
             Command::new(binary).env("RAY_LEAKCHECK", "1").stdout(Stdio::piped()).spawn().expect("run the program");
+        let started = Instant::now();
         let mut out = program.stdout.take().expect("stdout");
         let mut pid = Vec::new();
         let mut byte = [0];
         while out.read(&mut byte).expect("pid") == 1 && byte[0] != b'\n' {
             pid.push(byte[0]);
         }
+        // Otherwise the output only arrived because the child ended on its own.
+        assert!(started.elapsed() < Duration::from_secs(60), "{ending}: output stayed buffered");
         if status.is_none() {
             signal(&program, "-TERM");
         }

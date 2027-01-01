@@ -443,6 +443,7 @@ static Val child_read(Val handle, int which, bool by_line, int64_t limit, Val ti
     Child *child = PTR(Child, handle);
     if (!limit_valid(limit)) return ray_error(LIMIT_MESSAGE, error);
     int64_t deadline = deadline_of(timeout);
+    fflush(stdout); /* what was written must show before the wait */
     for (;;) {
         if (ray_cancelled()) return ray_error(CANCELLED, error);
         pthread_mutex_lock(&child->lock);
@@ -577,6 +578,7 @@ Val ray_process_closeInput(Val handle) {
 Val ray_process_wait(Val handle, Val timeout, Val *error) {
     Child *child = PTR(Child, handle);
     int64_t deadline = deadline_of(timeout);
+    fflush(stdout);
     for (;;) {
         if (ray_cancelled()) return ray_error(CANCELLED, error);
         pthread_mutex_lock(&child->lock);
