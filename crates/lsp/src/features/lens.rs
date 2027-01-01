@@ -17,7 +17,7 @@ pub fn lenses(workspace: &mut Workspace, params: CodeLensParams) -> Result<Vec<C
     let mut out = Vec::new();
     for item in items {
         match &item.kind {
-            ItemKind::Test(f) if !f.name.starts_with(ray_check::EXAMPLE) => {
+            ItemKind::Test(f) if !f.name.starts_with([ray_check::EXAMPLE, ray_check::BENCHMARK]) => {
                 let range = analysis.range(f.name_span);
                 let name = serde_json::Value::String(f.name.clone());
                 out.push(lens(range, "$(beaker) Run test".into(), "rayline.test", vec![argument.clone(), name]));

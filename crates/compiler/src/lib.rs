@@ -7,8 +7,11 @@ mod objects;
 pub mod profile;
 mod shards;
 
-pub use driver::{compile, compile_with, restore_artifact, restore_prepared, Profile};
+pub use driver::{
+    compile, compile_instrumented, compile_with, restore_artifact, restore_prepared, Instrument, Profile,
+};
 pub use frontend::{check, check_with, diagnose, open, prepare_at, prepare_project, project, report, Prepared, Target};
+pub use ray_check::BENCHMARK;
 pub use ray_check::{AuditDynamic, AuditFunction, AuditPackage, AuditReport};
 pub use ray_codegen::Entry;
 

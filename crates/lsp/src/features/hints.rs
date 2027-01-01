@@ -42,8 +42,13 @@ pub fn hints(workspace: &mut Workspace, params: InlayHintParams) -> Result<Vec<I
     let items = analysis.module_of(file).map(|m| m.ast.items.as_slice()).unwrap_or_default();
     for item in items {
         let (what, name) = match &item.kind {
-            ItemKind::Function(f) => ("function", &f.name),
-            ItemKind::Test(f) if !f.name.starts_with(ray_check::EXAMPLE) => ("test", &f.name),
+            ItemKind::Function(f) => ("function", f.name.as_str()),
+            ItemKind::Test(f) if !f.name.starts_with(ray_check::EXAMPLE) => {
+                match f.name.strip_prefix(ray_check::BENCHMARK) {
+                    Some(name) => ("benchmark", name),
+                    None => ("test", f.name.as_str()),
+                }
+            }
             _ => continue,
         };
         let lines = text::range(&source, item.span.start as usize, item.span.end as usize);

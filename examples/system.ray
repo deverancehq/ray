@@ -1,0 +1,61 @@
+// Files by parts, a process to talk to, and keys one at a time.
+//
+// Each run adds a line to `system.log`.
+//
+//   rayline run examples/system.ray
+import console
+import files
+import process
+import terminal
+
+function record(path: Text) fails files.Error uses console, files {
+  log = try files.openAppend(path)
+  try log.writeLine("started")
+
+  lines = try files.open(path)
+  mutable count = 0
+  mutable line = try lines.readLine()
+  while line != none {
+    count = count + 1
+    line = try lines.readLine()
+  }
+  console.write("{path} has {count} lines")
+}
+
+// `sort` answers only once its input ends; `timeout` keeps this from hanging.
+function sorted(words: List<Text>) fails process.Error uses console, process("sort") {
+  child = try process.start("sort")
+  for word in words {
+    try child.writeLine(word)
+  }
+  child.closeInput()
+  mutable line = try child.readLine(timeout: 5000)
+  while line != none {
+    console.write(line or "")
+    line = try child.readLine(timeout: 5000)
+  }
+  status = try child.wait()
+  console.write("sort ended with {status or -1}")
+}
+
+function keys() fails terminal.Error uses console {
+  raw = try terminal.raw()
+  size = try terminal.size()
+  console.write("{size.columns} x {size.rows}: press keys, q to leave")
+  mutable done = false
+  while not done {
+    match try raw.readKey() {
+      key: terminal.Key => {
+        console.write(key)
+        done = key == terminal.Character("q")
+      }
+      none => {}
+    }
+  }
+}
+
+function main() uses console, files, process {
+  record("system.log") or error => console.error(error.message)
+  sorted(["pear", "apple", "fig"]) or error => console.error(error.message)
+  keys() or error => console.warn(error.message)
+}

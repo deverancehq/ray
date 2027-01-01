@@ -11,6 +11,8 @@ pub struct Emitter<'a> {
     pub module: &'a mut Module,
     pub location: &'a (dyn Fn(Span) -> String + Sync),
     pub position: Option<crate::debug::Position<'a>>,
+    /// Statements mark their line as run.
+    pub cover: Option<crate::Cover<'a>>,
     pub descriptors: HashMap<Type, String>,
     pub c_descriptors: HashMap<ray_hir::CType, String>,
     /// Count copies at run time through `ray_retain`.

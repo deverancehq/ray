@@ -163,3 +163,6 @@ a literal such as `19.99` is one. `Float` is for speed. They do not mix:
 - `rayline audit` what the program can touch.
 - `rayline explain <code>` the rule behind an error.
 - `rayline test`, `rayline run`, `rayline build`, `rayline format`.
+- `rayline test --coverage` lines no test runs.
+- `rayline bench` times `benchmark "name" { ... }` blocks (in `cart.bench.ray`).
+- `rayline profile` CPU time by function and line, through Linux `perf`.

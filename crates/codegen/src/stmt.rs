@@ -20,7 +20,36 @@ impl Lowering<'_, '_> {
         }
     }
 
+    fn count(&mut self, stmt: &Stmt) {
+        let Some(cover) = self.emitter.cover else { return };
+        if self.mode == Mode::Test {
+            return;
+        }
+        // `break`, `continue` and a bare `return` have no place of their own.
+        let span = match stmt {
+            Stmt::Let { value, .. } | Stmt::Assign { value, .. } | Stmt::Push { value, .. } => value.span,
+            Stmt::Remove { key, .. } => key.span,
+            Stmt::Expr(e) | Stmt::Fail(e) | Stmt::Return(Some(e)) => e.span,
+            Stmt::If { cond, .. } | Stmt::While { cond, .. } => cond.span,
+            Stmt::ForRange { start, .. } => start.span,
+            Stmt::ForList { list, .. } => list.span,
+            Stmt::MatchUnion { subject, .. }
+            | Stmt::MatchOptional { subject, .. }
+            | Stmt::MatchLiteral { subject, .. } => subject.span,
+            Stmt::MatchResult { call, .. } => call.span,
+            _ => return,
+        };
+        if span == Span::default() {
+            return;
+        }
+        if let Some((file, line)) = cover(span) {
+            let hit = self.emitter.module.line_counter(&file, line);
+            self.body.line(format!("store atomic i8 1, ptr {hit} unordered, align 1"));
+        }
+    }
+
     pub fn stmt(&mut self, stmt: &Stmt) {
+        self.count(stmt);
         match stmt {
             Stmt::Let { local, value } => {
                 let v = self.value(value);

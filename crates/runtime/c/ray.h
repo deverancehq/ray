@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <sys/types.h>
 
 typedef int64_t Val;
 
@@ -29,6 +30,10 @@ struct RayType {
     /* The `where` of a refined type; null otherwise. */
     int64_t (*valid)(Val);
 };
+
+/* The `cursor` of an empty text that holds a function after its bytes, for
+ * `http.stream`; forgetting the text releases it. */
+#define RAY_PARKED INT64_MAX
 
 /* `len` counts bytes. `characters` is -1 until asked for; `cursor` remembers a
  * place of a text that is not ASCII, as `character << 32 | byte`; in a long one
@@ -189,6 +194,13 @@ extern bool ray_panic_captured;
 _Noreturn void ray_permission_denied(const char *permission, const char *what, const char *value, const char *at);
 
 /* system.c */
+Val ray_file_error(Val path, const char *message, Val *error);
+/* The path to open after a permission check; `*held` is to be closed after. */
+const char *ray_use_path(Val path, int *held, char *buffer, size_t size);
+const char *ray_spawn(Val program, Val arguments, int input, int output, int errors, pid_t *pid);
+/* stream.c: restores the terminal and kills the processes left. */
+void ray_leave_system(void);
+void ray_end_signal(int number);
 void ray_guard_stack(void);
 void ray_cost_enable(void);
 void ray_cost_report(void);

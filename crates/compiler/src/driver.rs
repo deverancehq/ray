@@ -174,7 +174,7 @@ pub fn compile_with(
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", output.display()))?;
     }
-    let result = if sharded {
+    if sharded {
         let hashes = profile::time("hashes", || ray_project::module_hashes(&target.root, &target.loaded));
         let keys = profile::time("shard_keys", || {
             crate::shards::Keys::new(
@@ -292,44 +292,126 @@ pub fn compile_with(
                 &groups,
             );
         }
-        result
+        if !result.status.success() {
+            return Err(format!(
+                "clang rejected the generated code; this is a Rayline bug ({}):\n{}",
+                output.display(),
+                String::from_utf8_lossy(&result.stderr)
+            ));
+        }
     } else {
         let ir = profile::time("codegen", || ray_codegen::emit_with_cost(&program, entry, &location, debugging, cost));
         profile::metric("shards", 1);
         profile::metric("ir_bytes", ir.len() as i64);
-        let source = output.with_extension("ll");
-        let io = |e: std::io::Error| format!("{}: {e}", source.display());
-        profile::time("write_ir", || std::fs::write(&source, ir)).map_err(io)?;
-        let mut clang = Command::new("clang");
-        clang
-            .args(optimisation)
-            .arg("-Wno-override-module")
-            .args(sanitize)
-            .arg(&source)
-            .args(["-x", "none"])
-            .args(&runtime)
-            .args(ray_runtime::LIBRARIES);
-        add_links(&mut clang, &links);
-        let result = profile::time("clang", || clang.arg("-o").arg(output).output())
-            .map_err(|e| format!("could not run clang (is it installed?): {e}"))?;
-        if !result.status.success() {
-            return Err(format!(
-                "clang rejected the generated code; this is a Rayline bug ({}):\n{}",
-                source.display(),
-                String::from_utf8_lossy(&result.stderr)
-            ));
-        }
-        result
-    };
-    if !result.status.success() {
-        return Err(format!(
-            "clang rejected the generated code; this is a Rayline bug ({}):\n{}",
-            output.display(),
-            String::from_utf8_lossy(&result.stderr)
-        ));
+        link_module(ir, &[optimisation, sanitize].concat(), &runtime, &links, output)?;
     }
     profile::time("artifact_store", || artifact::store(target, &key, output));
     Ok(true)
+}
+
+/// Links one module of IR with the runtime.
+fn link_module(
+    ir: String,
+    flags: &[&str],
+    runtime: &[std::path::PathBuf],
+    links: &[String],
+    output: &Path,
+) -> Result<(), String> {
+    let source = output.with_extension("ll");
+    let io = |e: std::io::Error| format!("{}: {e}", source.display());
+    profile::time("write_ir", || std::fs::write(&source, ir)).map_err(io)?;
+    let mut clang = Command::new("clang");
+    clang
+        .args(flags)
+        .arg("-Wno-override-module")
+        .arg(&source)
+        .args(["-x", "none"])
+        .args(runtime)
+        .args(ray_runtime::LIBRARIES);
+    add_links(&mut clang, links);
+    let result = profile::time("clang", || clang.arg("-o").arg(output).output())
+        .map_err(|e| format!("could not run clang (is it installed?): {e}"))?;
+    if !result.status.success() {
+        return Err(format!(
+            "clang rejected the generated code; this is a Rayline bug ({}):\n{}",
+            source.display(),
+            String::from_utf8_lossy(&result.stderr)
+        ));
+    }
+    Ok(())
+}
+
+/// A build that observes the program; it is whole and never cached.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Instrument {
+    /// Tests that record which lines of the project ran.
+    Coverage,
+    /// The optimised program with the lines of its source.
+    Profile,
+}
+
+/// Builds `output`, and gives the name and file of each function `ray.N` of it.
+/// `None` after printing diagnostics.
+pub fn compile_instrumented(
+    target: &Target,
+    instrument: Instrument,
+    output: &Path,
+) -> Result<Option<Vec<(String, String)>>, String> {
+    let (entry, profile) = match instrument {
+        Instrument::Coverage => (Entry::Tests, Profile::Debug),
+        Instrument::Profile => (Entry::Main, Profile::Release),
+    };
+    let (program, diagnostics) = frontend::check(&target.loaded);
+    let Some(program) = program else {
+        frontend::report(&target.loaded.map, &diagnostics);
+        return Ok(None);
+    };
+    if entry == Entry::Main && program.main.is_none() {
+        return Err("there is no `function main()` in source/main.ray".into());
+    }
+    let map = &target.loaded.map;
+    let path = |span: ray_source::Span| map.file(span.file).path.display().to_string();
+    let location = |span: ray_source::Span| format!("{}:{}", path(span), map.position(span).0);
+    let position = |span: ray_source::Span| {
+        let (line, column) = map.position(span);
+        (path(span), line as u32, column as u32)
+    };
+    // The project's own code, without its tests and benchmarks.
+    let input = &target.loaded.input;
+    let own: std::collections::HashSet<u32> = input
+        .modules
+        .iter()
+        .filter(|m| input.packages[m.package].tests)
+        .filter(|m| !m.path.last().is_some_and(|name| name.ends_with(".test") || name.ends_with(".bench")))
+        .map(|m| m.file)
+        .collect();
+    let counted = |span: ray_source::Span| own.contains(&span.file).then(|| (path(span), map.position(span).0 as u32));
+    let coverage = instrument == Instrument::Coverage;
+    let extra: Vec<usize> = if coverage {
+        (0..program.functions.len())
+            .filter(|&index| {
+                let span = program.functions[index].span;
+                span != ray_source::Span::default()
+                    && own.contains(&span.file)
+                    && !program.tests.iter().any(|test| test.function == index)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let cover = coverage.then_some(&counted as ray_codegen::Cover);
+    let ir = profile::time("codegen", || {
+        ray_codegen::emit_instrumented(&program, entry, &location, &position, &extra, cover)
+    });
+    let (optimisation, runtime_flags) = profile_flags(profile);
+    let sanitize = sanitize_flags();
+    let cache = ray_project::cache_directory()?;
+    let runtime = profile::time("runtime", || ray_runtime::objects(&cache, &[runtime_flags, sanitize].concat()))?;
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", output.display()))?;
+    }
+    link_module(ir, &[optimisation, sanitize].concat(), &runtime, &program.links, output)?;
+    Ok(Some(program.functions.iter().map(|f| (f.name.clone(), path(f.span))).collect()))
 }
 
 fn add_links(clang: &mut Command, links: &[String]) {

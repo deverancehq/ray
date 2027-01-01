@@ -1,4 +1,21 @@
 # Changelog
+## 0.5.0 - 2027-01-01
+
+### Features
+
+- toolchain: add benchmarks, line coverage and profiling
+- postgres: add a connection pool and custom TLS certificates
+- http: send and receive bodies in parts, with server-sent events
+- system: read files by parts, talk to processes and read keys
+
+### Fixes
+
+- http: send 100 Continue before the head of a streamed reply
+- http: accept a chunk line end split between reads
+- process: keep a newline found in a line longer than the limit
+- process: do not offset the null buffer of a stream nothing was read from
+- http: carry the writer of a streamed reply inside the reply
+
 ## 0.4.0 - 2027-01-01
 
 ### Features
