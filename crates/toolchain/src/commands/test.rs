@@ -194,6 +194,22 @@ fn selects(wanted: &str, name: &str) -> bool {
     name.strip_prefix(wanted).is_some_and(|rest| rest.is_empty() || rest.starts_with(": "))
 }
 
+/// The project whose `source/` holds `file`, with the file and its other half:
+/// `x.ray` goes with `x.test.ray`.
+fn in_project(file: &Path) -> Option<(PathBuf, [PathBuf; 2])> {
+    let file = file.canonicalize().ok()?;
+    let root = ray_project::find_root(file.parent()?)?;
+    if !file.starts_with(root.join("source")) {
+        return None;
+    }
+    let name = file.file_name()?.to_str()?;
+    let other = match name.strip_suffix(".test.ray") {
+        Some(stem) => file.with_file_name(format!("{stem}.ray")),
+        None => file.with_extension("test.ray"),
+    };
+    Some((root, [file, other]))
+}
+
 pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let options = parse(args)?;
     let recipe = test_cache::recipe();
@@ -233,6 +249,12 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         }
         prepared = Some(project);
     }
+    // A file of a project is built with it; only its tests and those of its
+    // other half run.
+    let inside = options.file.as_deref().and_then(in_project);
+    if let Some((root, _)) = &inside {
+        prepared = Some(ray_compiler::prepare_at(root.clone())?);
+    }
     let target = match prepared {
         Some(project) => ray_compiler::profile::time("load", || project.open())?,
         None => open(options.file.as_deref())?,
@@ -262,8 +284,14 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         Some(options.only.iter().cloned().collect())
     };
 
+    let wanted = |info: &TestInfo| {
+        let Some((_, files)) = &inside else { return true };
+        let file = target.loaded.input.modules[info.module].file;
+        target.loaded.map.file(file).path.canonicalize().is_ok_and(|path| files.contains(&path))
+    };
     let considered: Vec<&TestInfo> = infos
         .iter()
+        .filter(|info| wanted(info))
         .filter(|info| only.as_ref().is_none_or(|names| names.iter().any(|n| selects(n, &info.name))))
         .collect();
     let mut verdicts = if no_cache { BTreeSet::new() } else { test_cache::load_verdicts(&target.root) };

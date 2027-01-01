@@ -317,3 +317,23 @@ fn checking_on_threads_gives_the_serial_result() {
     assert!(!parallel.status.success(), "{}", text(&parallel));
     assert_eq!(text(&serial), text(&parallel));
 }
+
+#[test]
+fn testing_a_file_of_a_project_builds_with_the_project() {
+    let sandbox = Sandbox::new("workflow-test-file");
+    sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
+    sandbox.write("source/words.ray", "public function word(): Text {\n  return \"hi\"\n}\n");
+    sandbox.write(
+        "source/functions/greeting.ray",
+        "import source.words\n\npublic function greet(): Text {\n  return words.word()\n}\n",
+    );
+    sandbox.write("source/functions/greeting.test.ray", "test \"greets\" {\n  expect greet() == \"hi\"\n}\n");
+    sandbox.write("source/other.test.ray", "test \"elsewhere\" {\n  expect 1 == 2\n}\n");
+    sandbox.write("source/other.ray", "");
+    for file in ["source/functions/greeting.ray", "source/functions/greeting.test.ray"] {
+        let tested = sandbox.rayline(".", &["test", file, "--no-cache"]);
+        assert!(tested.status.success(), "{}", text(&tested));
+        assert!(text(&tested).contains("1 passed, 0 failed"), "{}", text(&tested));
+    }
+    assert!(!sandbox.path.join("source/functions/target").exists());
+}

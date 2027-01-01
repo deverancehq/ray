@@ -41,7 +41,11 @@ impl Prepared {
 
 /// Resolves and fingerprints a project without reading or parsing its sources.
 pub fn prepare_project() -> Result<Prepared, String> {
-    let directory = project()?;
+    prepare_at(project()?)
+}
+
+/// `prepare_project` for the project rooted at `directory`.
+pub fn prepare_at(directory: PathBuf) -> Result<Prepared, String> {
     let graph = resolve(&directory)?;
     let name = graph.packages.iter().find(|p| p.directory == directory).map_or("main".into(), |p| p.name.clone());
     let fingerprint = ray_project::fingerprint::project(&graph)?;
