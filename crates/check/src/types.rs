@@ -265,7 +265,17 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
                 let library = prefix.filter(|p| imported.is_none() && env.library_names().contains(&p.as_str()));
                 let mut d = Diagnostic::error("type", expr.span, format!("the type `{name}` does not exist"));
                 d = match (library, imported) {
-                    (Some(library), _) => d.help(format!("add `import {library}`")),
+                    (Some(library), _) => {
+                        let listed = env
+                            .imported
+                            .iter()
+                            .any(|((m, _), i)| *m == module && env.input.modules[i.target].path.join(".") == *library);
+                        d.help(if listed {
+                            format!("add `{}` to the braces of `import {library}`, and write it alone", expr.path[1])
+                        } else {
+                            format!("add `import {library}`")
+                        })
+                    }
                     (None, Some(target)) => {
                         let prefix = &expr.path[0];
                         let public = env.scopes[target].types.iter().filter(|t| t.1.public);
