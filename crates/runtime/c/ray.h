@@ -122,9 +122,7 @@ int ray_tls_pending(void *session);
 void ray_tls_close(void *session);
 
 /* websocket.c */
-void ray_websocket_forget(void);
-bool ray_websocket_pending(void);
-void ray_websocket_run(int socket, void *tls, const char *early, size_t n);
+void ray_websocket_run(int socket, void *tls, const char *early, size_t n, const char *key, Val handler);
 void ray_websockets_stop(void);
 
 /* buffer.c */

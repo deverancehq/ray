@@ -402,15 +402,21 @@ struct Writer {
 
 static const RayType closure_type = { K_FUNCTION, "function", 0, 0, 0, 0 };
 
-/* The function that writes the body travels inside it: an empty text, so the
- * reply stays an ordinary one wherever the program takes it. */
-Val ray_http_stream(int64_t status, Val headers, Val write) {
-    ray_retain(write);
+/* What is to run once a reply is sent travels inside its body: an empty text,
+ * so the reply stays an ordinary one wherever the program takes it. The text
+ * holds what it is for, the function, and a string the server needs with it. */
+enum { PARKED_STREAM = 1, PARKED_WEBSOCKET };
+
+static Val parked_reply(char kind, int64_t status, Val headers, Val function, const char *extra) {
+    size_t n = strlen(extra) + 1;
+    ray_retain(function);
     ray_retain(headers);
-    Text *body = ray_alloc(sizeof(Text) + 8 + sizeof write);
+    Text *body = ray_alloc(sizeof(Text) + 8 + sizeof function + n);
     *body = (Text){ .rc = 1, .cursor = RAY_PARKED };
     body->data[0] = 0;
-    memcpy(body->data + 8, &write, sizeof write);
+    body->data[1] = kind;
+    memcpy(body->data + 8, &function, sizeof function);
+    memcpy(body->data + 8 + sizeof function, extra, n);
     Val reply = ray_record(3);
     PTR(Record, reply)->fields[0] = status;
     PTR(Record, reply)->fields[1] = headers;
@@ -418,13 +424,26 @@ Val ray_http_stream(int64_t status, Val headers, Val write) {
     return reply;
 }
 
-/* The function `http.stream` put in the body of `reply`, or 0. */
-static Val writer_of(Val reply) {
+/* The function of that kind parked in `reply`, or 0. */
+static Val parked(Val reply, char kind, const char **extra) {
     const Text *body = PTR(Text, PTR(Record, reply)->fields[2]);
-    Val write = 0;
-    if (!body->len && body->cursor == RAY_PARKED) memcpy(&write, body->data + 8, sizeof write);
-    return write;
+    if (body->len || body->cursor != RAY_PARKED || body->data[1] != kind) return 0;
+    Val function;
+    memcpy(&function, body->data + 8, sizeof function);
+    if (extra) *extra = body->data + 8 + sizeof function;
+    return function;
 }
+
+Val ray_http_stream(int64_t status, Val headers, Val write) {
+    return parked_reply(PARKED_STREAM, status, headers, write, "");
+}
+
+/* `websockets.accept`: the 101 that hands the connection to `handler`. */
+Val ray_websockets_switching(Val headers, Val key, Val handler) {
+    return parked_reply(PARKED_WEBSOCKET, 101, headers, handler, PTR(Text, key)->data);
+}
+
+static Val writer_of(Val reply) { return parked(reply, PARKED_STREAM, 0); }
 
 static void close_writer(Handle *h) { pthread_mutex_destroy(&((Writer *)h)->lock); }
 
@@ -559,7 +578,6 @@ static void *serve(void *argument) {
             if (status > 0) respond_status(c, status);
             break;
         }
-        ray_websocket_forget();
         current = c;
         const Text *method = PTR(Text, PTR(Record, request)->fields[0]);
         bool head_only = !strcmp(method->data, "HEAD");
@@ -568,18 +586,22 @@ static void *serve(void *argument) {
             respond_status(c, 500);
             break;
         }
-        if (ray_websocket_pending() && PTR(Record, reply)->fields[0] == 101) {
+        const char *key = 0;
+        Val handler = parked(reply, PARKED_WEBSOCKET, &key);
+        if (handler && PTR(Record, reply)->fields[0] == 101) {
+            ray_retain(handler);
+            char *kept = strdup(key);
             ray_release(reply, &reply_type);
             /* The connection is the socket's from here on. */
             current = 0;
-            ray_websocket_run(c->socket, c->tls, c->input.data, c->input.len);
+            ray_websocket_run(c->socket, c->tls, c->input.data, c->input.len, kept ? kept : "", handler);
+            free(kept);
             ray_free(c->input.data);
             sem_post(&server->slots);
             free(c);
             __atomic_sub_fetch(&ray_running, 1, __ATOMIC_SEQ_CST);
             return 0;
         }
-        ray_websocket_forget();
         if (!sendable(reply)) {
             ray_release(reply, &reply_type);
             respond_status(c, 500);
