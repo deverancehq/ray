@@ -370,6 +370,11 @@ function item(mutable parser: Parser): Item fails Failure {
   if native_ {
     _ = advance(mutable parser)
   }
+  foreign_ = isName(parser.current().kind, word: "foreign")
+    and (spells(next, text: "type") or spells(next, text: "function"))
+  if foreign_ {
+    _ = advance(mutable parser)
+  }
   if native_
     and isName(parser.current().kind, word: "substitute")
     and spells(parser.ahead(1), text: "function") {
@@ -379,7 +384,8 @@ function item(mutable parser: Parser): Item fails Failure {
   if isName(parser.current().kind, word: "interface") and anyName(parser.ahead(1)) {
     _ = advance(mutable parser)
     kind = TypeItem(declaration: try interfaceDeclaration(mutable parser))
-  } else if native_ and parser.eat("type") {
+  } else if (native_ or foreign_ and not spells(parser.ahead(2), text: "\{"))
+    and parser.eat("type") {
     name = try parser.identifier()
     params = try typeParams(mutable parser)
     declaration = TypeDeclaration(
@@ -392,7 +398,9 @@ function item(mutable parser: Parser): Item fails Failure {
   } else if parser.eat("type") {
     kind = TypeItem(declaration: try typeDeclaration(mutable parser))
   } else if parser.eat("function") {
-    kind = FunctionItem(function_: try functionDeclaration(mutable parser, native_: native_))
+    kind = FunctionItem(
+      function_: try functionDeclaration(mutable parser, native_: native_, foreign_: foreign_),
+    )
   } else if parser.eat("test") {
     kind = TestItem(function_: try testDeclaration(mutable parser))
   } else {
@@ -626,6 +634,7 @@ function parameters(mutable parser: Parser): List<Param> fails Failure {
 function functionDeclaration(
   mutable parser: Parser,
   native_: Boolean,
+  foreign_: Boolean,
 ): FunctionDeclaration fails Failure {
   name = try parser.member()
   mutable bounds: List<Bound> = []
@@ -653,7 +662,10 @@ function functionDeclaration(
     signatureEnd = parser.lastEnd
   }
   mutable body = Block(statements: [], span: Span(start: parser.lastStart, end: parser.lastEnd))
-  if not native_ {
+  if foreign_ {
+    try boundary(mutable parser)
+    body = Block(statements: [], span: Span(start: parser.lastStart, end: parser.lastEnd))
+  } else if not native_ {
     body = try block(mutable parser)
   }
   return FunctionDeclaration(
@@ -669,6 +681,31 @@ function functionDeclaration(
     native_: native_,
     body: body,
   )
+}
+
+/// `from "library" as "symbol"`, or `from address`: the trees do not show it.
+function boundary(mutable parser: Parser) fails Failure {
+  if not word(mutable parser, expected: "from") {
+    fail parser.broken("expected `from`")
+  }
+  if not word(mutable parser, expected: "address") {
+    token = advance(mutable parser)
+    _ = try literalText(parser, kind: token.kind)
+  }
+  if word(mutable parser, expected: "as") {
+    token = advance(mutable parser)
+    _ = try literalText(parser, kind: token.kind)
+  }
+}
+
+/// Takes a word that is only special here, and says whether it was there.
+function word(mutable parser: Parser, expected: Text): Boolean {
+  kind = parser.current().kind
+  if not isName(kind, word: expected) and not spells(kind, text: expected) {
+    return false
+  }
+  _ = advance(mutable parser)
+  return true
 }
 
 function isQuoted(kind: Kind): Boolean {
@@ -794,7 +831,16 @@ function typeName(mutable parser: Parser): TypeName fails Failure {
   mutable inner: List<TypeName> = []
   if parser.eat("<") {
     while listed(mutable parser, close: ">") {
-      inner.push(try typeName(mutable parser))
+      // `Array<T, 4>`: a count stands where a type does.
+      match parser.current().kind {
+        Whole(digits) => {
+          at = parser.start()
+          _ = advance(mutable parser)
+          span = parser.from(at)
+          inner.push(TypeName(path: [digits], args: [], raises: none, optional: false, span: span))
+        }
+        _ => inner.push(try typeName(mutable parser))
+      }
       if not try separated(mutable parser, close: ">") {
         break
       }
