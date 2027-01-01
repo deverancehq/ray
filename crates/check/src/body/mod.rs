@@ -246,12 +246,13 @@ fn foreign(env: &mut Env, id: usize, f: &ast::Function, signature: Signature) {
     let locals: Vec<ray_hir::Local> = signature
         .params
         .iter()
-        .map(|(name, ty)| ray_hir::Local {
+        .zip(&signature.mutable)
+        .map(|((name, ty), &mutable)| ray_hir::Local {
             name: name.clone(),
             ty: ty.clone(),
-            mutable: false,
-            pinned: false,
-            reference: false,
+            mutable,
+            pinned: mutable,
+            reference: mutable,
         })
         .collect();
     let span = f.name_span;
@@ -259,9 +260,21 @@ fn foreign(env: &mut Env, id: usize, f: &ast::Function, signature: Signature) {
     let args: Vec<Expr> = locals
         .iter()
         .enumerate()
-        .map(|(id, local)| node(ExprKind::Local { id, moved: false }, local.ty.clone()))
+        .map(|(id, local)| match local.mutable {
+            true => node(ExprKind::Ref(id), Type::Integer),
+            false => node(ExprKind::Local { id, moved: false }, local.ty.clone()),
+        })
         .collect();
-    let call = node(ExprKind::Foreign { symbol: foreign.symbol, args }, signature.ret.clone());
+    let call = node(
+        ExprKind::Foreign {
+            symbol: foreign.symbol,
+            address: foreign.address,
+            args,
+            params: foreign.params,
+            result: Box::new(foreign.result),
+        },
+        signature.ret.clone(),
+    );
     let function = &mut env.program.functions[id];
     function.params = (0..locals.len()).collect();
     function.locals = locals;

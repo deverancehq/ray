@@ -36,7 +36,7 @@ impl Parser<'_> {
             && (matches!(self.peek_at(1), TokenKind::Keyword("type" | "function"))
                 || matches!(self.peek_at(1), TokenKind::Ident(w) if w == "substitute"));
         let foreign = matches!(self.peek(), TokenKind::Ident(w) if w == "foreign")
-            && matches!(self.peek_at(1), TokenKind::Keyword("function"));
+            && matches!(self.peek_at(1), TokenKind::Keyword("function" | "type"));
         if native || foreign {
             self.advance();
         }
@@ -59,6 +59,8 @@ impl Parser<'_> {
         let kind = if interface {
             self.advance();
             ItemKind::Type(self.interface()?)
+        } else if foreign && self.eat("type") {
+            ItemKind::Type(self.foreign_type()?)
         } else if native && self.eat("type") {
             let (name, name_span) = self.ident("the type name")?;
             let type_params = self.type_params()?;
@@ -67,6 +69,7 @@ impl Parser<'_> {
                 name_span,
                 type_params,
                 def: TypeDef::Native,
+                foreign: false,
                 implements: Vec::new(),
                 condition: None,
             })
@@ -81,6 +84,22 @@ impl Parser<'_> {
         };
         module.items.push(Item { public, doc, kind, span: start.to(self.previous_span()) });
         Ok(())
+    }
+
+    /// `foreign type Name { field: CType }`, or `foreign type Name` when C
+    /// keeps what is inside to itself.
+    fn foreign_type(&mut self) -> Result<TypeDecl> {
+        let (name, name_span) = self.ident("the type name")?;
+        let def = if self.eat("{") { TypeDef::Record(self.list("}", Self::field)?) } else { TypeDef::Native };
+        Ok(TypeDecl {
+            name,
+            name_span,
+            type_params: Vec::new(),
+            def,
+            implements: Vec::new(),
+            condition: None,
+            foreign: true,
+        })
     }
 
     /// Error for code written by TypeScript habit.
@@ -175,7 +194,7 @@ impl Parser<'_> {
                 }
             }
         }
-        Ok(TypeDecl { name, name_span, type_params, def, implements, condition })
+        Ok(TypeDecl { name, name_span, type_params, def, implements, condition, foreign: false })
     }
 
     fn interface(&mut self) -> Result<TypeDecl> {
@@ -192,7 +211,7 @@ impl Parser<'_> {
             methods.push(self.method()?);
         }
         let def = TypeDef::Interface(methods);
-        Ok(TypeDecl { name, name_span, type_params, def, implements: Vec::new(), condition: None })
+        Ok(TypeDecl { name, name_span, type_params, def, implements: Vec::new(), condition: None, foreign: false })
     }
 
     /// `name(self, a: A): R fails E uses p`
@@ -358,7 +377,12 @@ impl Parser<'_> {
                     .help("write `foreign function name(...) from \"c\"`"));
             }
             self.advance();
-            let library = self.literal_text("the library name")?;
+            let library = if matches!(self.peek(), TokenKind::Ident(w) if w == "address") {
+                self.advance();
+                None
+            } else {
+                Some(self.literal_text("the library name")?)
+            };
             let symbol = if matches!(self.peek(), TokenKind::Ident(w) if w == "as") {
                 self.advance();
                 Some(self.literal_text("the C symbol")?)

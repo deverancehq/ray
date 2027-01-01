@@ -37,9 +37,13 @@ the signature of `main` shows all a program can do.",
       return strlen(text)
     }
 
-Foreign parameters are Integer, Float, Boolean and Text; results may also be
-Unit or Text?. Every call needs the `ffi` permission, which bypasses Ray's
-memory safety; accept it only for libraries you trust.",
+Only what C understands crosses: Integer, Float, Boolean, Text, the fixed sizes
+Signed8 to Unsigned64 and Float32, a `foreign type` (a C struct, or an opaque
+one), Pointer<T> and Address (`?` when they may be null), Bytes and List<T>
+with their length (`count: Unsigned64 = data.length`), `mutable` parameters C
+writes, and callbacks with `UserData`. A value that does not fit stops the
+program. Every call needs the `ffi` permission, which bypasses Ray's memory
+safety; accept it only for libraries you trust.",
     ),
     (
         "substitute",

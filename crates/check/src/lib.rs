@@ -3,6 +3,7 @@ mod audit;
 mod body;
 mod collect;
 mod env;
+mod foreign;
 mod generics;
 mod imports;
 pub mod index;

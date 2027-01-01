@@ -40,7 +40,7 @@ fn interface(loaded: &Loaded, module: usize) -> String {
                 out.push_str("native\n");
             }
             if let Some(foreign) = &f.foreign {
-                out.push_str(&foreign.library);
+                out.push_str(foreign.library.as_deref().unwrap_or_default());
                 out.push('\n');
             }
         }
@@ -166,7 +166,7 @@ pub fn structure_hash(loaded: &Loaded, module: usize) -> String {
             ItemKind::Function(f) => {
                 if let Some(foreign) = &f.foreign {
                     extra.push_str("foreign:");
-                    extra.push_str(&foreign.library);
+                    extra.push_str(foreign.library.as_deref().unwrap_or_default());
                     extra.push('\n');
                 }
             }

@@ -12,6 +12,7 @@ pub struct Emitter<'a> {
     pub location: &'a (dyn Fn(Span) -> String + Sync),
     pub position: Option<crate::debug::Position<'a>>,
     pub descriptors: HashMap<Type, String>,
+    pub c_descriptors: HashMap<ray_hir::CType, String>,
     /// Count copies at run time through `ray_retain`.
     pub cost: bool,
     /// Loops and recursion look for cancellation.

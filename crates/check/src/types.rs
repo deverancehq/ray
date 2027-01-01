@@ -2,7 +2,7 @@
 use crate::env::{Env, ModuleRef};
 use crate::generics;
 use crate::index::SymbolKind;
-use ray_hir::{Type, TypeKind};
+use ray_hir::{CType, Type, TypeKind};
 use ray_source::{Diagnostic, Span};
 use ray_syntax::ast::TypeExpr;
 
@@ -53,7 +53,8 @@ fn keyable(env: &Env, ty: &Type, seen: &mut Vec<usize>) -> bool {
 /// Whether a value of `ty` can be rebuilt from JSON.
 pub fn readable(env: &Env, ty: &Type, seen: &mut Vec<usize>) -> bool {
     match ty {
-        Type::Function(..) => false,
+        // An address read from JSON would be made up.
+        Type::Function(..) | Type::Pointer(_) => false,
         Type::List(item) | Type::Optional(item) => readable(env, item, seen),
         Type::Map(key, value) => {
             let simple =
@@ -156,11 +157,48 @@ pub fn holds_itself(env: &Env, start: usize) -> bool {
 }
 
 /// The last name of a type expression, where its declaration is mentioned.
-fn written(expr: &TypeExpr) -> Span {
+pub(crate) fn written(expr: &TypeExpr) -> Span {
     let before: usize = expr.path[..expr.path.len() - 1].iter().map(|p| p.len() + 1).sum();
     let start = expr.span.start + before as u32;
     let length = expr.path.last().map_or(0, String::len) as u32;
     Span { start, end: start + length, ..expr.span }
+}
+
+/// `Pointer<T>`, `Address` and `Retained<F>`, unless the module declares its
+/// own; and the help for a C number written in Ray code.
+fn c_boundary(env: &mut Env, module: usize, expr: &TypeExpr, name: &str) -> Option<Type> {
+    let scalar = crate::foreign::scalar(name);
+    if !matches!(name, "Pointer" | "Address" | "Retained") && scalar.is_none()
+        || env.lookup(module, &expr.path, |s| &s.types).is_some()
+    {
+        return None;
+    }
+    if let Some(found) = scalar {
+        let ray = if matches!(found.ray(), Type::Float) { "Float" } else { "Integer" };
+        let message = format!("`{name}` only exists at the C boundary");
+        env.report(Diagnostic::error("ffi", expr.span, message).help(format!("write `{ray}` in Ray code")));
+        return Some(Type::Unknown);
+    }
+    let arity = usize::from(name != "Address");
+    if expr.args.len() != arity {
+        env.report(Diagnostic::error("type", expr.span, format!("`{name}` takes {arity} type parameters")));
+        return Some(Type::Unknown);
+    }
+    let to = match name {
+        "Address" => Some(CType::Unit),
+        "Pointer" => crate::foreign::pointee(env, module, &expr.args[0]),
+        _ => {
+            let function = resolve(env, module, &expr.args[0]);
+            if !matches!(function, Type::Function(_, _, None) | Type::Unknown) {
+                env.report(
+                    Diagnostic::error("ffi", expr.args[0].span, "`Retained` takes a function that cannot fail")
+                        .help("write `Retained<(Integer) => Unit>`"),
+                );
+            }
+            Some(CType::Function(Box::new(function)))
+        }
+    };
+    Some(to.map_or(Type::Unknown, |to| Type::Pointer(Box::new(to))))
 }
 
 fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
@@ -178,6 +216,9 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         return Type::Unknown;
     }
     let name = expr.path.join(".");
+    if let Some(ty) = c_boundary(env, module, expr, &name) {
+        return ty;
+    }
     let mut args: Vec<Type> = expr.args.iter().map(|a| resolve(env, module, a)).collect();
     if name.is_empty() {
         let result = args.pop().unwrap_or(Type::Unknown);
@@ -228,6 +269,11 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
             Type::Map(Box::new(args[0].clone()), Box::new(Type::Never))
         }
         _ => match env.lookup(module, &expr.path, |s| &s.types) {
+            Some(id) if env.foreign_types.get(&id) == Some(&true) => {
+                let message = format!("`{name}` is opaque: only C knows what it holds");
+                env.report(Diagnostic::error("ffi", expr.span, message).help(format!("write `Pointer<{name}>`")));
+                Type::Unknown
+            }
             Some(id) => {
                 let symbol = env.type_symbol(id);
                 env.record(written(expr), symbol);

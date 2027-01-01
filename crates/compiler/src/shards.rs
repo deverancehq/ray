@@ -82,6 +82,7 @@ impl Keys {
         }
         feed(&mut hash, format!("{:?}", program.types).as_bytes());
         feed(&mut hash, format!("{:?}", program.links).as_bytes());
+        feed(&mut hash, format!("{:?}", program.layouts).as_bytes());
         feed(&mut hash, format!("{:?}", program.main).as_bytes());
         // Decides whether any function looks for cancellation.
         hash.update([ray_codegen::has_tasks(program, reachable) as u8]);

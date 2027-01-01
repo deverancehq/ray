@@ -1,0 +1,15 @@
+/// A library that could not be loaded.
+public type Error { message: Text }
+
+/// The address of `name` in a shared library, loaded when first asked for and
+/// never unloaded; `none` when the library has no such symbol. A
+/// `foreign function ... from address` calls it.
+public native function symbol(library: Text, name: Text): Address? fails Error uses ffi
+
+/// `count` zeroed values of the C type `T`, as in `ffi.allocate<Signed32>()`,
+/// which gives a `Pointer<Signed32>`. `free()` releases them.
+public native function allocate<T>(count: Integer = 1) uses ffi
+
+/// Keeps a function alive so that C may call it later; gives a `Retained<F>`,
+/// to pass where a `foreign function` takes one. `release()` drops it.
+public native function retain<F>(callback: F) uses ffi

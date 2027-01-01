@@ -1,5 +1,6 @@
 use super::{Parser, Result};
 use crate::ast::TypeExpr;
+use crate::TokenKind;
 
 impl Parser<'_> {
     pub(super) fn type_expr(&mut self) -> Result<TypeExpr> {
@@ -26,6 +27,15 @@ impl Parser<'_> {
         Ok(ty)
     }
 
+    /// A type, or the count of `Array<T, 4>`, which travels as its digits.
+    fn type_argument(&mut self) -> Result<TypeExpr> {
+        let TokenKind::Integer(digits) = self.peek() else { return self.type_expr() };
+        let path = vec![digits.clone()];
+        let span = self.span();
+        self.advance();
+        Ok(TypeExpr { path, args: Vec::new(), fails: None, optional: false, span })
+    }
+
     fn nested_type(&mut self) -> Result<TypeExpr> {
         let start = self.span();
         // A function type, written `(A, B) => C`: an empty path, with the result last.
@@ -49,7 +59,7 @@ impl Parser<'_> {
             }
         }
         path.shrink_to_fit();
-        let args = if self.eat("<") { self.list(">", Self::type_expr)? } else { Vec::new() };
+        let args = if self.eat("<") { self.list(">", Self::type_argument)? } else { Vec::new() };
         if self.is("[") {
             return Err(self.error("lists are written `List<T>`"));
         }
