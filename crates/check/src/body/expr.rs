@@ -43,9 +43,29 @@ impl FnContext<'_, '_> {
         }
     }
 
+    /// What a method or a field is read from. A `try` written before it would
+    /// apply to the whole chain, so one that can fail goes in parentheses.
+    pub fn receiver(&mut self, e: &ast::Expr) -> Expr {
+        let value = self.expr_raw(e, None);
+        if let Some(error) = &value.fails {
+            let ty = self.env.type_name(error);
+            self.env.report(
+                Diagnostic::error("error", e.span, "this call can fail")
+                    .label(format!("can fail with `{ty}`"))
+                    .note("`try` applies to one call, not to what comes after it")
+                    .help("write `(try call()).next()`, or keep the value in a variable first")
+                    .remedy(Remedy::Wrap { span: e.span, before: "(try ", after: ")" }),
+            );
+        }
+        value
+    }
+
     pub fn coerce(&mut self, value: Expr, expected: &Type) -> Expr {
         if value.ty == *expected || value.ty == Type::Unknown || *expected == Type::Unknown {
             return value;
+        }
+        if value.ty == Type::Never {
+            return self.never(value, expected);
         }
         if let Type::Optional(inner) = expected {
             if value.ty == **inner {
@@ -122,6 +142,18 @@ impl FnContext<'_, '_> {
         unknown(value.span)
     }
 
+    /// A call that never comes back stands for a value of any type: it is run,
+    /// and the result that would follow is never read.
+    fn never(&mut self, call: Expr, expected: &Type) -> Expr {
+        let span = call.span;
+        if *expected == Type::Unit {
+            return call;
+        }
+        let result = self.hidden("never", expected.clone(), true);
+        let stmt = ray_hir::Stmt::Expr(call);
+        node(ExprKind::Match { stmt: Box::new(stmt), result }, expected.clone(), span)
+    }
+
     /// An expression that may be a fallible call; only `try` and `match` use it directly.
     pub fn expr_raw(&mut self, e: &ast::Expr, expected: Option<&Type>) -> Expr {
         use ast::ExprKind as A;
@@ -154,6 +186,8 @@ impl FnContext<'_, '_> {
             A::Index { base, index } => self.index(base, index, span),
             A::List(items) => self.list(items, expected, span),
             A::Map(entries) => self.map(entries, expected, span),
+            A::Set(items) => self.set(items, expected, span),
+            A::Recover { call, binding, body, .. } => self.recover(call, binding, body, expected, span),
             A::Unary { op, value } => self.unary(*op, value, expected, span),
             A::Binary { op, left, right } => self.binary(*op, left, right, expected, span),
             A::Try { value, or_fail } => self.try_expr(value, or_fail.as_ref(), expected, span),
@@ -285,8 +319,8 @@ impl FnContext<'_, '_> {
             return self.named_function(function, name, span);
         }
         let mut d = Diagnostic::error("name", span, format!("`{name}` does not exist")).label("not found here");
-        if let Some(import) = self.env.exporter(self.module, name) {
-            d = d.help(format!("write `{import}`"));
+        if let Some(help) = self.env.exporter(self.module, name) {
+            d = d.help(help);
             self.env.report(d);
             return unknown(span);
         }
@@ -368,7 +402,7 @@ impl FnContext<'_, '_> {
                 }
             }
         }
-        let base = self.expr(base, None);
+        let base = self.receiver(base);
         if name == CURSOR {
             self.offer_members(&base.ty);
             return unknown(span);
@@ -478,7 +512,7 @@ impl FnContext<'_, '_> {
     }
 
     fn index(&mut self, base: &ast::Expr, index: &ast::Expr, span: Span) -> Expr {
-        let base = self.expr(base, None);
+        let base = self.receiver(base);
         let (key, value) = match repr(self.env, &base.ty) {
             Type::List(item) => (Type::Integer, *item),
             Type::Map(key, value) => (*key, *value),
@@ -578,6 +612,40 @@ impl FnContext<'_, '_> {
         node(ExprKind::Map(values), ty, span)
     }
 
+    /// `{a, b}`: a `Map` whose values hold nothing.
+    fn set(&mut self, items: &[ast::Expr], expected: Option<&Type>, span: Span) -> Expr {
+        let wanted = match expected {
+            Some(Type::Optional(inner)) => Some(&**inner),
+            other => other,
+        };
+        let mut item_type = match wanted.map(|t| repr(self.env, t)) {
+            Some(Type::Map(key, value)) if *value == Type::Never => Some(*key),
+            Some(Type::Unknown) | None => None,
+            Some(_) => {
+                let want = wanted.map_or_else(String::new, |t| self.env.type_name(t));
+                self.error("type", span, format!("expected `{want}`, found a `Set`"));
+                return unknown(span);
+            }
+        };
+        let mut entries = Vec::new();
+        for item in items {
+            let key = self.expr(item, item_type.as_ref());
+            item_type.get_or_insert_with(|| key.ty.clone());
+            let nothing = node(ExprKind::Integer(0), Type::Never, key.span);
+            entries.push((key, nothing));
+        }
+        let key = item_type.unwrap_or(Type::Unknown);
+        // An annotated set was already asked about its items.
+        if wanted.is_none() {
+            crate::types::require_key(self.env, &key, span);
+        }
+        let ty = match wanted {
+            Some(t @ Type::Named(_)) => t.clone(),
+            _ => Type::Map(Box::new(key), Box::new(Type::Never)),
+        };
+        node(ExprKind::Map(entries), ty, span)
+    }
+
     /// `{ name: value }` with names that are not variables is a TypeScript object.
     fn object_literal(
         &mut self,
@@ -592,7 +660,18 @@ impl FnContext<'_, '_> {
                 _ => None,
             })
             .collect();
-        if names.len() != entries.len() || names.is_empty() || names.iter().any(|n| self.find(n).is_some()) {
+        // Bare names that are values, or a `Map` being expected, are keys.
+        let value = |n: &String| {
+            let path = std::slice::from_ref(n);
+            self.find(n).is_some()
+                || self.env.lookup(self.module, path, |s| &s.constants).is_some()
+                || self.env.lookup(self.module, path, |s| &s.variants).is_some()
+        };
+        if names.len() != entries.len()
+            || names.is_empty()
+            || matches!(wanted, Some(Type::Map(..)))
+            || names.iter().any(value)
+        {
             return None;
         }
         // The expected type, or a record with exactly these fields.
@@ -620,7 +699,12 @@ impl FnContext<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Expr {
+        let reported = self.env.diagnostics.len();
         let call = self.expr_raw(value, expected);
+        // `try a().b()`: what is wrong is `a`, already said.
+        if call.fails.is_none() && self.env.diagnostics[reported..].iter().any(|d| d.span.start == value.span.start) {
+            return call;
+        }
         self.propagate(call, or_fail, value.span, span)
     }
 

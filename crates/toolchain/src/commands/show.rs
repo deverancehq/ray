@@ -15,8 +15,11 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     // The index is only built when someone asks who uses a name.
     let index = callers.then(|| ray_check::analyse(input).1);
     let mut found = Vec::new();
-    for module in input.modules.iter().filter(|m| m.package == 0) {
+    for module in input.modules.iter().filter(|m| input.packages[m.package].tests) {
         let path = module.path.join(".");
+        // As an import names it: the package alone for its `index`.
+        let package = &input.packages[module.package].name;
+        let imported = if path == "index" { package.clone() } else { format!("{package}.{path}") };
         for item in &module.ast.items {
             let (name, name_span) = match &item.kind {
                 ItemKind::Type(decl) => (&decl.name, decl.name_span),
@@ -24,7 +27,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
                 ItemKind::Constant { name, name_span, .. } => (name, *name_span),
                 ItemKind::Test(_) => continue,
             };
-            if name != wanted && *wanted != format!("{path}.{name}") {
+            if name != wanted && ![&path, &imported].iter().any(|from| *wanted == format!("{from}.{name}")) {
                 continue;
             }
             let (line, _) = map.position(item.span);

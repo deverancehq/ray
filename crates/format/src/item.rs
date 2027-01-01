@@ -1,6 +1,11 @@
 use crate::printer::{Printer, WIDTH};
 use ray_syntax::ast::*;
 
+/// A field as written: its own span stops at the name.
+fn field_span(field: &Field) -> ray_source::Span {
+    field.span.to(field.default.as_ref().map_or(field.ty.span, |d| d.span))
+}
+
 impl Printer<'_> {
     pub fn module(&mut self, module: &Module) {
         // Only a module imported whole is used as a prefix.
@@ -139,13 +144,7 @@ impl Printer<'_> {
             }
             TypeDef::Record(fields) => {
                 self.push(" ");
-                self.list(
-                    ("{", "}"),
-                    fields,
-                    multiline,
-                    |f| f.span.to(f.default.as_ref().map_or(f.ty.span, |d| d.span)),
-                    Self::field,
-                );
+                self.list(("{", "}"), fields, multiline, field_span, Self::field);
             }
             TypeDef::Union(variants) => {
                 self.push(" =");
@@ -157,7 +156,7 @@ impl Printer<'_> {
                                 p.push(" | ");
                                 p.push(&variant.name);
                                 if !variant.fields.is_empty() {
-                                    p.list(("(", ")"), &variant.fields, false, |f| f.span, Self::field);
+                                    p.list(("(", ")"), &variant.fields, false, field_span, Self::field);
                                 }
                             }
                         });
@@ -172,7 +171,7 @@ impl Printer<'_> {
                     }
                     self.push(&variant.name);
                     if !variant.fields.is_empty() {
-                        self.list(("(", ")"), &variant.fields, false, |f| f.span, Self::field);
+                        self.list(("(", ")"), &variant.fields, false, field_span, Self::field);
                     }
                 }
                 self.indent -= 1;

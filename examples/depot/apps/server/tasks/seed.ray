@@ -1,0 +1,28 @@
+import console
+import environment
+import files
+import sqlite
+
+import inventory
+import inventory { Item }
+
+/// Fills the database from a JSON file.
+function main() uses console, files, environment {
+  match load(environment.get("DEPOT_DB") or "depot.db") {
+    count: Integer => console.write("seeded {count}")
+    Failed(message) => console.error(message)
+  }
+}
+
+type SeedError = Failed(message: Text)
+
+function load(path: Text): Integer fails SeedError uses files {
+  database = try sqlite.open(path) or error => fail Failed(message: error.message)
+  try inventory.prepare(database) or error => fail Failed(message: error.message)
+  written = try files.read("seed.json") or error => fail Failed(message: error.message)
+  items = try written.json<List<Item>>() or error => fail Failed(message: error.message)
+  for item in items {
+    try inventory.add(database, item) or error => fail Failed(message: error.message)
+  }
+  return items.length
+}

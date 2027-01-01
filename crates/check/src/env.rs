@@ -313,10 +313,10 @@ impl<'a> Env<'a> {
         self.overloads(function).into_iter().find(|&f| self.receiver(f) == Some(declared))
     }
 
-    /// `import source.x { name }`, if a file of the package of `module` has it.
+    /// How to get at `name`, when another module makes it `public`.
     pub fn exporter(&self, module: usize, name: &str) -> Option<String> {
-        let package = self.input.modules[module].package;
-        let has = |scope: &Scope| {
+        let has = |index: usize| {
+            let scope = &self.scopes[index];
             scope
                 .functions
                 .get(name)
@@ -326,10 +326,32 @@ impl<'a> Env<'a> {
                 .or_else(|| scope.variants.get(name).map(|s| s.public))
                 == Some(true)
         };
+        let package = self.input.modules[module].package;
+        // What is imported already only has to name it.
+        for import in &self.input.modules[module].ast.imports {
+            let Some(ModuleRef::User(target)) = crate::collect::resolve_import(self.input, package, &import.path)
+            else {
+                continue;
+            };
+            // Its braces bring names alone, not the prefix.
+            if !import.names.is_empty() && import.path.last().is_some_and(|last| last == name) {
+                return Some(format!("add `import {}`", import.path.join(".")));
+            }
+            if !has(target) {
+                continue;
+            }
+            let path = import.path.join(".");
+            return Some(match import.path.last() {
+                Some(prefix) if import.names.is_empty() => {
+                    format!("write `{prefix}.{name}`, or `import {path} {{ {name} }}`")
+                }
+                _ => format!("add `{name}` to the braces of `import {path}`"),
+            });
+        }
         let found = (0..self.input.modules.len())
-            .find(|&i| i != module && self.input.modules[i].package == package && has(&self.scopes[i]))?;
+            .find(|&i| i != module && self.input.modules[i].package == package && has(i))?;
         let path = self.input.modules[found].path.join(".");
-        Some(format!("import {}.{path} {{ {name} }}", crate::OWN_PREFIX))
+        Some(format!("write `import {}.{path} {{ {name} }}`", crate::OWN_PREFIX))
     }
 
     /// Looks up `name`, optionally qualified by an import prefix.

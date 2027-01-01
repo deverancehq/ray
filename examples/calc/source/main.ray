@@ -1,0 +1,42 @@
+import console
+
+import source.eval { Machine, machine, evaluate }
+import source.lexer { lex }
+import source.parser { parse }
+
+/// Runs one line and gives what to print.
+function run(mutable state: Machine, line: Text): Text {
+  tokens = lex(line) or error => return "error: unknown {error.found} at {error.at}"
+  expression = parse(tokens) or error => return "error: {error.why}"
+  value = evaluate(mutable state, expression) or error => return "error: {error}"
+  return "{value}"
+}
+
+function main() uses console {
+  mutable state = machine()
+  while true {
+    line = console.readLine() or break
+    console.write(run(mutable state, line))
+  }
+}
+
+test "precedence, variables and functions" {
+  mutable state = machine()
+  expect run(mutable state, "x = 2 + 3 * 4") == "14"
+  expect run(mutable state, "-(x - 4) / 4") == "-2.5"
+  expect run(mutable state, "max(x, 20) + total(1, 2, 3)") == "26"
+}
+
+test "errors are reported" {
+  mutable state = machine()
+  expect run(mutable state, "1 / 0") == "error: DivisionByZero"
+  expect run(mutable state, "y + 1") == "error: Undefined(name: \"y\")"
+  expect run(mutable state, "max(1)").startsWith("error: Arity")
+  expect run(mutable state, "2 +") == "error: unexpected end"
+  expect run(mutable state, "2 $") == "error: unknown $ at 2"
+}
+
+test "a number reads back" (value: Integer) {
+  mutable state = machine()
+  expect run(mutable state, "{value}") == "{value}"
+}

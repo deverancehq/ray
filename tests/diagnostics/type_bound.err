@@ -1,0 +1,9 @@
+error[syntax]: only a function bounds its type parameters
+ --> type_bound.ray:1:13
+  |
+1 | type Queue<T: Ranked> { items: List<T> }
+  |             ^
+  = help: write the bound on the functions that use the type: `<T: Shape>`
+
+1 error
+for more about an error: `rayline explain syntax`

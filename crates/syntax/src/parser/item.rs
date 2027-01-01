@@ -215,7 +215,7 @@ impl Parser<'_> {
         }
         self.expect(")")?;
         let ret = if self.eat(":") { Some(self.type_expr()?) } else { None };
-        let fails = if self.eat("fails") { Some(self.type_expr()?) } else { None };
+        let fails = if self.eat("fails") { Some(self.fails_type()?) } else { None };
         let mut end = self.previous_span().end;
         let uses = self.uses(&mut end)?;
         let span = start.to(self.previous_span());
@@ -226,7 +226,16 @@ impl Parser<'_> {
         if !self.eat("<") {
             return Ok(Vec::new());
         }
-        self.list(">", |p| p.ident("a type parameter"))
+        self.list(">", |p| {
+            let parameter = p.ident("a type parameter")?;
+            if p.is(":") {
+                let error = p.error("only a function bounds its type parameters");
+                p.errors.push(error.help("write the bound on the functions that use the type: `<T: Shape>`"));
+                p.advance();
+                p.ident("the bound")?;
+            }
+            Ok(parameter)
+        })
     }
 
     fn field(&mut self) -> Result<Field> {
@@ -324,7 +333,7 @@ impl Parser<'_> {
         }
         let fails_at = self.previous_span().end;
         let fails = if self.eat("fails") {
-            let ty = self.type_expr();
+            let ty = self.fails_type();
             self.soft(ty)
         } else {
             None

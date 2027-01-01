@@ -97,6 +97,32 @@ impl Printer<'_> {
                 self.push(&format!(" {} ", op.symbol()));
                 self.expr(right);
             }
+            ExprKind::Set(items) => {
+                let multiline = items.first().is_some_and(|i| self.broken(e.span.start, i.span.start));
+                self.list(("{", "}"), items, multiline, |i| i.span, Self::expr);
+            }
+            ExprKind::Recover { call, binding, body, braced, tried } => {
+                if *tried {
+                    self.push("try ");
+                }
+                self.expr(call);
+                let multiline = self.broken(call.span.end, binding.1.start);
+                if multiline {
+                    self.indent += 1;
+                    self.newline();
+                    self.push("or ");
+                } else {
+                    self.push(" or ");
+                }
+                self.push(&format!("{} => ", binding.0));
+                match body.stmts.first() {
+                    Some(stmt) if !*braced => self.stmt(stmt),
+                    _ => self.block(body),
+                }
+                if multiline {
+                    self.indent -= 1;
+                }
+            }
             ExprKind::Try { value, or_fail } => {
                 self.push("try ");
                 self.expr(value);

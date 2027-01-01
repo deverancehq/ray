@@ -1,6 +1,7 @@
 //! `rayline task <name>`: runs `tasks/<name>.ray`, a program of the project
 //! that imports its modules and declares what it `uses`.
 use ray_compiler::{compile, Entry, Profile, Target};
+use ray_project::manifest::Manifest;
 use ray_syntax::ast::ItemKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -75,6 +76,17 @@ fn documentation(file: &Path) -> Vec<String> {
     let items = ray_syntax::parse(0, &source).module.items;
     let main = items.into_iter().find(|i| matches!(&i.kind, ItemKind::Function(f) if f.name == "main"));
     main.and_then(|i| i.doc).map_or_else(Vec::new, |doc| doc.lines().map(str::to_string).collect())
+}
+
+/// The tasks of the project and, at a workspace root, of every member.
+pub fn all_files(root: &Path) -> Vec<PathBuf> {
+    let manifest = Manifest::read(&root.join(ray_project::MANIFEST));
+    let members = manifest.and_then(|m| ray_project::workspace::members(root, &m)).unwrap_or_default();
+    let mut found: Vec<PathBuf> =
+        std::iter::once(root).chain(members.iter().map(PathBuf::as_path)).flat_map(files).collect();
+    found.sort();
+    found.dedup();
+    found
 }
 
 /// The `.ray` files directly in `tasks/`.

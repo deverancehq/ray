@@ -14,7 +14,7 @@ object ["kind", "a"]
 expected true or false
 expected a number
 invalid number for Decimal
-expected a number
+invalid JSON: it ends too soon
 2
 h
 é

@@ -1,5 +1,6 @@
 //! `match`: exhaustiveness and bindings.
 use super::context::FnContext;
+use crate::env::ModuleRef;
 use crate::index::{SymbolKind, CURSOR};
 use crate::types::{self, repr};
 use ray_hir::{Block, Expr, Stmt, Type, TypeKind, UnionArm};
@@ -72,7 +73,7 @@ impl FnContext<'_, '_> {
         self.arm_block(&arm.body);
     }
 
-    fn bound_block(&mut self, name: &str, at: Span, ty: Type, body: &ast::Block) -> (Option<usize>, Block) {
+    pub(super) fn bound_block(&mut self, name: &str, at: Span, ty: Type, body: &ast::Block) -> (Option<usize>, Block) {
         self.open();
         let local = (name != "_").then(|| self.declare(name, at, ty, false, false));
         let mut block = self.arm_block(body);
@@ -286,23 +287,57 @@ impl FnContext<'_, '_> {
             }
         }
         if success.is_none() {
-            let ty = self.env.type_name(&call.ty);
-            let help = if call.ty == Type::Unit { "_ => ...".to_string() } else { format!("name: {ty} => ...") };
-            self.env.report(Diagnostic::error("match", span, "missing the success case").help(format!("add `{help}`")));
+            let help = if call.ty == Type::Unit {
+                "add `_ => ...`".to_string()
+            } else {
+                let (ty, import) = self.writable(&call.ty);
+                format!("{import}add `name: {ty} => ...`")
+            };
+            self.env.report(Diagnostic::error("match", span, "missing the success case").help(help));
         }
         match error_id {
             Some(id) => self.exhaustive(&variants, id, span),
             None if !variants.wildcard => {
-                let ty = self.env.type_name(&error_type);
+                let (ty, import) = self.writable(&error_type);
                 self.env.report(
                     Diagnostic::error("match", span, "missing the error case")
-                        .help(format!("add `error: {ty} => ...`, or write `match try ...` to propagate it")),
+                        .help(format!("{import}add `error: {ty} => ...`, or write `match try ...` to propagate it")),
                 );
             }
             None => {}
         }
         let (ok, success) = success.unwrap_or_default();
         Some(Stmt::MatchResult { call, ok, success, arms: variants.arms })
+    }
+
+    /// The name of `ty` as this module can write it, and what to do first if
+    /// it cannot yet.
+    fn writable(&mut self, ty: &Type) -> (String, String) {
+        let full = self.env.type_name(ty);
+        let Type::Named(id) = *ty else { return (full, String::new()) };
+        let short = full.rsplit('.').next().unwrap_or(&full).to_string();
+        let named = self.env.lookup(self.module, std::slice::from_ref(&short), |s| &s.types);
+        if named == Some(id) {
+            return (short, String::new());
+        }
+        let declares = |target: usize| self.env.scopes[target].types.get(&short).is_some_and(|s| s.item == id);
+        let prefixed = self.env.imports[self.module].iter().find(|(_, &(ModuleRef::User(target), _))| declares(target));
+        if let Some((prefix, _)) = prefixed {
+            return (format!("{prefix}.{short}"), String::new());
+        }
+        let input = self.env.input;
+        let module = &input.modules[self.module];
+        let from = module.ast.imports.iter().find(|import| {
+            let target = crate::collect::resolve_import(input, module.package, &import.path);
+            matches!(target, Some(ModuleRef::User(target)) if declares(target))
+        });
+        let Some(from) = from else { return (full, String::new()) };
+        let path = from.path.join(".");
+        match from.path.last() {
+            // Another type goes by that name here: only the prefix tells them apart.
+            Some(prefix) if named.is_some() => (format!("{prefix}.{short}"), format!("add `import {path}`, then ")),
+            _ => (short.clone(), format!("add `{short}` to the braces of `import {path}`, then ")),
+        }
     }
 
     fn match_literal(&mut self, subject: Expr, arms: &[ast::Arm], span: Span) -> Stmt {

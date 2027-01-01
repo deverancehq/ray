@@ -423,7 +423,8 @@ fn check_covers_the_tasks_of_a_project() {
     sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
     sandbox.write("source/main.ray", "function main() {}\n");
     sandbox.write("tasks/seed.ray", "function main() {}\n");
-    assert!(sandbox.rayline(".", &["check"]).status.success());
+    let passed = sandbox.rayline(".", &["check"]);
+    assert!(passed.status.success() && text(&passed).contains("no errors"), "{}", text(&passed));
     // Breaking only the task must not be answered from the saved state.
     sandbox.write("tasks/seed.ray", "function main() {\n  missing()\n}\n");
     for _ in 0..2 {
@@ -519,4 +520,47 @@ function main() uses console {
     assert!(ran.status.success(), "{}", text(&ran));
     let expected = "3,1,2,4\n3,1,2,4,2\n4 10 1 4\nfalse 2\n4,3,2,1\n1,2\n3,1\n3,4\n1,2\n1 2\n0=x\n1=y\n2 false\ntrue\n2 1 1\ntrue false\ntrue\n";
     assert!(text(&ran).contains(expected), "{}", text(&ran));
+}
+
+#[test]
+fn check_does_not_pass_modules_the_checker_never_reached() {
+    let sandbox = Sandbox::new("workflow-check-unreached");
+    sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
+    sandbox.write("source/a.ray", "import text\n\npublic function one(): Integer {\n  return 1\n}\n");
+    let main = "import source.a { one }\n\nfunction main() {\n  _ = one()\n}\n";
+    sandbox.write("source/main.ray", "function main( {}\n");
+    assert!(!sandbox.rayline(".", &["check"]).status.success());
+    sandbox.write("source/main.ray", main);
+    let fixed = sandbox.rayline(".", &["check"]);
+    assert!(text(&fixed).contains("never used"), "{}", text(&fixed));
+}
+
+#[test]
+fn a_workspace_root_covers_the_tasks_and_declarations_of_its_members() {
+    let sandbox = Sandbox::new("workflow-members");
+    sandbox.write("rayline.toml", "[workspace]\nmembers = [\"apps/*\", \"packages/*\"]\n");
+    sandbox.write("apps/server/rayline.toml", "[package]\nname = \"server\"\n");
+    sandbox.write("apps/server/source/main.ray", "function main() {}\n");
+    sandbox.write("apps/server/tasks/seed.ray", "function main() {\n  missing()\n}\n");
+    sandbox.write("packages/stock/rayline.toml", "[package]\nname = \"stock\"\n");
+    sandbox.write("packages/stock/source/index.ray", "public function move() {}\n");
+
+    let checked = sandbox.rayline(".", &["check"]);
+    assert!(text(&checked).contains("tasks/seed.ray"), "{}", text(&checked));
+    for name in ["move", "stock.move"] {
+        let shown = sandbox.rayline(".", &["show", name]);
+        assert!(shown.status.success() && text(&shown).contains("function move"), "{}", text(&shown));
+    }
+}
+
+#[test]
+fn format_settles_a_long_union_in_one_run() {
+    let sandbox = Sandbox::new("workflow-format-union");
+    sandbox.write(
+        "a.ray",
+        "public type Movement = Received(sku: Sku, count: Integer) | Shipped(sku: Sku, count: Integer)\n",
+    );
+    assert!(sandbox.rayline(".", &["format", "a.ray"]).status.success());
+    let again = sandbox.rayline(".", &["format", "--check", "a.ray"]);
+    assert!(again.status.success(), "{}", text(&again));
 }

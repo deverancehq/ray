@@ -1,0 +1,4 @@
+# date,from,to,amount,currency,memo,tags
+2027-01-01,income:job,asset:bank,2500.00,EUR,salary,work
+2027-01-02,asset:bank,expense:food,42.10,EUR,groceries,food
+2027-01-03,asset:bank,expense:rent,900,EUR,rent,home;fixed

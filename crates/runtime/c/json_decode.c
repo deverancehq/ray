@@ -218,6 +218,15 @@ static bool shape_of(Json *j, const RayType *t, int64_t *tag) {
     return fail(j, "unexpected value for ", t->name);
 }
 
+static bool named(Json *j, const RayType *t, int64_t *tag) {
+    Buffer name = {0};
+    bool ok = string_body(j, &name);
+    for (int64_t i = 0; ok && name.data && i < t->count; i++)
+        if (!strcmp(name.data, t->variants[i].name)) { *tag = i; ray_free(name.data); return true; }
+    ray_free(name.data);
+    return fail(j, "unknown variant for ", t->name);
+}
+
 /* The `kind` field picks the variant; it may appear anywhere in the object. */
 static bool variant_of(Json *j, const RayType *t, int64_t *tag) {
     Json probe = *j;
@@ -365,12 +374,16 @@ static bool raw_value(Json *j, const RayType *t, Val *out) {
     case K_UNION: {
         int64_t tag = 0;
         bool bare = RAY_BARE(t);
-        if (!(bare ? shape_of(j, t, &tag) : variant_of(j, t, &tag))) break;
+        space(j);
+        /* Its name alone, or the object with `kind` that it was written as before. */
+        bool name = !bare && ray_names_only(t) && j->at < j->end && *j->at == '"';
+        if (!(bare ? shape_of(j, t, &tag) : name ? named(j, t, &tag) : variant_of(j, t, &tag))) break;
         const RayVariant *variant = &t->variants[tag];
         Union *u = ray_alloc(sizeof(Union) + (size_t)variant->count * sizeof(Val));
         u->rc = 1;
         u->tag = tag;
-        if (!bare) ok = structure(j, variant, u->fields);
+        if (name) ok = true;
+        else if (!bare) ok = structure(j, variant, u->fields);
         else if (variant->count) ok = value(j, variant->fields[0].type, &u->fields[0]);
         else ok = eat(j, "null") || fail(j, "expected null", "");
         if (ok) *out = VAL(u);
@@ -394,7 +407,14 @@ Val ray_json_parse(Val body, const RayType *t, Val *error) {
     Json j = { PTR(Text, body)->data, PTR(Text, body)->data + PTR(Text, body)->len, {0}, 0 };
     Val out = 0;
     bool ok = value(&j, t, &out);
-    if (ok) {
+    if (!ok) {
+        /* What the type missed matters less than a text cut short. */
+        Json whole = { PTR(Text, body)->data, j.end, {0}, 0 };
+        if (!skip(&whole)) {
+            space(&whole);
+            if (whole.at == whole.end) snprintf(j.message, sizeof j.message, "invalid JSON: it ends too soon");
+        }
+    } else {
         space(&j);
         if (j.at != j.end) {
             ok = fail(&j, "unexpected text after the JSON", "");

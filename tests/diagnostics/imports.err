@@ -1,0 +1,23 @@
+error[match]: missing the error case
+ --> imports.ray:5:3
+  |
+5 |   match open(":memory:") {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: add `import sqlite`, then add `error: sqlite.Error => ...`, or write `match try ...` to propagate it
+
+error[name]: `Null` does not exist
+ --> imports.ray:8:7
+  |
+8 |   _ = Null
+  |       ^^^^ not found here
+  = help: add `Null` to the braces of `import json`
+
+error[type]: the type `Value` does not exist
+ --> imports.ray:9:6
+  |
+9 |   _: Value? = none
+  |      ^^^^^^
+  = help: add `Value` to the braces of `import json`
+
+3 errors
+for more about an error: `rayline explain match`

@@ -1,0 +1,5 @@
+function load(): Integer fails Missing | Denied {
+  return 1
+}
+
+function main() {}

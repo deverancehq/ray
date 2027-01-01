@@ -1,0 +1,80 @@
+import console
+import json
+import process
+
+type Failure { message: Text }
+
+type Kind = Tool | Part
+
+type Change { sku: Text, kind: Kind }
+
+type Code = Text where self.length > 0
+
+function parse(text: Text): Integer fails Failure {
+  return text.toInteger() or fail Failure(message: "bad {text}")
+}
+
+function note(text: Text): Unit fails Failure {
+  _ = try parse(text)
+}
+
+function early(text: Text): Text {
+  x = parse(text) or error => return error.message
+  return "ok {x}"
+}
+
+function quiet(text: Text) uses console {
+  x = parse(text) or error => return
+  console.write(x)
+}
+
+function statement(text: Text) uses console {
+  note(text) or error => return
+  console.write("noted {text}")
+}
+
+function read(text: Text) uses console {
+  change = text.json<Change>() or error => {
+    console.write(error.message)
+    return
+  }
+  console.write(json.encode(change))
+}
+
+function main() uses console, process {
+  console.write(early("1"))
+  console.write(early("a"))
+  quiet("b")
+  statement("c")
+  statement("3")
+  for name in ["1", "e", "5"] {
+    value = try parse(name) or error => {
+      console.write(error.message)
+      continue
+    }
+    console.write(value)
+  }
+  for name in ["6", "f", "7"] {
+    value = parse(name) or error => break
+    console.write(value)
+  }
+  console.write(parse("d") or error => -1)
+  maybe: Integer? = parse("g") or error => none
+  console.write(maybe or 7)
+  code = "9".toInteger() or process.exit(3)
+  console.write(code)
+
+  some = { "a", "b", "a" }
+  console.write("{some.length} {some.has("b")}")
+
+  codes: List<Code> = ["b", "a"]
+  console.write(codes.sort().join(","))
+
+  read("\{\"sku\":")
+  read("nope")
+  read("\{\"sku\":\"a\",\"kind\":\"Tool\"}")
+  read("\{\"sku\":\"b\",\"kind\":\{\"kind\":\"Part\"}}")
+
+  gone = "x".toInteger() or process.exit(0)
+  console.write(gone)
+}
