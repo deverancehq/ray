@@ -1,7 +1,6 @@
 //! Content-addressed object cache for function shards.
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -188,7 +187,7 @@ pub fn compile_all_keyed(
                     }
                     break;
                 }
-                let output = Command::new("clang")
+                let output = ray_runtime::clang()
                     .args(flags)
                     .arg("-Wno-override-module")
                     .arg("-c")

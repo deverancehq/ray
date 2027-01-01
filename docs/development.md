@@ -8,7 +8,26 @@ The programs in `tests/programs` are compiled and run with AddressSanitizer and 
 
 Useful variables: `RAYLINE_CACHE`, `RAYLINE_SANITIZE`, `RAY_LEAKCHECK`,
 `RAY_PARALLEL_LIMIT`, `RAYLINE_JOBS`, `RAYLINE_NO_CACHE`, `RAYLINE_SHARD_SIZE`,
-`RAYLINE_SELF_PROFILE`.
+`RAYLINE_SELF_PROFILE`, `RAYLINE_CLANG`.
+
+## Toolchain
+
+`rayline` runs `RAYLINE_CLANG` if set, else `toolchain/bin/clang` beside its
+executable, else `clang` from `PATH`. The bundled one has no sanitizer runtimes,
+so with `RAYLINE_SANITIZE` it is skipped and a system `clang` is required.
+
+The release packages it from the official LLVM build, pinned in
+`.github/workflows/release.yml`. To try the packaging with your own LLVM (`lld`
+and compiler-rt installed):
+
+```bash
+cargo build --release
+sh scripts/bundle-toolchain.sh /tmp/bundle/toolchain clang ld.lld
+cp target/release/rayline /tmp/bundle/
+sh scripts/test-bundle.sh /tmp/bundle
+```
+
+The bundle still uses the system's glibc, `libstdc++` and C development files.
 
 `rayline build/run/test` reuse verified artifacts and shard objects; pass
 `RAYLINE_NO_CACHE=1` to force a full rebuild, and `--self-profile-json` for
