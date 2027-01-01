@@ -7,5 +7,6 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+ray-library.workspace = true
 ray-source.workspace = true
 ray-syntax.workspace = true

@@ -21,6 +21,7 @@ public function area(shape: Shape): Integer {
 "#;
 
 const MAIN: &str = r#"import console
+
 import source.shapes
 
 function total(items: List<shapes.Shape>): Integer {
@@ -456,8 +457,8 @@ fn applies_the_edits_the_editor_sends() {
     server.notify(
         "textDocument/didChange",
         json!({ "textDocument": { "uri": uri, "version": 2 }, "contentChanges": [
-            { "range": at(4, 2, 10), "text": "" },
-            { "range": at(4, 2, 5), "text": "summed" },
+            { "range": at(5, 2, 10), "text": "" },
+            { "range": at(5, 2, 5), "text": "summed" },
         ] }),
     );
     let found = server.problems(M, |d| !d.is_empty());
@@ -844,7 +845,9 @@ const VIEWS: &str = r#"import console
 
 type Style { padding: Integer = 0, color: Text = "black" }
 
-type Node = Label(content: Text, style: Style = Style()) | Column(children: List<Node>, gap: Integer = 0)
+type Node =
+  | Label(content: Text, style: Style = Style())
+  | Column(children: List<Node>, gap: Integer = 0)
 
 function view(items: List<Text>, active: Boolean): Node {
   return Column(gap: 8) {
@@ -909,7 +912,7 @@ fn understands_blocks_defaults_and_if_as_a_value() {
 
     let document = json!({ "textDocument": { "uri": server.uri(file) } });
     let folds = server.request("textDocument/foldingRange", document.clone());
-    assert!(folds.as_array().is_some_and(|f| f.iter().any(|r| r["startLine"] == 6)), "{folds}");
+    assert!(folds.as_array().is_some_and(|f| f.iter().any(|r| r["startLine"] == 8)), "{folds}");
     let tokens = server.request("textDocument/semanticTokens/full", document.clone());
     assert!(tokens["data"].as_array().is_some_and(|d| !d.is_empty()), "{tokens}");
     let symbols = server.request("textDocument/documentSymbol", document.clone());

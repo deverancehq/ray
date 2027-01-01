@@ -592,6 +592,10 @@ A diagnostic points at every line involved, says why the rule exists, and draws 
 
 In a project, `check` is incremental: a module is rechecked when its source or the signatures of what it imports change. `--full` checks everything.
 
+## Format
+
+`rayline format` has one style and no options. A line over 100 columns is broken: lists, arguments, parameters and records one per line; a chain of two or more calls one call per line; `and`/`or` conditions with the word leading each line. What you break yourself stays broken. Imports are sorted as libraries of Ray, then dependencies, then `source.`, unless comments sit among them. Texts are never split. It writes nothing if the result would not mean the same.
+
 ## Editors
 
 `rayline lsp` is the language server, over standard input and output:

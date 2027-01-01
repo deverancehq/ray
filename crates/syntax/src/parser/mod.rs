@@ -13,6 +13,8 @@ pub struct Parsed {
     pub module: ast::Module,
     pub comments: Vec<Comment>,
     pub diagnostics: Diagnostics,
+    /// What the parser read; empty when the source could not be lexed.
+    pub tokens: Vec<Token>,
 }
 
 pub fn parse(file: u32, source: &str) -> Parsed {
@@ -28,7 +30,7 @@ pub fn parse(file: u32, source: &str) -> Parsed {
                 unreadable.push(d);
                 // Spaces of the same length, so that every position holds.
                 if start >= end || !readable.is_char_boundary(start) || unreadable.len() > LINES {
-                    return Parsed { module: empty, comments: Vec::new(), diagnostics: unreadable };
+                    return Parsed { module: empty, comments: Vec::new(), diagnostics: unreadable, tokens: Vec::new() };
                 }
                 readable.replace_range(start..end, &" ".repeat(end - start));
             }
@@ -61,7 +63,8 @@ pub fn parse(file: u32, source: &str) -> Parsed {
         diagnostics = unreadable;
     }
     diagnostics.sort_by_key(|d| d.span.start);
-    Parsed { module, comments, diagnostics }
+    let tokens = parser.tokens;
+    Parsed { module, comments, diagnostics, tokens }
 }
 
 /// Lines that may be skipped before giving a file up.

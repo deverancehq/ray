@@ -10,7 +10,41 @@ impl Printer<'_> {
         }
     }
 
+    /// The parentheses of a call, with its block when it has one.
+    pub fn arguments(&mut self, callee: &Expr, type_args: &[TypeExpr], args: &[Arg]) {
+        if !type_args.is_empty() {
+            self.list(("<", ">"), type_args, false, |a| a.span, Self::type_expr);
+        }
+        let (args, children) = match args.split_last() {
+            Some((last, rest)) if matches!(last.value.kind, ExprKind::Children(_)) => (rest, Some(last)),
+            _ => (args, None),
+        };
+        let multiline = args.first().is_some_and(|a| self.broken(callee.span.end, a.value.span.start));
+        self.list(
+            ("(", ")"),
+            args,
+            multiline,
+            |a| a.value.span,
+            |p, a| {
+                if let Some(name) = &a.name {
+                    p.push(&format!("{name}: "));
+                }
+                if a.mutable {
+                    p.push("mutable ");
+                }
+                p.expr(&a.value);
+            },
+        );
+        if let Some(children) = children {
+            self.push(" ");
+            self.expr(&children.value);
+        }
+    }
+
     pub fn expr(&mut self, e: &Expr) {
+        if self.chain(e) || self.logical(e) {
+            return;
+        }
         match &e.kind {
             // Literals are copied: underscores and escapes stay as written.
             ExprKind::Integer(_) | ExprKind::Number(_) | ExprKind::Text(_) => {
@@ -26,33 +60,7 @@ impl Printer<'_> {
             }
             ExprKind::Call { callee, type_args, args } => {
                 self.expr(callee);
-                if !type_args.is_empty() {
-                    self.list(("<", ">"), type_args, false, |a| a.span, Self::type_expr);
-                }
-                let (args, children) = match args.split_last() {
-                    Some((last, rest)) if matches!(last.value.kind, ExprKind::Children(_)) => (rest, Some(last)),
-                    _ => (&args[..], None),
-                };
-                let multiline = args.first().is_some_and(|a| self.broken(callee.span.end, a.value.span.start));
-                self.list(
-                    ("(", ")"),
-                    args,
-                    multiline,
-                    |a| a.value.span,
-                    |p, a| {
-                        if let Some(name) = &a.name {
-                            p.push(&format!("{name}: "));
-                        }
-                        if a.mutable {
-                            p.push("mutable ");
-                        }
-                        p.expr(&a.value);
-                    },
-                );
-                if let Some(children) = children {
-                    self.push(" ");
-                    self.expr(&children.value);
-                }
+                self.arguments(callee, type_args, args);
             }
             ExprKind::Index { base, index } => {
                 self.expr(base);
@@ -126,7 +134,12 @@ impl Printer<'_> {
                     self.expr(value);
                 }
             }
-            ExprKind::If(stmt) | ExprKind::Element(stmt) if !self.broken(e.span.start, e.span.end) => self.inline(stmt),
+            ExprKind::If(stmt) | ExprKind::Element(stmt)
+                if !self.broken(e.span.start, e.span.end)
+                    && !self.overflows(e.span.start, e.span.end, |p| p.inline(stmt)) =>
+            {
+                self.inline(stmt)
+            }
             ExprKind::If(stmt) | ExprKind::Element(stmt) | ExprKind::Exit(stmt) => self.stmt(stmt),
             ExprKind::Children(block) => self.block(block),
             ExprKind::Group(inner) => {

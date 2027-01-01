@@ -2,17 +2,38 @@
 use ray_source::Span;
 use ray_syntax::Comment;
 
+/// The columns a line may take.
+pub const WIDTH: usize = 100;
+
 pub struct Printer<'a> {
     pub source: &'a str,
     comments: &'a [Comment],
     next: usize,
     out: String,
     pub indent: usize,
+    /// While measuring: nothing is broken.
+    pub flat: bool,
+    /// The names imported modules are used by.
+    pub modules: Vec<String>,
 }
 
 impl<'a> Printer<'a> {
     pub fn new(source: &'a str, comments: &'a [Comment]) -> Self {
-        Printer { source, comments, next: 0, out: String::new(), indent: 0 }
+        Printer { source, comments, next: 0, out: String::new(), indent: 0, flat: false, modules: Vec::new() }
+    }
+
+    /// Where the output and the comments are, to come back to.
+    pub fn mark(&self) -> (usize, usize) {
+        (self.out.len(), self.next)
+    }
+
+    pub fn written_since(&self, mark: (usize, usize)) -> &str {
+        &self.out[mark.0..]
+    }
+
+    pub fn rewind(&mut self, mark: (usize, usize)) {
+        self.out.truncate(mark.0);
+        self.next = mark.1;
     }
 
     pub fn slice(&self, span: Span) -> &'a str {
@@ -26,7 +47,9 @@ impl<'a> Printer<'a> {
 
     pub fn push(&mut self, text: &str) {
         if self.out.ends_with('\n') {
-            self.out.push_str(&"  ".repeat(self.indent));
+            for _ in 0..self.indent {
+                self.out.push_str("  ");
+            }
         }
         self.out.push_str(text);
     }
@@ -57,6 +80,12 @@ impl<'a> Printer<'a> {
         self.newline();
         self.flush(position);
         self.blank_before(position);
+    }
+
+    /// Whether a comment starts between the two offsets.
+    pub fn comments_within(&self, from: u32, to: u32) -> bool {
+        let first = self.comments.partition_point(|c| c.span.start < from);
+        self.comments.get(first).is_some_and(|c| c.span.start < to)
     }
 
     pub fn has_comments_before(&self, position: u32) -> bool {
@@ -109,6 +138,25 @@ impl<'a> Printer<'a> {
         mut print: impl FnMut(&mut Self, &T),
     ) {
         let spaced = brackets.0 == "{";
+        // Type arguments stay on their line.
+        let multiline = multiline
+            || brackets.0 != "<" && !items.is_empty() && !self.flat && {
+                let (first, last) = (span(&items[0]), span(&items[items.len() - 1]));
+                !self.surely_fits(first.start, last.end) && {
+                    let after = self.rest_of_line(last.end).saturating_sub(1);
+                    let has_comments = self.has_comments_before(first.start);
+                    let (columns, spans) = self.measure(|p| {
+                        p.push(brackets.0);
+                        for (i, item) in items.iter().enumerate() {
+                            p.push(if i > 0 { ", " } else { "" });
+                            print(p, item);
+                        }
+                        p.push(brackets.1);
+                    });
+                    // A single item with a block of its own hugs the brackets.
+                    !has_comments && !(spans && items.len() == 1) && columns + after + 2 * usize::from(spaced) > WIDTH
+                }
+            };
         self.push(brackets.0);
         if multiline && !items.is_empty() {
             self.indent += 1;

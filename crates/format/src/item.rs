@@ -1,26 +1,12 @@
-use crate::printer::Printer;
+use crate::printer::{Printer, WIDTH};
 use ray_syntax::ast::*;
-
-/// Longest signature kept on one line.
-const LINE: usize = 80;
 
 impl Printer<'_> {
     pub fn module(&mut self, module: &Module) {
-        for import in &module.imports {
-            self.start_line(import.span.start);
-            self.push(&format!("import {}", import.path.join(".")));
-            let names: Vec<&str> = import.names.iter().map(|n| n.0.as_str()).collect();
-            if !names.is_empty() {
-                let joined = names.join(", ");
-                if import.path.join(".").len() + joined.len() < 88 {
-                    self.push(&format!(" {{ {joined} }}"));
-                } else {
-                    let lines: String = names.iter().map(|n| format!("  {n},\n")).collect();
-                    self.push(&format!(" {{\n{lines}}}"));
-                }
-            }
-            self.end_line(import.span.end);
-        }
+        // Only a module imported whole is used as a prefix.
+        let whole = module.imports.iter().filter(|i| i.names.is_empty());
+        self.modules = whole.filter_map(|i| i.path.last().cloned()).collect();
+        self.imports(&module.imports);
         let suite_of = |item: &Item| match &item.kind {
             ItemKind::Test(Function { suite: Some(suite), .. }) => Some((**suite).clone()),
             _ => None,
@@ -77,6 +63,58 @@ impl Printer<'_> {
         }
     }
 
+    /// The libraries of Ray, then dependencies, then the package itself, each
+    /// by name. Comments among them keep the order written.
+    fn imports(&mut self, imports: &[Import]) {
+        let Some((first, last)) = imports.first().zip(imports.last()) else { return };
+        let end = last.span.end + self.rest_of_line(last.span.end) as u32;
+        let end = self.source[last.span.end as usize..].find('\n').map_or(end, |at| last.span.end + at as u32);
+        let commented = self.comments_within(first.span.start, end);
+        let group = |import: &Import| match import.path.first().map(String::as_str) {
+            Some("source") => 2,
+            Some(name) if ray_library::LIBRARIES.iter().any(|l| l.0 == name) => 0,
+            _ => 1,
+        };
+        let mut ordered: Vec<&Import> = imports.iter().collect();
+        if !commented {
+            ordered.sort_by(|a, b| (group(a), &a.path).cmp(&(group(b), &b.path)));
+        }
+        let mut previous = None;
+        for import in ordered {
+            if commented {
+                self.start_line(import.span.start);
+            } else {
+                // The comments above the imports stay above them.
+                self.newline();
+                self.flush(first.span.start);
+                if previous.is_some_and(|p| p != group(import)) {
+                    self.separate();
+                }
+                previous = Some(group(import));
+            }
+            self.import(import);
+            if commented {
+                self.end_line(import.span.end);
+            }
+        }
+    }
+
+    fn import(&mut self, import: &Import) {
+        let path = import.path.join(".");
+        self.push(&format!("import {path}"));
+        let names: Vec<&str> = import.names.iter().map(|n| n.0.as_str()).collect();
+        if names.is_empty() {
+            return;
+        }
+        let joined = names.join(", ");
+        if "import  {  }".len() + path.len() + joined.len() <= WIDTH {
+            self.push(&format!(" {{ {joined} }}"));
+        } else {
+            let lines: String = names.iter().map(|n| format!("  {n},\n")).collect();
+            self.push(&format!(" {{\n{lines}}}"));
+        }
+    }
+
     fn type_decl(&mut self, decl: &TypeDecl, item: &Item) {
         let multiline = self.broken(item.span.start, item.span.end);
         if matches!(decl.def, TypeDef::Native) {
@@ -111,6 +149,18 @@ impl Printer<'_> {
             }
             TypeDef::Union(variants) => {
                 self.push(" =");
+                // One variant per line when they do not fit together.
+                let multiline = multiline
+                    || variants.len() > 1
+                        && self.overflows(item.span.start, item.span.end, |p| {
+                            for variant in variants {
+                                p.push(" | ");
+                                p.push(&variant.name);
+                                if !variant.fields.is_empty() {
+                                    p.list(("(", ")"), &variant.fields, false, |f| f.span, Self::field);
+                                }
+                            }
+                        });
                 self.indent += 1;
                 for (i, variant) in variants.iter().enumerate() {
                     if multiline {
@@ -222,6 +272,9 @@ impl Printer<'_> {
     fn function(&mut self, f: &Function) {
         if f.native {
             self.push("native ");
+            if f.substitute {
+                self.push("substitute ");
+            }
         } else if f.foreign.is_some() {
             self.push("foreign ");
         }
@@ -270,7 +323,7 @@ impl Printer<'_> {
             if has_body {
                 self.push(" ");
             }
-        } else if self.column() + length + " uses {".len() <= LINE {
+        } else if self.column() + length + " uses {".len() <= WIDTH {
             self.push(" ");
             self.uses(&f.uses);
             if has_body {
