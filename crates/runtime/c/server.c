@@ -177,6 +177,14 @@ static bool mentions(const char *value, size_t n, const char *token) {
     return false;
 }
 
+/* Tells a client that waits for it to send the body. */
+static bool proceed(Connection *c) {
+    static const char go_on[] = "HTTP/1.1 100 Continue\r\n\r\n";
+    if (!c->body.awaited) return true;
+    c->body.awaited = false;
+    return send_all(c, go_on, sizeof go_on - 1);
+}
+
 /* The length of the line at the start of the input, without its end; -1 when
  * it does not come, or is longer than `limit`. */
 static ssize_t body_line(Connection *c, size_t limit, time_t deadline) {
@@ -195,11 +203,7 @@ static ssize_t body_read(Connection *c, char *to, size_t n, time_t deadline) {
     int status = 400;
     if (b->failed) return -400;
     if (b->done) return 0;
-    if (b->awaited) {
-        b->awaited = false;
-        static const char proceed[] = "HTTP/1.1 100 Continue\r\n\r\n";
-        if (!send_all(c, proceed, sizeof proceed - 1)) goto failed;
-    }
+    if (!proceed(c)) goto failed;
     if (b->chunked && !b->left) {
         ssize_t length;
         if (b->after) {
@@ -475,7 +479,8 @@ static bool send_stream(Connection *c, Val reply, bool keep, bool head_only) {
     reply_head(&out, reply);
     if (c->modern && status != 204 && status >= 200) ray_buffer_str(&out, "Transfer-Encoding: chunked\r\n");
     ray_buffer_str(&out, keep ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n");
-    bool sent = send_all(c, out.data, out.len);
+    /* The writer may receive the body: nothing may follow the head but chunks. */
+    bool sent = (empty || proceed(c)) && send_all(c, out.data, out.len);
     ray_free(out.data);
     if (!sent || empty) {
         ray_release(write, &closure_type);

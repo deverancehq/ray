@@ -617,3 +617,41 @@ function main() uses console, network("127.0.0.1") {{
     );
     assert_eq!(run(&sandbox, &["run", "p.ray"]), "reset\n");
 }
+
+#[test]
+fn a_streamed_reply_asks_for_the_body_before_its_head() {
+    let sandbox = Sandbox::new("stream_continue");
+    let port = free_port();
+    sandbox.write(
+        "s.ray",
+        &format!(
+            r#"import http
+
+function handle(request: http.Request): http.Reply {{
+  return http.stream(status: 200, headers: {{}}, write: writer => {{
+    part = http.receivePart(request) or _error => return
+    http.write(writer, part or "none".toBytes()) or _error => return
+  }})
+}}
+
+function main() uses listen {{
+  http.serve(address: "127.0.0.1", port: {port}, handler: handle, streaming: true) or _error => return
+}}
+"#
+        ),
+    );
+    run(&sandbox, &["build", "s.ray", "-o", "server"]);
+    let _server = Running(Command::new(sandbox.path.join("server")).spawn().expect("server"));
+    let mut stream = connect(port);
+    stream.set_read_timeout(Some(Duration::from_secs(30))).expect("timeout");
+    let head = "POST / HTTP/1.1\r\nConnection: close\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n";
+    stream.write_all(head.as_bytes()).expect("send");
+    let proceed = b"HTTP/1.1 100 Continue\r\n\r\n";
+    let mut first = [0; 25];
+    stream.read_exact(&mut first).expect("go on");
+    assert_eq!(&first, proceed);
+    stream.write_all(b"abc").expect("body");
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).expect("receive");
+    assert!(reply.starts_with("HTTP/1.1 200") && reply.ends_with("\r\n\r\n3\r\nabc\r\n0\r\n\r\n"), "{reply:?}");
+}
