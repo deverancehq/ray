@@ -34,8 +34,10 @@ alongside `passed` and `failed`.
 Nothing is tagged by hand. Use [Conventional Commits](https://www.conventionalcommits.org):
 
 1. Work on a branch and open a pull request against `develop`.
-2. Open a pull request from `develop` to `main` and merge it.
-3. The Release workflow opens a pull request with the next version and the
-   changelog. Merge it to publish the tag, the binary, its checksum, the VS Code
+2. To release, run `sh scripts/release.sh` (needs
+   [git-cliff](https://git-cliff.org)). It commits the next version and the
+   changelog; get that commit into `develop` like any other change.
+3. Open a pull request from `develop` to `main` and merge it. A version with no
+   release yet is published: the tag, the binary, its checksum, the VS Code
    extension and the notes.
 4. Merge `main` back into `develop`.
