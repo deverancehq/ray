@@ -660,7 +660,18 @@ impl FnContext<'_, '_> {
                 _ => None,
             })
             .collect();
-        if names.len() != entries.len() || names.is_empty() || names.iter().any(|n| self.find(n).is_some()) {
+        // Bare names that are values, or a `Map` being expected, are keys.
+        let value = |n: &String| {
+            let path = std::slice::from_ref(n);
+            self.find(n).is_some()
+                || self.env.lookup(self.module, path, |s| &s.constants).is_some()
+                || self.env.lookup(self.module, path, |s| &s.variants).is_some()
+        };
+        if names.len() != entries.len()
+            || names.is_empty()
+            || matches!(wanted, Some(Type::Map(..)))
+            || names.iter().any(value)
+        {
             return None;
         }
         // The expected type, or a record with exactly these fields.
