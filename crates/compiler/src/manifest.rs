@@ -59,6 +59,8 @@ struct Manifest {
     base_functions: usize,
     test_count: usize,
     function_count: usize,
+    /// `ray_codegen::has_tasks` of the full build these shards come from.
+    tasks: bool,
     pretest_generated: Vec<FunctionMeta>,
     generated: Vec<FunctionMeta>,
     incremental: bool,
@@ -324,6 +326,7 @@ pub fn save_from_build(
         base_functions,
         test_count,
         function_count: program.functions.len(),
+        tasks: ray_codegen::has_tasks(program, reachable),
         pretest_generated,
         generated,
         incremental,
@@ -891,6 +894,12 @@ pub fn try_incremental(target: &Target, request: &Request) -> Result<bool, Strin
     if request.entry == Entry::Main && program.main.is_none() {
         return Ok(false);
     }
+
+    // The first task of a program changes what every shard has to contain.
+    if !manifest.tasks && ray_codegen::has_tasks(&program, &manifest.reachable) {
+        return Ok(false);
+    }
+    program.tasks = manifest.tasks;
 
     let map = &loaded.map;
     let location = |span: Span| {

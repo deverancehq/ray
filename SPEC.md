@@ -676,6 +676,8 @@ A `Decimal` shows without trailing zeros (`3.00` is `3`, `0.30` is `0.3`). A lis
 
 `length`, `contains(part)`, `indexOf(part): Integer?`, `startsWith(prefix)`, `endsWith(suffix)`, `split(separator): List<Text>`, `trim()`, `repeat(times)`, `toUpperCase()`, `toLowerCase()`, `replace(from, to)`, `slice(from, to)`, `toInteger(): Integer?`, `toDecimal(): Decimal?`, `toFloat(): Float?`, `removePrefix(prefix)`, `removeSuffix(suffix)`, `toBytes()`, `json<T>(): T fails json.Error`.
 
+`toUpperCase` and `toLowerCase` use Unicode's one-to-one mappings, without rules of any language: `ß` stays `ß`. They come from the system's `C.UTF-8` locale, which text beyond ASCII needs.
+
 Patterns are those of PCRE2 (the system's `libpcre2-8`): `matches(pattern)`, `firstMatch(pattern): List<Text>?` (the match, then its groups), `allMatches(pattern)`, `replaceMatches(pattern:, replacement:)` with `$1`. In a literal, `\\` is written for `\` and `\{` for `{`. A wrong pattern stops the program.
 
 ### `List<T>`
@@ -966,9 +968,8 @@ Database connection pools, certificates of your own for a PostgreSQL server.
 
 ## Known limits
 
-- `Decimal` keeps 18 decimal places and reaches about ±1.7 × 10²⁰. Each value is a counted object, so arithmetic on it costs an allocation.
-- `parallel` cancels cooperatively: network, files, processes and `clock.sleep` are interrupted; a pure computation loop is not.
-- `toUpperCase` and `toLowerCase` only change ASCII letters.
+- `Decimal` keeps 18 decimal places and reaches about ±1.7 × 10²⁰. A value with up to 6 places within about ±4.6 × 10¹² costs no allocation; any other one is a counted object.
+- `parallel` cancels cooperatively: network, files, processes and `clock.sleep` are interrupted, and a computing task stops at its next loop iteration or call of a function to itself. A `transaction` is left by its own `commit` or `rollback`, so a loop inside one is not stopped, and neither is recursion through another function.
 - Recursion that is too deep ends the program with a message.
 - Source nested more than 500 levels is rejected.
 - Limited `files` reuses the descriptor opened by the permission check for existing paths. Creating a new path still validates its existing parent just before the call, so another process could swap that parent in between.

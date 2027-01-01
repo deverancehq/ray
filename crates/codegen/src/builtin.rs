@@ -78,7 +78,15 @@ impl Lowering<'_, '_> {
                 let mut full = a.clone();
                 full.extend([("ptr", item.as_str()), ("ptr", results.as_str()), ("ptr", failure.as_str())]);
                 full.extend([("i64", fallible), ("ptr", slot)]);
-                self.call("ray_parallel_map", &full)
+                // The runtime borrows its arguments, and may leave this task
+                // without coming back: the frame has to hold them meanwhile.
+                let held = self.temps.len();
+                for (value, arg) in v.iter().zip(args) {
+                    self.push_temp(value, &arg.ty);
+                }
+                let out = self.call("ray_parallel_map", &full);
+                self.drop_temps(held);
+                out
             }
             B::ParseJson => {
                 let descriptor = self.emitter.descriptor(&e.ty);

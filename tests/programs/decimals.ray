@@ -1,0 +1,34 @@
+// Small values are held inline and large or fine ones are objects: the two
+// must be indistinguishable, across both edges.
+import console
+import json
+
+type Price { amount: Decimal, tax: Decimal? = none }
+
+limit: Decimal = 4611686018427.387903
+fine: Decimal = 0.0000001
+
+function main() uses console {
+  step: Decimal = 0.000001
+  over = limit + step
+  console.write([limit, over, over - step, -over, -over - step, fine, fine * 10.0])
+  console.write(over - step == limit)
+  console.write(0.5 + 0.0000001 - 0.0000001 == 0.5)
+  console.write([1.0 / 3.0, 2.5 * 4.0, -7.25, 170141183460469231731.687303715884105727])
+  mutable values: List<Decimal> = [3.5, over, -over, fine, 0.0, -0.000001]
+  values.push(limit)
+  console.write(values.sort())
+  mutable seen: Map<Decimal, Integer> = {}
+  for value in values {
+    seen[value + step - step] = 1
+    seen[value] = 2
+  }
+  console.write(seen.length)
+  text = json.encode(Price(amount: over, tax: 0.07))
+  console.write(text)
+  match text.json<Price>() {
+    price: Price => console.write(price.amount + (price.tax or 0.0))
+    error: json.Error => console.write(error.message)
+  }
+  console.write(Integer(-12.75) + Integer(over))
+}

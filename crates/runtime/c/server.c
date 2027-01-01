@@ -384,7 +384,10 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t 
         return ray_status_error(message, error);
     }
     freeaddrinfo(found);
+    /* Abandoning the task here would leave the port open. */
+    ray_shielded++;
     ((void (*)(Val))(intptr_t)PTR(Record, ready)->fields[0])(ready);
+    ray_shielded--;
 
     ray_start_threads();
     Server *server = ray_alloc(sizeof *server);

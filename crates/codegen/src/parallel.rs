@@ -36,10 +36,13 @@ impl Lowering<'_, '_> {
         let failed = self.call("ray_parallel", &[("i64", &count), ("ptr", &runs), ("ptr", &envs)]);
 
         let (bad, good) = (self.body.label("failed"), self.body.label("joined"));
-        let any = self.body.value(format!("icmp sge i64 {failed}, 0"));
+        let any = self.body.value(format!("icmp ne i64 {failed}, -1"));
         self.body.branch(&any, &bad, &good);
         self.body.start(&bad);
         self.first_error(tasks, &environments, &failed);
+        // Only -2 gets here, with everything released: this task is cancelled
+        // too and does not come back.
+        self.call_void("ray_checkpoint", &[]);
         self.body.jump(&good);
         self.body.start(&good);
         for (task, env) in tasks.iter().zip(&environments) {
@@ -97,9 +100,17 @@ impl Lowering<'_, '_> {
             let slot = task.local_slot(local);
             task.store(&v, &slot.pointer);
         }
+        // A task that is abandoned releases what it holds, as a function does.
+        let (start, location) = (task.body.mark(), task.body.location.clone());
         let result = task.value(value);
         task.store(&result, "%env");
         task.release_all();
+        task.leave_frame();
+        let tail = task.body.at(start);
+        let end = std::mem::replace(&mut task.body.location, location);
+        task.enter_frame();
+        task.body.location = end;
+        task.body.resume(&tail);
         let attached = scope.map_or_else(String::new, |s| format!(" !dbg !{s}"));
         let text = task.body.finish(&format!("internal i64 {name}(ptr %env){attached}"));
         self.emitter.module.add_function(&text);

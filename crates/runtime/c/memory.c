@@ -135,8 +135,9 @@ void ray_start_threads(void) {
     if (!ray_threaded) ray_threaded = true;
 }
 
-/* Negative for immortal objects. Atomic because other threads may be counting. */
-static bool immortal(Val v) { return __atomic_load_n(PTR(int64_t, v), __ATOMIC_RELAXED) < 0; }
+/* Negative for immortal objects. Atomic because other threads may be counting.
+ * An odd value is a `Decimal` held inline: there is no object to count. */
+static bool immortal(Val v) { return (v & 1) || __atomic_load_n(PTR(int64_t, v), __ATOMIC_RELAXED) < 0; }
 
 void ray_retain(Val v) {
     if (!v || immortal(v)) return;

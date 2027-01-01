@@ -1,10 +1,16 @@
 /* Text is immutable UTF-8; positions count characters. */
 #include <ctype.h>
 #include <errno.h>
+#include <locale.h>
 #include <malloc.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <wctype.h>
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
 #include "ray.h"
 
 Val ray_text(const char *data, int64_t len) {
@@ -211,16 +217,63 @@ Val ray_text_trim(Val v) {
     return ray_text(from, end - from);
 }
 
-/* shortcut: ASCII case mapping only; use ICU if other alphabets matter. */
-static Val mapped(Val v, int (*map)(int)) {
-    Val out = ray_text(T(v)->data, T(v)->len);
-    for (int64_t i = 0; i < T(out)->len; i++)
-        if ((unsigned char)T(out)->data[i] < 128) T(out)->data[i] = (char)map((unsigned char)T(out)->data[i]);
-    return out;
+/* Unicode's one to one case mappings, as the C library has them in the locale
+ * that belongs to no country. One character in, one out: `ß` stays `ß`. */
+static locale_t unicode;
+
+static void load_unicode(void) {
+    unicode = newlocale(LC_CTYPE_MASK, "C.UTF-8", (locale_t)0);
+    if (!unicode) unicode = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", (locale_t)0);
 }
 
-Val ray_text_upper(Val v) { return mapped(v, toupper); }
-Val ray_text_lower(Val v) { return mapped(v, tolower); }
+/* The character after a lead byte of 0x80 or more: its value, and its length. */
+static int decoded(const unsigned char *s, int64_t left, uint32_t *code) {
+    int n = s[0] >= 0xF0 ? 4 : s[0] >= 0xE0 ? 3 : 2;
+    if (s[0] < 0xC0 || n > left) return 0;
+    uint32_t out = s[0] & (0x7F >> n);
+    for (int i = 1; i < n; i++) out = out << 6 | (s[i] & 0x3F);
+    *code = out;
+    return n;
+}
+
+static int encoded(char *out, uint32_t code) {
+    if (code < 0x80) return out[0] = (char)code, 1;
+    int n = code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    for (int i = n - 1; i > 0; i--, code >>= 6) out[i] = (char)(0x80 | (code & 0x3F));
+    out[0] = (char)((0xF00 >> n) | code);
+    return n;
+}
+
+static Val mapped(Val v, bool upper) {
+    const unsigned char *data = (const unsigned char *)T(v)->data;
+    int64_t len = T(v)->len;
+    Buffer b = {0};
+    for (int64_t i = 0; i < len;) {
+        char out[4];
+        uint32_t code = data[i];
+        int read = 1, written = 1;
+        if (code < 0x80) {
+            if (upper ? code >= 'a' && code <= 'z' : code >= 'A' && code <= 'Z') code ^= 0x20;
+            out[0] = (char)code;
+        } else if ((read = decoded(data + i, len - i, &code))) {
+            static pthread_once_t once = PTHREAD_ONCE_INIT;
+            pthread_once(&once, load_unicode);
+            if (!unicode) ray_panic("changing the case of non-ASCII text needs the C.UTF-8 locale", "");
+            code = (uint32_t)(upper ? towupper_l((wint_t)code, unicode) : towlower_l((wint_t)code, unicode));
+            written = encoded(out, code);
+        } else {
+            /* Not a whole character: left as it is. */
+            out[0] = (char)code;
+            read = 1;
+        }
+        ray_buffer_add(&b, out, (size_t)written);
+        i += read;
+    }
+    return ray_buffer_text(&b);
+}
+
+Val ray_text_upper(Val v) { return mapped(v, true); }
+Val ray_text_lower(Val v) { return mapped(v, false); }
 
 /* Characters [from, to), clamped to the text. */
 Val ray_text_slice(Val v, int64_t from, int64_t to) {
