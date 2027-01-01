@@ -28,16 +28,3 @@ without cache hits (and combines with the runtime filter), `--all` and
 `--all-reaching` run every test, and `--no-cache` (or `RAYLINE_NO_CACHE=1`)
 disables verdict reads, writes and selection. `test --json` reports `cached`
 alongside `passed` and `failed`.
-
-## Release
-
-Nothing is tagged by hand. Use [Conventional Commits](https://www.conventionalcommits.org):
-
-1. Work on a branch and open a pull request against `develop`.
-2. To release, run `sh scripts/release.sh` (needs
-   [git-cliff](https://git-cliff.org)). It commits the next version and the
-   changelog; get that commit into `develop` like any other change.
-3. Open a pull request from `develop` to `main` and merge it. A version with no
-   release yet is published: the tag, the binary, its checksum, the VS Code
-   extension and the notes.
-4. Merge `main` back into `develop`.

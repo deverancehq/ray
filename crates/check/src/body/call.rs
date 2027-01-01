@@ -71,7 +71,7 @@ impl<'a> FnContext<'_, 'a> {
                 }
                 None if name == "pop" && args.is_empty() && self.may_be_collection(base) => self.pop(base, span),
                 None => {
-                    let receiver = self.expr(base, None);
+                    let receiver = self.receiver(base);
                     // A record field holding a function.
                     if let Some((index, ty @ Type::Function(..))) = self.record_field(&receiver.ty, name) {
                         let field = node(ExprKind::Field { base: Box::new(receiver), index }, ty, *name_span);
@@ -441,7 +441,7 @@ impl<'a> FnContext<'_, 'a> {
         let known = self.known_names();
         let mut d = Diagnostic::error("name", name_span, format!("`{shown}` does not exist")).label("not found").help(
             match self.env.exporter(self.module, &shown) {
-                Some(import) => format!("write `{import}`"),
+                Some(help) => help,
                 None => "check the name; if it lives in another module, import it and mark it `public`".into(),
             },
         );

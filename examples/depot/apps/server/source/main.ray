@@ -1,0 +1,45 @@
+import channels { channel }
+import console
+import environment
+import http
+import log
+import process
+import sqlite
+import time
+
+import inventory
+
+import source.api { Api, route }
+import source.auth { sign }
+import source.report { render, save, help }
+
+function main() fails sqlite.Error uses console, environment, process, files, listen, clock {
+  arguments = process.arguments()
+  command = arguments.get(0) or "help"
+  database = try sqlite.open(environment.get("DEPOT_DB") or "depot.db")
+  try inventory.prepare(database)
+  secret = environment.get("DEPOT_SECRET") or "dev"
+  match command {
+    "report" => {
+      items = try inventory.all(database)
+      output = arguments.get(1) or "report.txt"
+      content = render(items, below: 5, at: time.now())
+      save(path: output, content: content) or error => console.error(error.message)
+      console.write(content)
+    }
+    "sign" => console.write(sign(secret: secret, body: arguments.get(1) or ""))
+    "serve" => {
+      port = (arguments.get(1) or "8090").toInteger() or 8090
+      api = Api(database: database, secret: secret, events: channel(64))
+      http.serve(
+        address: "127.0.0.1",
+        port: port,
+        handler: request => route(api, request),
+        ready: () => log.info("listening on {port}"),
+      ) or error => console.error(error.message)
+      api.events.close()
+      log.info("bye")
+    }
+    _ => console.write(help())
+  }
+}

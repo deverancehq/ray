@@ -1,0 +1,10 @@
+error[error]: this call can fail
+ --> chain.ray:4:14
+  |
+4 |   text = try files.read("a").trim()
+  |              ^^^^^^^^^^^^^^^ can fail with `files.Error`
+  = note: `try` applies to one call, not to what comes after it
+  = help: write `(try call()).next()`, or keep the value in a variable first
+
+1 error
+for more about an error: `rayline explain error`

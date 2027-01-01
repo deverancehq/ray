@@ -1,0 +1,29 @@
+import sqlite { memory }
+
+function sample(quantity: Quantity): Item {
+  return Item(sku: "AB-1234", name: "hammer", category: Tool, price: 9.99, quantity: quantity)
+}
+
+suite "stock" {
+  test "receiving and shipping" {
+    database = try memory()
+    try prepare(database)
+    try add(database, sample(2))
+    _ = try move(database, Received(sku: "AB-1234", count: 3))
+    item = try move(database, Shipped(sku: "AB-1234", count: 1))
+    expect item.quantity == 4
+    expect item.worth() == 39.96
+  }
+
+  test "shipping more than there is" {
+    database = try memory()
+    try prepare(database)
+    try add(database, sample(2))
+    expect move(database, Shipped(sku: "AB-1234", count: 3)) fails Short
+    expect find(database, "ZZ-0000") fails Unknown
+  }
+}
+
+test "the total of one is its worth" (quantity: Quantity) {
+  expect total([sample(quantity)]) == sample(quantity).worth()
+}

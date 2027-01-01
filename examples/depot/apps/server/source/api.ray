@@ -1,0 +1,96 @@
+import channels { Channel }
+import http
+import json
+import sqlite { Database, Error }
+import websockets
+
+import inventory { Item, Movement, Received, Shipped, Sku, all, find, move }
+
+import source.auth { allowed }
+
+public type Problem { error: Text }
+
+public type Api { database: Database, secret: Text, events: Channel<Text> }
+
+public type Change { sku: Text, count: Integer }
+
+public function route(api: Api, request: http.Request): http.Reply {
+  parts = request.path.split("/").filter(part => part != "")
+  resource = parts.get(0) or return missing()
+  match request.method {
+    "GET" => {
+      if resource == "items" {
+        return items(api, sku: parts.get(1))
+      }
+      if resource == "feed" {
+        return websockets.accept(request, socket => {
+          for event in api.events {
+            match socket.send(event) {
+              error: websockets.Error => return
+              _ => {}
+            }
+          }
+        })
+      }
+    }
+    "POST" => {
+      if not allowed(
+        secret: api.secret,
+        body: request.body,
+        signature: request.headers.get("x-signature"),
+      ) {
+        return http.jsonReply(status: 401, value: Problem(error: "bad signature"))
+      }
+      return movement(api, kind: resource, body: request.body)
+    }
+    _ => return http.reply(status: 405, body: "")
+  }
+  return missing()
+}
+
+function missing(): http.Reply {
+  return http.jsonReply(status: 404, value: Problem(error: "no such thing"))
+}
+
+function items(api: Api, sku: Text?): http.Reply {
+  match sku {
+    wanted: Text => return one(api, sku: wanted)
+    none => {
+      match all(api.database) {
+        list: List<Item> => return http.jsonReply(status: 200, value: list)
+        error: Error => return http.reply(status: 500, body: error.message)
+      }
+    }
+  }
+}
+
+function one(api: Api, sku: Text): http.Reply {
+  match find(api.database, sku) {
+    item: Item => return http.jsonReply(status: 200, value: item)
+    Unknown(_) => return missing()
+    Short(_, _) => return missing()
+    Storage(message) => return http.reply(status: 500, body: message)
+  }
+}
+
+function movement(api: Api, kind: Text, body: Text): http.Reply {
+  change = body.json<Change>()
+    or error => return http.jsonReply(status: 400, value: Problem(error: error.message))
+  sku = Sku(change.sku) or return missing()
+  moved: Movement = match kind {
+    "receive" => Received(sku: sku, count: change.count)
+    "ship" => Shipped(sku: sku, count: change.count)
+    _ => return missing()
+  }
+  match move(api.database, moved) {
+    item: Item => {
+      api.events.send(json.encode(item))
+      return http.jsonReply(status: 200, value: item)
+    }
+    Unknown(_) => return missing()
+    Short(_, available) => {
+      return http.jsonReply(status: 409, value: Problem(error: "only {available} left"))
+    }
+    Storage(message) => return http.reply(status: 500, body: message)
+  }
+}

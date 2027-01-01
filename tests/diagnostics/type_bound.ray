@@ -1,0 +1,3 @@
+type Queue<T: Ranked> { items: List<T> }
+
+function main() {}

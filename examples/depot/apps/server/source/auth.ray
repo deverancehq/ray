@@ -1,0 +1,19 @@
+import crypto
+
+/// The signature a writing request carries.
+public function sign(secret: Text, body: Text): Text {
+  return crypto.hmacSha256(key: secret.toBytes(), data: body.toBytes()).toHex()
+}
+
+public function allowed(secret: Text, body: Text, signature: Text?): Boolean {
+  given = signature or return false
+  return crypto.equal(first: given.toBytes(), second: sign(secret: secret, body: body).toBytes())
+}
+
+test "a signature is checked" {
+  signature = sign(secret: "s3cret", body: "x")
+  expect signature.matches("^[0-9a-f]\{64}$")
+  expect allowed(secret: "s3cret", body: "x", signature: signature)
+  expect not allowed(secret: "other", body: "x", signature: signature)
+  expect not allowed(secret: "s3cret", body: "x", signature: none)
+}

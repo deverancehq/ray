@@ -1,0 +1,6 @@
+import files
+
+function main() fails files.Error uses files {
+  text = try files.read("a").trim()
+  _ = text
+}

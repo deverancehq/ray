@@ -102,6 +102,8 @@ impl FnContext<'_, '_> {
         let is_call = match &e.kind {
             ast::ExprKind::Call { .. } => true,
             ast::ExprKind::Try { value, .. } => matches!(value.kind, ast::ExprKind::Call { .. }),
+            // A handler whose call is not one was already reported.
+            ast::ExprKind::Recover { .. } => true,
             _ => false,
         };
         let value = self.expr(e, None);

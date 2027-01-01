@@ -1,0 +1,53 @@
+import files
+import reflect
+import time
+
+import inventory { Item, Part, Tool, byCategory, total }
+
+public type Options {
+  /// Where the report goes.
+  output: Text = "report.txt",
+  /// Only items at or below this stock.
+  below: Integer = 5,
+}
+
+public function help(): Text {
+  lines = [
+    for field in reflect.fields<Options>() {
+      "--{field.name} <{field.kind}>  {field.help}"
+    },
+  ]
+  return lines.join("\n")
+}
+
+public function render(items: List<Item>, below: Integer, at: time.Instant): Text {
+  counts = byCategory(items)
+  low = items.filter(item => Integer(item.quantity) <= below).sortBy(item => item.name)
+  lines = [
+    "Stock at {time.format(at)}",
+    "Worth: {total(items)}",
+    for category, count in counts {
+      "{category}: {count}"
+    },
+    if low.empty { "Nothing is low" } else { "Low:" },
+    for i, item in low {
+      "{i + 1}. {item.name.padEnd(width: 10, fill: ".")}{item.quantity}"
+    },
+  ]
+  return lines.join("\n")
+}
+
+public function save(path: Text, content: Text) fails files.Error uses files {
+  try files.write(path: path, content: "{content}\n")
+}
+
+test "a report lists what is low" with time.fixed(time.Instant(0)) uses clock {
+  items = [
+    Item(sku: "AB-1234", name: "nail", category: Part, price: 0.10, quantity: 2),
+    Item(sku: "CD-5678", name: "saw", category: Tool, price: 12.00, quantity: 50),
+  ]
+  report = render(items, below: 5, at: time.now())
+  expect report.contains("1970-01-01T00:00:00Z")
+  expect report.contains("Worth: 600.2")
+  expect report.contains("1. nail......2")
+}

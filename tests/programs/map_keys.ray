@@ -1,0 +1,10 @@
+import console
+
+type Kind = Tool | Food
+
+function main() uses console {
+  counts = { Tool: 1, Food: 2 }
+  named = { "a": counts[Tool] }
+  console.write(counts)
+  console.write(named)
+}

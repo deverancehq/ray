@@ -121,6 +121,8 @@ function expression(value: Expression): Text {
     IndexForm(base, index) => "index {expression(base)} {expression(index)}"
     ListForm(items) => "list {values(items)}"
     MapForm(entries) => "map {entries.map(one => entry(one)).join(" ")}"
+    SetForm(items) => "set {values(items)}"
+    RecoverForm(call, binding, body, braced, tried) => "recover {expression(call)} {named(binding)} {braced} {tried} {block(body)}"
     NotForm(inner) => "not {expression(inner)}"
     NegateForm(inner) => "neg {expression(inner)}"
     BinaryForm(operator, left, right) => "bin {operator} {expression(left)} {expression(right)}"

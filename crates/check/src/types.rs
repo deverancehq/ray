@@ -286,7 +286,10 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
                             public.iter().map(String::as_str),
                         )
                     }
-                    (None, None) => d.help(help).did_you_mean(written, &name, known),
+                    (None, None) => match env.exporter(module, &name) {
+                        Some(help) => d.help(help),
+                        None => d.help(help).did_you_mean(written, &name, known),
+                    },
                 };
                 env.report(d);
                 Type::Unknown

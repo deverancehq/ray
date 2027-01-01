@@ -114,7 +114,8 @@ The same report comes as JSON, and `rayline check --fix` applies it.
 
 ## Contributing
 
-Build and test with `cargo test`. [Development notes](docs/development.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to send changes and release, and the
+[development notes](docs/development.md) for the build and test internals.
 
 ## License
 

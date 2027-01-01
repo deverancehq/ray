@@ -1,0 +1,28 @@
+import process
+
+import source.queue { Ranked }
+
+public type Work =
+  | Add(numbers: List<Integer>)
+  | Shell(program: Text, arguments: List<Text>)
+  | Fail(reason: Text)
+
+public type Job { name: Text, priority: Integer, work: Work, after: Set<Text> = {} } is Ranked
+
+public type JobError = Broken(job: Text, reason: Text) | Cycle(waiting: List<Text>)
+
+public function rank(job: Job): Integer {
+  return job.priority
+}
+
+public function perform(job: Job): Text fails JobError uses process("echo") {
+  match job.work {
+    Add(numbers) => return "{numbers.sum()}"
+    Shell(program, arguments) => {
+      result = process.run(program, arguments: arguments)
+        or error => fail Broken(job: job.name, reason: error.message)
+      return result.output.trim()
+    }
+    Fail(reason) => fail Broken(job: job.name, reason: reason)
+  }
+}

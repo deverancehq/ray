@@ -1,0 +1,52 @@
+import time
+
+import source.journal { Account, Asset, Income, Expense, Entry, transfer }
+import source.money { Money, Currency }
+
+public type LineError = Malformed(line: Integer, why: Text)
+
+/// Reads `date,from,to,amount,currency,memo,tags` lines; tags are split by `;`.
+public function parse(content: Text): List<Entry> fails LineError {
+  mutable entries: List<Entry> = []
+  for i, line in content.lines() {
+    if line.trim() == "" or line.startsWith("#") {
+      continue
+    }
+    entries.push(try entry(line, number: i + 1))
+  }
+  return entries
+}
+
+function entry(line: Text, number: Integer): Entry fails LineError {
+  fields = line.split(",").map(field => field.trim())
+  if fields.length != 7 {
+    fail Malformed(line: number, why: "expected 7 fields, found {fields.length}")
+  }
+  at = time.parse("{fields[0]}T00:00:00Z") or fail Malformed(line: number, why: "bad date")
+  from = try account(fields[1], number: number)
+  to = try account(fields[2], number: number)
+  amount = fields[3].toDecimal() or fail Malformed(line: number, why: "bad amount")
+  currency = Currency(fields[4]) or fail Malformed(line: number, why: "bad currency")
+  money = Money(amount: amount, currency: currency)
+  moved = transfer(from: from, to: to, money: money, at: at, memo: fields[5])
+  mutable tags: Set<Text> = {}
+  for tag in fields[6].split(";").filter(tag => tag != "") {
+    tags.add(tag)
+  }
+  return moved.with(tags: tags)
+}
+
+function account(written: Text, number: Integer): Account fails LineError {
+  parts = written.split(":")
+  name = parts.get(1) or fail Malformed(line: number, why: "bad account {written}")
+  return match parts[0] {
+    "asset" => Asset(name)
+    "income" => Income(name)
+    "expense" => Expense(name)
+    _ => fail Malformed(line: number, why: "unknown kind {parts[0]}")
+  }
+}
+
+test "a line with too few fields names its number" {
+  expect parse("# header\n2027-01-01,a") fails Malformed
+}

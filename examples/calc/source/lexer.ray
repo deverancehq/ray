@@ -1,0 +1,39 @@
+public type Token = Number(value: Decimal) | Word(text: Text) | Symbol(text: Text)
+
+public type LexError { at: Integer, found: Text }
+
+public function lex(source: Text): List<Token> fails LexError {
+  mutable tokens: List<Token> = []
+  mutable pending = ""
+  for i, character in "{source} " {
+    if character.matches("^[A-Za-z0-9_.]$") {
+      pending = "{pending}{character}"
+      continue
+    }
+    if pending != "" {
+      tokens.push(try word(pending, at: i))
+      pending = ""
+    }
+    match character {
+      " " => {}
+      "+" => tokens.push(Symbol(character))
+      "-" => tokens.push(Symbol(character))
+      "*" => tokens.push(Symbol(character))
+      "/" => tokens.push(Symbol(character))
+      "(" => tokens.push(Symbol(character))
+      ")" => tokens.push(Symbol(character))
+      "=" => tokens.push(Symbol(character))
+      "," => tokens.push(Symbol(character))
+      _ => fail LexError(at: i, found: character)
+    }
+  }
+  return tokens
+}
+
+function word(text: Text, at: Integer): Token fails LexError {
+  if text.matches("^[A-Za-z_]") {
+    return Word(text)
+  }
+  value = text.toDecimal() or fail LexError(at: at, found: text)
+  return Number(value)
+}

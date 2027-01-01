@@ -24,6 +24,8 @@ import source.ast {
   IndexForm,
   ListForm,
   MapForm,
+  SetForm,
+  RecoverForm,
   NotForm,
   NegateForm,
   BinaryForm,
@@ -293,6 +295,11 @@ function isName(kind: Kind, word: Text): Boolean {
     Name(found) => found == word
     _ => false
   }
+}
+
+/// `name =>` after `or`.
+function atHandler(parser: Parser): Boolean {
+  return anyName(parser.current().kind) and spells(parser.ahead(1), text: "=>")
 }
 
 function anyName(kind: Kind): Boolean {
@@ -1029,15 +1036,48 @@ function expression(mutable parser: Parser): Expression fails Failure {
   mutable recover: Recover? = none
   if parser.eat("or") {
     mutable binding: Named? = none
-    if anyName(parser.current().kind) and spells(parser.ahead(1), text: "=>") {
-      binding = try parser.identifier()
+    if parser.atHandler() {
+      name = try parser.identifier()
       _ = advance(mutable parser)
+      if not parser.peekIs("fail") {
+        recovered = try handler(
+          mutable parser,
+          call: value,
+          binding: name,
+          begin: begin,
+          tried: true,
+        )
+        return try operators(mutable parser, first: recovered, lowest: 1)
+      }
+      binding = name
     }
     try parser.demand("fail")
     recover = Recover(binding: binding, error: try expression(mutable parser))
   }
   tried = Expression(kind: TryForm(value: value, recover: recover), span: parser.from(begin))
   return try operators(mutable parser, first: tried, lowest: 1)
+}
+
+/// What follows `or name =>`, written as the body of a `match` arm is.
+function handler(
+  mutable parser: Parser,
+  call: Expression,
+  binding: Named,
+  begin: Integer,
+  tried: Boolean,
+): Expression fails Failure {
+  braced = parser.peekIs("\{")
+  mutable body = Block(statements: [], span: call.span)
+  if braced {
+    body = try block(mutable parser)
+  } else {
+    only = try statement(mutable parser)
+    body = Block(statements: [only], span: only.span)
+  }
+  return Expression(
+    kind: RecoverForm(call: call, binding: binding, body: body, braced: braced, tried: tried),
+    span: parser.from(begin),
+  )
 }
 
 function binary(mutable parser: Parser, lowest: Integer): Expression fails Failure {
@@ -1061,6 +1101,19 @@ function operators(
       Symbol(mark) => mark
       Reserved(word) => word
       _ => ""
+    }
+    // `call() or error => ...` is about the error of the call.
+    if operator == "or" and parser.atHandler() {
+      name = try parser.identifier()
+      _ = advance(mutable parser)
+      left = try handler(
+        mutable parser,
+        call: left,
+        binding: name,
+        begin: left.span.start,
+        tried: false,
+      )
+      continue
     }
     exits = parser.peekIs("return")
       or parser.peekIs("fail")
@@ -1344,7 +1397,7 @@ function primary(mutable parser: Parser): Expression fails Failure {
       } else if mark == "[" {
         kind = ListForm(items: try listItems(mutable parser))
       } else if mark == "\{" {
-        kind = MapForm(entries: try mapEntries(mutable parser))
+        kind = try braces(mutable parser)
       } else {
         fail parser.broken("expected an expression")
       }
@@ -1373,15 +1426,24 @@ function listItems(mutable parser: Parser): List<Expression> fails Failure {
   return items
 }
 
-function mapEntries(mutable parser: Parser): List<Entry> fails Failure {
+/// A `Map`, or a `Set` when the first item has no `:`.
+function braces(mutable parser: Parser): Form fails Failure {
   mutable entries: List<Entry> = []
+  mutable items: List<Expression> = []
   while listed(mutable parser, close: "\}") {
     key = try expression(mutable parser)
-    try parser.demand(":")
-    entries.push(Entry(key: key, value: try expression(mutable parser)))
+    if items.length == 0 and (entries.length > 0 or parser.peekIs(":")) {
+      try parser.demand(":")
+      entries.push(Entry(key: key, value: try expression(mutable parser)))
+    } else {
+      items.push(key)
+    }
     if not try separated(mutable parser, close: "\}") {
       break
     }
   }
-  return entries
+  if items.length > 0 {
+    return SetForm(items: items)
+  }
+  return MapForm(entries: entries)
 }

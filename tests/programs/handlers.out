@@ -1,0 +1,16 @@
+ok 1
+bad a
+noted 3
+1
+bad e
+5
+6
+-1
+7
+9
+2 true
+a,b
+invalid JSON: it ends too soon
+expected an object for Change
+{"sku":"a","kind":"Tool"}
+{"sku":"b","kind":"Part"}

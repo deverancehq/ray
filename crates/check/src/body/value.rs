@@ -3,7 +3,7 @@ use super::context::{FnContext, Yield};
 use super::expr::{node, unknown};
 use super::stmt::grouped;
 use crate::types::repr;
-use ray_hir::{BinaryOp, Block, Expr, ExprKind, Place, Stmt, Type};
+use ray_hir::{BinaryOp, Block, Expr, ExprKind, Place, Stmt, Type, UnionArm};
 use ray_source::{Diagnostic, Span};
 use ray_syntax::ast::{self, StmtKind};
 
@@ -19,6 +19,50 @@ impl FnContext<'_, '_> {
             return unknown(span);
         };
         self.set_type(result, ty.clone());
+        node(ExprKind::Match { stmt: Box::new(stmt), result }, ty, span)
+    }
+
+    /// `call() or name => ...`: the value of the call, or else what the body,
+    /// which sees the error as `name`, gives instead unless it leaves.
+    pub fn recover(
+        &mut self,
+        call: &ast::Expr,
+        (name, at): &(String, Span),
+        body: &ast::Block,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Expr {
+        let call = self.expr_raw(call, expected);
+        if call.fails.is_none() && call.ty != Type::Unknown {
+            let message = format!("`or {name} =>` handles an error, and this cannot fail");
+            self.error("error", span, message);
+        }
+        // The body is checked all the same: what it reads is used.
+        let error = call.fails.clone().unwrap_or(Type::Unknown);
+        // `x: T? = call() or e => none` gives the value or nothing.
+        let ty = match expected {
+            Some(optional @ Type::Optional(inner)) if **inner == call.ty => optional.clone(),
+            _ => call.ty.clone(),
+        };
+        // Without a value there is nothing to give, and the body may just end.
+        let valued = !matches!(ty, Type::Unit | Type::Never | Type::Unknown);
+        let result = self.hidden("or", ty.clone(), true);
+        self.open();
+        let held = valued.then(|| self.hidden("or value", call.ty.clone(), false));
+        self.close();
+        let wanted = valued.then(|| Yield { result, ty: Some(ty.clone()) });
+        let outer = std::mem::replace(&mut self.yielding, wanted);
+        let (binding, handler) = self.bound_block(name, *at, error, body);
+        self.yielding = outer;
+        let success = held.map(|held| {
+            let place = Place { local: result, path: Vec::new(), types: Vec::new(), ty: ty.clone() };
+            let value = node(ExprKind::Local { id: held, moved: false }, call.ty.clone(), span);
+            let value = self.coerce(value, &ty);
+            Stmt::Assign { place, value }
+        });
+        let success = Block { stmts: success.into_iter().collect(), locals: held.into_iter().collect() };
+        let arms = vec![UnionArm { variant: None, bindings: vec![binding], body: handler }];
+        let stmt = Stmt::MatchResult { call, ok: held, success, arms };
         node(ExprKind::Match { stmt: Box::new(stmt), result }, ty, span)
     }
 
@@ -179,6 +223,11 @@ impl FnContext<'_, '_> {
                 }
             };
             let Some(value) = value else { continue };
+            // A call that never comes back has no value to store.
+            if value.ty == Type::Never {
+                stmts.push(Stmt::Expr(value));
+                continue;
+            }
             if value.ty == Type::Unit {
                 self.error("match", s.span, "this case produces no value");
                 continue;

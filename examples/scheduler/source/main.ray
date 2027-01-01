@@ -1,0 +1,55 @@
+import console
+import files
+import json
+
+import source.job { Job, Add, Shell, Fail }
+import source.run { schedule }
+
+function plan(): List<Job> {
+  return [
+    Job(name: "sum", priority: 1, work: Add([1, 2, 3])),
+    Job(name: "greet", priority: 5, work: Shell(program: "echo", arguments: ["hello"])),
+    Job(name: "report", priority: 1, work: Add([4]), after: { "sum", "greet" }),
+    Job(name: "boom", priority: 9, work: Fail("no disk")),
+    Job(name: "never", priority: 1, work: Add([]), after: { "boom" }),
+  ]
+}
+
+function main() uses console, files, process("echo") {
+  jobs = match files.read("plan.json") {
+    content: Text => content.json<List<Job>>() or error => {
+      console.error(error.message)
+      return
+    }
+    error: files.Error => plan()
+  }
+  results = schedule(jobs, workers: 3) or error => {
+    console.error(error)
+    return
+  }
+  for done in results {
+    mark = if done.failed { "x" } else { "ok" }
+    console.write("{mark.padEnd(width: 3, fill: " ")}{done.name}: {done.output}")
+  }
+  console.write(json.encode(jobs.first()))
+}
+
+test "dependencies run after what they wait for" uses process("echo") {
+  results = try schedule(plan(), workers: 2)
+  expect results.map(done => done.name) == ["boom", "greet", "sum", "report"]
+  expect results.filter(done => done.failed).length == 1
+}
+
+test "a cycle is told" uses process("echo") {
+  jobs = [
+    Job(name: "a", priority: 1, work: Add([]), after: { "b" }),
+    Job(name: "b", priority: 1, work: Add([]), after: { "a" }),
+  ]
+  expect schedule(jobs, workers: 1) fails Cycle
+}
+
+test "a plan survives JSON" {
+  written = json.encode(plan())
+  read = try written.json<List<Job>>()
+  expect read == plan()
+}

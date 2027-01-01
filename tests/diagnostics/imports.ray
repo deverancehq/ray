@@ -1,0 +1,16 @@
+import json { Error }
+import sqlite { Database, open }
+
+function names(text: Text) uses files {
+  match open(":memory:") {
+    db: Database => {}
+  }
+  _ = Null
+  _: Value? = none
+  match text.json<Integer>() {
+    number: Integer => {}
+    error: Error => {}
+  }
+}
+
+function main() {}

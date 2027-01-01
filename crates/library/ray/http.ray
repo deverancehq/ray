@@ -38,8 +38,8 @@ public native function request(
   method: Text,
   url: Text,
   body: Text,
-  headers: Map<Text, Text>,
-  timeout: Integer,
+  headers: Map<Text, Text> = {},
+  timeout: Integer = 30000,
 ): Response fails Error uses network
 
 public function reply(status: Integer, body: Text): Reply {
