@@ -40,7 +40,13 @@ Val ray_decimal_subtract(Val a, Val b, const char *at) {
 }
 
 Val ray_decimal_multiply(Val a, Val b, const char *at) {
-    return narrowed((_BitInt(256))ray_decimal_value(a) * ray_decimal_value(b) / SCALE, at);
+    __int128 x = ray_decimal_value(a), y = ray_decimal_value(b), by = SCALE, out;
+    /* A price times 3 or 0.16 has zeros to spare: taking them from one factor
+     * keeps the product in 128 bits, where dividing is far cheaper. */
+    while (by > 1 && y % 1000 == 0) y /= 1000, by /= 1000;
+    while (by > 1 && y % 10 == 0) y /= 10, by /= 10;
+    if (!__builtin_mul_overflow(x, y, &out)) return ray_decimal(by == 1 ? out : out / by);
+    return narrowed((_BitInt(256))x * y / by, at);
 }
 
 Val ray_decimal_divide(Val a, Val b, const char *at) {
