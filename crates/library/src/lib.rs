@@ -26,4 +26,5 @@ pub const LIBRARIES: &[(&str, &str)] = &[
     ("sqlite", include_str!("../ray/sqlite.ray")),
     ("postgres", include_str!("../ray/postgres.ray")),
     ("crypto", include_str!("../ray/crypto.ray")),
+    ("compression", include_str!("../ray/compression.ray")),
 ];
