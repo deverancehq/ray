@@ -376,6 +376,36 @@ fn a_new_project_and_a_new_package_pass_their_tests() {
 }
 
 #[test]
+fn runs_a_task_with_the_modules_of_the_project() {
+    let sandbox = Sandbox::new("workflow-task");
+    sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
+    sandbox.write("source/main.ray", "function main() {}\n");
+    sandbox.write("source/words.ray", "public function word(): Text {\n  return \"seeded\"\n}\n");
+    sandbox.write(
+        "tasks/seed.ray",
+        "import console\nimport process\nimport source.words\n\nfunction main() uses console, process {\n  console.write(words.word())\n  console.write(process.arguments().join(\",\"))\n}\n",
+    );
+    let documented = "/// Prints the seed.\n/// And its arguments.\nfunction main() {}\n";
+    sandbox.write("tasks/documented.ray", documented);
+    let listed = text(&sandbox.rayline(".", &["task"]));
+    assert!(listed.contains("  documented: Prints the seed.\n              And its arguments.\n  seed\n"), "{listed}");
+    let listed = text(&sandbox.rayline(".", &["task", "--json"]));
+    assert!(listed.contains("Prints the seed.\\nAnd its arguments."), "{listed}");
+    let ran = sandbox.rayline("source", &["task", "seed", "--", "a", "b"]);
+    assert!(ran.status.success(), "{}", text(&ran));
+    assert!(text(&ran).contains("seeded\na,b"), "{}", text(&ran));
+    // The project's own `main` is still the one that builds.
+    let built = sandbox.rayline(".", &["run"]);
+    assert!(built.status.success() && !text(&built).contains("seeded"), "{}", text(&built));
+
+    sandbox.write("tasks/seed.ray", "function main() {\n  console.write(1)\n}\n");
+    let broken = sandbox.rayline(".", &["task", "seed"]);
+    assert!(!broken.status.success());
+    assert!(text(&broken).contains("tasks/seed.ray"), "{}", text(&broken));
+    assert!(!sandbox.rayline(".", &["task", "nothing"]).status.success());
+}
+
+#[test]
 fn runs_a_program_without_arguments() {
     let sandbox = Sandbox::new("workflow-no-arguments");
     sandbox.write(
@@ -385,6 +415,48 @@ fn runs_a_program_without_arguments() {
     let ran = sandbox.rayline(".", &["run", "main.ray"]);
     assert!(ran.status.success(), "{}", text(&ran));
     assert!(text(&ran).contains('0'), "{}", text(&ran));
+}
+
+#[test]
+fn check_covers_the_tasks_of_a_project() {
+    let sandbox = Sandbox::new("workflow-check-tasks");
+    sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
+    sandbox.write("source/main.ray", "function main() {}\n");
+    sandbox.write("tasks/seed.ray", "function main() {}\n");
+    assert!(sandbox.rayline(".", &["check"]).status.success());
+    // Breaking only the task must not be answered from the saved state.
+    sandbox.write("tasks/seed.ray", "function main() {\n  missing()\n}\n");
+    for _ in 0..2 {
+        let broken = sandbox.rayline(".", &["check"]);
+        assert!(!broken.status.success());
+        assert!(text(&broken).contains("tasks/seed.ray"), "{}", text(&broken));
+    }
+}
+
+#[test]
+fn builds_a_file_of_a_project_into_its_build_directory() {
+    let sandbox = Sandbox::new("workflow-build-file");
+    sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
+    sandbox.write("source/words.ray", "public function word(): Text {\n  return \"seeded\"\n}\n");
+    sandbox.write(
+        "source/main.ray",
+        "import console\nimport source.words\n\nfunction main() uses console {\n  console.write(words.word())\n}\n",
+    );
+    let ran = sandbox.rayline(".", &["run", "source/main.ray"]);
+    assert!(ran.status.success() && text(&ran).contains("seeded"), "{}", text(&ran));
+    let alone = sandbox.rayline("source", &["build", "words.ray"]);
+    assert!(!text(&alone).contains("source/build"), "{}", text(&alone));
+    assert!(!sandbox.rayline(".", &["run", "source/main.ray"]).stdout.is_empty());
+    let listed = sandbox.rayline(".", &["list", "--json"]);
+    assert!(text(&listed).contains("\"packages\""), "{}", text(&listed));
+    let documented = sandbox.rayline(".", &["doc", "--json", "word"]);
+    assert!(text(&documented).contains("\"declarations\""), "{}", text(&documented));
+    let shown = sandbox.rayline(".", &["show", "word", "--callers", "--json"]);
+    assert!(text(&shown).contains("\"uses\""), "{}", text(&shown));
+    let failed = sandbox.rayline(".", &["why", "--json", "nothing"]);
+    assert!(!failed.status.success() && text(&failed).contains("\"error\""), "{}", text(&failed));
+    let formatted = sandbox.rayline(".", &["format", "--check", "--json"]);
+    assert!(text(&formatted).contains("\"unformatted\""), "{}", text(&formatted));
 }
 
 #[test]

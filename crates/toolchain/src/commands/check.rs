@@ -1,7 +1,9 @@
 use ray_compiler as compiler;
 use ray_project::Incremental;
-use ray_source::{render_json, Diagnostic};
+use ray_source::{Diagnostic, SourceMap};
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -20,6 +22,10 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut prepared = (file.is_none() && !fix && !no_cache)
         .then(|| compiler::profile::time("load", compiler::prepare_project))
         .transpose()?;
+    // Tasks are outside what the project's fingerprint covers.
+    if let Some(project) = &mut prepared {
+        project.fingerprint += &tasks_stamp(&project.root);
+    }
     if let Some(project) = &prepared {
         if !full {
             if let Some(count) = load_state(&project.root, &project.fingerprint, strict) {
@@ -53,6 +59,10 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
                 Some(compiler::profile::time("incremental", || Incremental::plan(&target.root, &mut target.loaded)));
         }
         let diagnostics = compiler::diagnose(&target.loaded, strict);
+        let tasks = match file {
+            Some(_) => Vec::new(),
+            None => check_tasks(&target, &diagnostics, strict)?,
+        };
         if let Some(cache) = &cache {
             cache.save(&failed_modules(&target, &diagnostics));
         }
@@ -60,32 +70,101 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         let skipped =
             input.unchanged.iter().filter(|&&m| Some(input.modules[m].package) != input.library_package).count();
         let total = input.modules.iter().filter(|m| Some(m.package) != input.library_package).count();
-        if diagnostics.is_empty() && file.is_none() && !fix && !no_cache {
-            save_state(&target.root, &target.fingerprint, strict, total);
+        let clean = diagnostics.is_empty() && tasks.is_empty();
+        if clean && file.is_none() && !fix && !no_cache {
+            // A prepared target already carries the stamp.
+            let stamp = tasks_stamp(&target.root);
+            let mut fingerprint = target.fingerprint.clone();
+            if !fingerprint.ends_with(&stamp) {
+                fingerprint += &stamp;
+            }
+            save_state(&target.root, &fingerprint, strict, total);
         }
-        if fix && round < ROUNDS && apply(&target, &diagnostics)? {
-            continue;
+        if fix && round < ROUNDS {
+            let mut changed = apply(&target.loaded.map, &diagnostics)?;
+            for (map, diagnostics) in &tasks {
+                changed |= apply(map, diagnostics)?;
+            }
+            if changed {
+                continue;
+            }
         }
-        let errors = diagnostics.iter().filter(|d| d.severity == ray_source::Severity::Error).count();
+        let all = || {
+            std::iter::once((&target.loaded.map, &diagnostics))
+                .chain(tasks.iter().map(|(map, diagnostics)| (map, diagnostics)))
+                .filter(|(_, diagnostics)| !diagnostics.is_empty())
+        };
+        let errors = all().flat_map(|(_, d)| d).filter(|d| d.severity == ray_source::Severity::Error).count();
         if json {
-            let items: serde_json::Value = serde_json::from_str(&render_json(&target.loaded.map, &diagnostics))
-                .unwrap_or_else(|_| serde_json::json!([]));
+            let items: Vec<serde_json::Value> = all()
+                .flat_map(|(map, diagnostics)| match super::diagnostics_json(map, diagnostics) {
+                    serde_json::Value::Array(items) => items,
+                    _ => Vec::new(),
+                })
+                .collect();
             super::emit_json(serde_json::json!({
                 "ok": errors == 0,
                 "diagnostics": items,
             }));
-        } else if diagnostics.is_empty() {
+        } else if clean {
             if skipped > 0 {
                 println!("no errors ({skipped} of {total} modules unchanged)");
             } else {
                 println!("no errors");
             }
         } else {
-            compiler::report(&target.loaded.map, &diagnostics);
+            for (map, diagnostics) in all() {
+                compiler::report(map, diagnostics);
+            }
         }
         return Ok(if errors == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE });
     }
     Ok(ExitCode::FAILURE)
+}
+
+/// Changes with any task file, and is empty without tasks.
+fn tasks_stamp(root: &std::path::Path) -> String {
+    let mut files = super::task::files(root);
+    if files.is_empty() {
+        return String::new();
+    }
+    files.sort();
+    let mut hasher = DefaultHasher::new();
+    for file in files {
+        (&file, std::fs::read(&file).ok()).hash(&mut hasher);
+    }
+    format!("+tasks:{:016x}", hasher.finish())
+}
+
+/// What each task adds to what the project already reports. A task is its own
+/// program: it is checked with the project's modules and in place of `main`.
+fn check_tasks(
+    target: &compiler::Target,
+    known: &[Diagnostic],
+    strict: bool,
+) -> Result<Vec<(SourceMap, Vec<Diagnostic>)>, String> {
+    let mut files = super::task::files(&target.root);
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
+    files.sort();
+    let place = |map: &SourceMap, d: &Diagnostic| (map.file(d.span.file).path.clone(), d.span.start, d.message.clone());
+    let mut seen: HashSet<_> = known.iter().map(|d| place(&target.loaded.map, d)).collect();
+    let mut graph = ray_project::resolve(&target.root)?;
+    let mut found = Vec::new();
+    for file in files {
+        graph.entry = Some(file.clone());
+        let loaded = ray_project::load(&graph)?;
+        let mut diagnostics = compiler::diagnose(&loaded, strict);
+        // Outside the task only new errors count: what `main` alone uses looks
+        // unused from here.
+        diagnostics.retain(|d| {
+            let own = loaded.map.file(d.span.file).path == file;
+            (own || d.severity == ray_source::Severity::Error) && seen.insert(place(&loaded.map, d))
+        });
+        found.push((loaded.map, diagnostics));
+    }
+    Ok(found)
 }
 
 /// Modules with diagnostics. One outside any module file spoils them all.
@@ -104,14 +183,14 @@ fn failed_modules(target: &compiler::Target, diagnostics: &[Diagnostic]) -> Hash
 }
 
 /// Applies the non-overlapping fixes of files that exist on disk.
-fn apply(target: &compiler::Target, diagnostics: &[Diagnostic]) -> Result<bool, String> {
+fn apply(map: &SourceMap, diagnostics: &[Diagnostic]) -> Result<bool, String> {
     let mut files: BTreeMap<u32, Vec<(u32, u32, &str)>> = BTreeMap::new();
     for fix in diagnostics.iter().filter_map(|d| d.fix.as_ref()).filter(|f| f.safe) {
         files.entry(fix.span.file).or_default().push((fix.span.start, fix.span.end, &fix.replacement));
     }
     let mut changed = false;
     for (id, mut fixes) in files {
-        let source = target.loaded.map.file(id);
+        let source = map.file(id);
         let path: PathBuf = source.path.clone();
         if !path.is_file() {
             continue;

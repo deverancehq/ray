@@ -24,6 +24,9 @@ pub struct Graph {
     pub packages: Vec<Package>,
     /// Workspace root, where the lockfile lives.
     pub root: PathBuf,
+    /// A file that is the program in place of the first package's
+    /// `source/main.ray`, such as a task.
+    pub entry: Option<PathBuf>,
 }
 
 struct Resolver {
@@ -83,7 +86,7 @@ pub fn resolve(directory: &Path) -> Result<Graph> {
     if resolver.new != resolver.old {
         resolver.new.write(&root)?;
     }
-    Ok(Graph { packages: resolver.packages, root })
+    Ok(Graph { packages: resolver.packages, root, entry: None })
 }
 
 impl Resolver {

@@ -39,8 +39,9 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
 }
 
 /// What Rayline writes in `build/`.
-const OURS: [&str; 12] = [
+const OURS: [&str; 13] = [
     "debug",
+    "tasks",
     "release",
     "test",
     "artifacts",

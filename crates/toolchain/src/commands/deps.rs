@@ -5,6 +5,7 @@ use ray_compiler as compiler;
 use ray_project::manifest::{Dependency, Manifest};
 use ray_project::workspace::Shared;
 use ray_project::{edit, resolve, vendor as store, versions, workspace_root, Graph, MANIFEST};
+use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -107,14 +108,19 @@ struct Upgrade {
     latest: Option<String>,
 }
 
-fn upgrades(directory: &Path, shared: &Shared, names: &[&String]) -> Result<Vec<Upgrade>, String> {
+fn upgrades(
+    directory: &Path,
+    shared: &Shared,
+    names: &[&String],
+    held: &mut Vec<String>,
+) -> Result<Vec<Upgrade>, String> {
     let mut found = Vec::new();
     for published in published(directory, shared, names)? {
         let Dependency { git: Some(git), version: Some(version), package, .. } = &published.dependency else {
             continue;
         };
         if shared.manifest.overrides.keys().any(|k| k.split('#').next() == Some(git.as_str())) {
-            println!("{}: held by [overrides]", published.name);
+            held.push(published.name);
             continue;
         }
         let newer = versions::newer(git, package.as_deref(), version)?;
@@ -127,8 +133,28 @@ fn upgrades(directory: &Path, shared: &Shared, names: &[&String]) -> Result<Vec<
 }
 
 pub fn outdated(args: &[String]) -> Result<ExitCode, String> {
+    let (json, args) = super::take_json(args);
     let (directory, shared) = here()?;
-    let found = upgrades(&directory, &shared, &args.iter().collect::<Vec<_>>())?;
+    let mut held = Vec::new();
+    let found = upgrades(&directory, &shared, &args.iter().collect::<Vec<_>>(), &mut held)?;
+    if json {
+        let dependencies: Vec<_> = found
+            .iter()
+            .map(|u| {
+                json!({
+                    "name": u.published.name, "current": u.from,
+                    "compatible": u.compatible, "latest": u.latest,
+                })
+            })
+            .collect();
+        let mut answer = json!({ "ok": true, "diagnostics": [], "outdated": dependencies });
+        answer["held"] = json!(held);
+        super::emit_json(answer);
+        return Ok(ExitCode::SUCCESS);
+    }
+    for name in &held {
+        println!("{name}: held by [overrides]");
+    }
     if found.is_empty() {
         println!("everything is up to date");
     }
@@ -144,7 +170,11 @@ pub fn update(args: &[String]) -> Result<ExitCode, String> {
     let latest = args.iter().any(|a| a == "--latest");
     let names: Vec<&String> = args.iter().filter(|a| *a != "--latest").collect();
     let (directory, shared) = here()?;
-    let found = upgrades(&directory, &shared, &names)?;
+    let mut held = Vec::new();
+    let found = upgrades(&directory, &shared, &names, &mut held)?;
+    for name in held {
+        println!("{name}: held by [overrides]");
+    }
     let mut changes = Vec::new();
     for upgrade in found {
         let to = if latest { upgrade.latest.clone() } else { upgrade.compatible.clone() };
@@ -207,10 +237,31 @@ fn named(graph: &Graph, index: usize) -> String {
 }
 
 pub fn list(args: &[String]) -> Result<ExitCode, String> {
+    let (json, args) = super::take_json(args);
     if !args.is_empty() {
-        return Err("usage: rayline list".into());
+        return Err("usage: rayline list [--json]".into());
     }
     let graph = resolve(&compiler::project()?)?;
+    if json {
+        let package = |index: usize| {
+            let package = &graph.packages[index];
+            let version = package.origin.as_ref().map(|(_, version)| version.to_string());
+            json!({ "name": package.name, "version": version })
+        };
+        let packages: Vec<_> = graph
+            .packages
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.developed)
+            .map(|(index, p)| {
+                let mut entry = package(index);
+                entry["dependencies"] = p.dependencies.iter().map(|(_, d)| package(*d)).collect();
+                entry
+            })
+            .collect();
+        super::emit_data("packages", json!(packages));
+        return Ok(ExitCode::SUCCESS);
+    }
     for (index, package) in graph.packages.iter().enumerate().filter(|(_, p)| p.developed) {
         println!("{}", named(&graph, index));
         for (_, dependency) in &package.dependencies {
@@ -221,7 +272,8 @@ pub fn list(args: &[String]) -> Result<ExitCode, String> {
 }
 
 pub fn why(args: &[String]) -> Result<ExitCode, String> {
-    let [wanted] = args else { return Err("usage: rayline why name".into()) };
+    let (json, args) = super::take_json(args);
+    let [wanted] = &args[..] else { return Err("usage: rayline why [--json] name".into()) };
     let graph = resolve(&compiler::project()?)?;
     let mut chains = Vec::new();
     for (index, _) in graph.packages.iter().enumerate().filter(|(_, p)| p.developed) {
@@ -229,6 +281,11 @@ pub fn why(args: &[String]) -> Result<ExitCode, String> {
     }
     if chains.is_empty() {
         return Err(format!("nothing depends on `{wanted}`"));
+    }
+    if json {
+        let chains: Vec<Vec<&str>> = chains.iter().map(|c| c.split(" -> ").collect()).collect();
+        super::emit_data("chains", json!(chains));
+        return Ok(ExitCode::SUCCESS);
     }
     for chain in chains {
         println!("{chain}");

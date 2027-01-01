@@ -929,6 +929,7 @@ fn understands_blocks_defaults_and_if_as_a_value() {
     assert!(formatted.as_array().is_none_or(Vec::is_empty), "{formatted}");
 }
 
+/// Each remedy offered, applied on its own, leaves a program that checks.
 #[test]
 fn offers_ways_out_of_optionals_and_numbers_as_text() {
     let head = "import console\n\nfunction greet(name: Text): Text {\n  return name\n}\n\nfunction main() uses console {\n  name = console.readLine()\n";
@@ -967,4 +968,19 @@ fn offers_ways_out_of_optionals_and_numbers_as_text() {
             sandbox.write("source/main.ray", &text);
         }
     }
+}
+
+#[test]
+fn a_task_sees_the_modules_of_its_project() {
+    let sandbox = Sandbox::new("lsp-task");
+    sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
+    sandbox.write("source/main.ray", "function main() {}\n");
+    sandbox.write("source/words.ray", "public function word(): Text {\n  return \"hi\"\n}\n");
+    let task =
+        "import console\nimport source.words\n\nfunction main() uses console {\n  console.write(words.word() + 1)\n}\n";
+    sandbox.write("tasks/seed.ray", task);
+    let mut server = Server::start(&sandbox);
+    server.open("tasks/seed.ray", task);
+    // Only the mistake in it: the import is found.
+    server.problems("tasks/seed.ray", |d| !d.is_empty() && d.iter().all(|d| d["code"] == "type"));
 }

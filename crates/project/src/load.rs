@@ -92,6 +92,30 @@ fn jobs(count: usize) -> usize {
     configured.unwrap_or(default).clamp(1, 32).min(count.max(1))
 }
 
+/// The modules of a package and their files, in the order they are read.
+fn modules_of(graph: &Graph, index: usize, overlay: &Overlay) -> Result<Vec<(Vec<String>, PathBuf)>> {
+    let package = &graph.packages[index];
+    let root = package.directory.join("source");
+    let mut files = Vec::new();
+    sources(&root, &mut files)?;
+    // The tests of a dependency are not ours to compile.
+    files.retain(|f| package.developed || !f.to_string_lossy().ends_with(".test.ray"));
+    files.extend(overlay.keys().filter(|f| f.starts_with(&root) && !f.exists()).cloned());
+    files.sort();
+    // The first package is the one the command was run in.
+    let entry = graph.entry.as_ref().filter(|_| index == 0);
+    let mut modules = Vec::new();
+    for file in files {
+        let relative = file.strip_prefix(&root).map_err(|e| e.to_string())?.with_extension("");
+        let path: Vec<String> = relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        if entry.is_none() || !matches!(path.as_slice(), [name] if name == "main" || name == "main.test") {
+            modules.push((path, file));
+        }
+    }
+    modules.extend(entry.map(|file| (vec!["main".to_string()], file.clone())));
+    Ok(modules)
+}
+
 fn load_project(graph: &Graph, overlay: &Overlay, loaded: &mut Loaded, mode: Mode) -> Result<()> {
     let cache = parse_cache_directory(&graph.root);
     let previous =
@@ -104,17 +128,7 @@ fn load_project(graph: &Graph, overlay: &Overlay, loaded: &mut Loaded, mode: Mod
                 allow: package.allow.clone(),
                 tests: package.developed,
             });
-            let root = package.directory.join("source");
-            let mut files = Vec::new();
-            sources(&root, &mut files)?;
-            // The tests of a dependency are not ours to compile.
-            files.retain(|f| package.developed || !f.to_string_lossy().ends_with(".test.ray"));
-            files.extend(overlay.keys().filter(|f| f.starts_with(&root) && !f.exists()).cloned());
-            files.sort();
-            for file in files {
-                let relative = file.strip_prefix(&root).map_err(|e| e.to_string())?.with_extension("");
-                let path: Vec<String> =
-                    relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+            for (path, file) in modules_of(graph, index, overlay)? {
                 add_module(loaded, index, path, file, overlay, Some(&cache), mode, &previous)?;
             }
         }
@@ -127,22 +141,13 @@ fn load_project(graph: &Graph, overlay: &Overlay, loaded: &mut Loaded, mode: Mod
                 allow: package.allow.clone(),
                 tests: package.developed,
             });
-            let root = package.directory.join("source");
-            let mut files = Vec::new();
-            sources(&root, &mut files)?;
-            // The tests of a dependency are not ours to compile.
-            files.retain(|f| package.developed || !f.to_string_lossy().ends_with(".test.ray"));
-            files.sort();
-            for file in files {
+            for (path, file) in modules_of(graph, index, overlay)? {
                 let text = read(&file)?;
                 let shown = std::env::current_dir()
                     .ok()
                     .and_then(|cwd| file.strip_prefix(&cwd).ok().map(Path::to_path_buf))
                     .unwrap_or_else(|| file.clone());
                 let id = loaded.map.add(shown, text);
-                let relative = file.strip_prefix(&root).map_err(|e| e.to_string())?.with_extension("");
-                let path: Vec<String> =
-                    relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
                 let package_name = &loaded.input.packages[index].name;
                 let identity = format!("{package_name}/{}", path.join("."));
                 tasks.push(Task { package: index, path, file: id, identity });

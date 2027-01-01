@@ -13,6 +13,7 @@ pub mod hooks;
 pub mod new;
 pub mod run;
 pub mod show;
+pub mod task;
 pub mod test;
 
 use ray_source::{Diagnostic, Severity, SourceMap};
@@ -26,6 +27,24 @@ fn file_argument(args: &[String]) -> Result<Option<PathBuf>, String> {
         [file] if file.ends_with(".ray") => Ok(Some(file.into())),
         _ => Err(format!("unknown arguments: {}", args.join(" "))),
     }
+}
+
+/// `--json`, and the other arguments.
+fn take_json(args: &[String]) -> (bool, Vec<String>) {
+    let rest: Vec<String> = args.iter().filter(|a| *a != "--json").cloned().collect();
+    (rest.len() != args.len(), rest)
+}
+
+/// The answer of a command that only reports: `ok`, `diagnostics` and its data.
+fn emit_data(key: &str, data: Value) {
+    let mut answer = json!({ "ok": true, "diagnostics": [] });
+    answer[key] = data;
+    emit_json(answer);
+}
+
+/// A command that failed with `--json` still answers with one JSON object.
+pub fn emit_failure(message: &str) {
+    emit_json(json!({ "ok": false, "diagnostics": [], "error": message }));
 }
 
 /// Where build outputs go.

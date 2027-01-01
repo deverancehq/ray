@@ -1,18 +1,20 @@
 //! Signatures and `///` comments, so that nobody has to read a whole file.
 use ray_compiler as compiler;
 use ray_syntax::ast::{ItemKind, TypeDef};
+use serde_json::json;
 use std::process::ExitCode;
 
 pub fn run(args: &[String]) -> Result<ExitCode, String> {
-    let wanted = match args {
+    let (json, args) = super::take_json(args);
+    let wanted = match &args[..] {
         [] => None,
         [name] => Some(name.as_str()),
-        _ => return Err("usage: rayline doc [module or name]".into()),
+        _ => return Err("usage: rayline doc [--json] [module or name]".into()),
     };
     let target = compiler::open(None)?;
     let map = &target.loaded.map;
     let input = &target.loaded.input;
-    let mut found = false;
+    let mut found = Vec::new();
     for module in &input.modules {
         let package = &input.packages[module.package].name;
         let name = module.path.join(".");
@@ -39,16 +41,25 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
             if !selected || (!own && !item.public) {
                 continue;
             }
-            found = true;
-            println!("// {package}/{name}");
-            for line in item.doc.iter().flat_map(|d| d.lines()) {
-                println!("/// {line}");
+            let doc: Vec<&str> = item.doc.iter().flat_map(|d| d.lines()).collect();
+            if !json {
+                println!("// {package}/{name}");
+                for line in &doc {
+                    println!("/// {line}");
+                }
+                println!("{signature}\n");
             }
-            println!("{signature}\n");
+            found.push(json!({
+                "package": package, "module": name, "name": item_name,
+                "signature": signature, "doc": doc.join("\n"),
+            }));
         }
     }
-    if !found {
+    if found.is_empty() {
         return Err(format!("there is nothing public called `{}`", wanted.unwrap_or("(nothing)")));
+    }
+    if json {
+        super::emit_data("declarations", json!(found));
     }
     Ok(ExitCode::SUCCESS)
 }

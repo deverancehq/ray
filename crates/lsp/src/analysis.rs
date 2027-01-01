@@ -57,14 +57,19 @@ impl Analysis {
         // A bundled library opened by itself is not a program: it is read as
         // part of an empty one, which may not change it.
         let bundled = libraries.as_ref().is_some_and(|d| file.starts_with(d));
-        let inside = |root: &Path| file.starts_with(root.join("source"));
+        let task = |root: &Path| file.parent() == Some(root.join("tasks").as_path());
+        let inside = |root: &Path| file.starts_with(root.join("source")) || task(root);
         let (mut loaded, root) = match find_root(directory).filter(|r| inside(r)) {
             _ if bundled => {
                 let empty = directory.join("empty").join("main.ray");
                 let overlay = Overlay::from([(empty.clone(), String::new())]);
                 (load_file_with(&empty, &overlay)?, directory.join("empty"))
             }
-            Some(root) => (load_with(&resolve(&root)?, overlay)?, root),
+            Some(root) => {
+                let mut graph = resolve(&root)?;
+                graph.entry = task(&root).then(|| file.to_path_buf());
+                (load_with(&graph, overlay)?, root)
+            }
             None => (load_file_with(file, overlay)?, directory.to_path_buf()),
         };
         let paths: Vec<Option<PathBuf>> = (0..loaded.map.len() as u32)

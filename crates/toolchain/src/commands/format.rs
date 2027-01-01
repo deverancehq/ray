@@ -6,43 +6,64 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub fn run(args: &[String]) -> Result<ExitCode, String> {
+    let (json, args) = super::take_json(args);
     let check = args.iter().any(|a| a == "--check");
     let rest: Vec<String> = args.iter().filter(|a| *a != "--check").cloned().collect();
     let files = match super::file_argument(&rest)? {
         Some(file) => vec![file],
         None => project_files()?,
     };
-    let mut pending = 0;
     let mut failed = false;
+    let mut changed = Vec::new();
+    let mut diagnosed = Vec::new();
+    let mut broken = Vec::new();
     for (file, result) in files.iter().zip(format_all(&files)?) {
         let (source, result) = result?;
         match result {
             Ok(out) if out == source => {}
             Ok(out) => {
-                pending += 1;
-                if check {
-                    println!("not formatted: {}", file.display());
-                } else {
+                if !check {
                     std::fs::write(file, out).map_err(|e| std::format!("{}: {e}", file.display()))?;
-                    println!("formatted: {}", file.display());
                 }
+                if !json {
+                    let state = if check { "not formatted" } else { "formatted" };
+                    println!("{state}: {}", file.display());
+                }
+                changed.push(file.display().to_string());
             }
             Err(Error::Syntax(diagnostics)) => {
                 let mut map = SourceMap::default();
                 map.add(file.clone(), source);
-                compiler::report(&map, &diagnostics);
+                if !json {
+                    compiler::report(&map, &diagnostics);
+                } else if let serde_json::Value::Array(items) = super::diagnostics_json(&map, &diagnostics) {
+                    diagnosed.extend(items);
+                }
                 failed = true;
             }
             Err(Error::Unsafe) => {
-                eprintln!(
-                    "error: {} was left untouched: the formatter would have changed the code (Rayline bug)",
+                let message = std::format!(
+                    "{} was left untouched: the formatter would have changed the code (Rayline bug)",
                     file.display()
                 );
+                if !json {
+                    eprintln!("error: {message}");
+                }
+                broken.push(message);
                 failed = true;
             }
         }
     }
-    Ok(if failed || (check && pending > 0) { ExitCode::FAILURE } else { ExitCode::SUCCESS })
+    let ok = !failed && !(check && !changed.is_empty());
+    if json {
+        let mut answer = serde_json::json!({ "ok": ok, "diagnostics": diagnosed });
+        answer[if check { "unformatted" } else { "formatted" }] = serde_json::json!(changed);
+        if !broken.is_empty() {
+            answer["error"] = serde_json::json!(broken.join("\n"));
+        }
+        super::emit_json(answer);
+    }
+    Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 /// A file's source and what formatting it gave, or why it could not be read.
@@ -93,6 +114,7 @@ fn project_files() -> Result<Vec<PathBuf>, String> {
     for directory in directories {
         walk(&directory, &mut files)?;
     }
+    files.extend(super::task::files(&root));
     files.sort();
     Ok(files)
 }

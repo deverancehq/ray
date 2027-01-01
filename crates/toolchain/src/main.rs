@@ -18,20 +18,22 @@ const HELP: &str = "rayline: toolchain for Ray
   test [file] [--json] [--all | --all-reaching] [--no-cache]
        [--only test|suite]... [--seed n] [--timeout s]
                             runs affected tests; pure unchanged ones use cache
-  format [--check]          formats the code
-  doc [name]                signatures and documentation
+  format [--check] [--json] formats the code
+  doc [--json] [name]       signatures and documentation
   guide [topic]             the language, one short card at a time
-  show name [--callers]     a declaration with its body and who uses it
+  show name [--callers] [--json]\n                            a declaration with its body and who uses it
   explain <code>            why a kind of error exists, with an example
   lsp                       language server for editors, over standard input
   add repo@version|member [--allow permission]
   remove name...            takes dependencies out
   update [name] [--latest]  newer versions; `--latest` also ones that may break
-  outdated [name]           what has newer versions
+  outdated [--json] [name]  what has newer versions
   vendor                    copies the downloaded packages into vendor/
   clean                     removes what builds left in the project
-  list                      packages and what each one uses
-  why name                  who brings a dependency in
+  task [name] [args]        runs tasks/<name>.ray; without a name, lists them
+                            (`task --json` lists them as JSON)
+  list [--json]             packages and what each one uses
+  why [--json] name         who brings a dependency in
   hooks install             installs the Git hooks of the manifest
   version
 
@@ -100,6 +102,7 @@ fn command_line(args: Vec<String>) -> ExitCode {
         "outdated" => commands::deps::outdated(rest),
         "vendor" => commands::deps::vendor(rest),
         "clean" => commands::clean::run(rest),
+        "task" => commands::task::run(rest),
         "list" => commands::deps::list(rest),
         "why" => commands::deps::why(rest),
         "hooks" => commands::hooks::run(rest),
@@ -114,7 +117,16 @@ fn command_line(args: Vec<String>) -> ExitCode {
         other => Err(format!("unknown command `{other}`; try `rayline help`")),
     };
     result.unwrap_or_else(|message| {
-        eprintln!("error: {message}");
+        // What follows `--`, or a task name, belongs to the program that runs.
+        let own = match command.as_str() {
+            "task" => &rest[..rest.len().min(1)],
+            _ => rest.split(|a| a == "--").next().unwrap_or_default(),
+        };
+        if own.iter().any(|a| a == "--json") {
+            commands::emit_failure(&message);
+        } else {
+            eprintln!("error: {message}");
+        }
         ExitCode::FAILURE
     })
 }
