@@ -30,3 +30,9 @@ commit_parsers = [
   { message = "^docs", group = "<!-- 3 -->Documentation" },
   { message = ".*", skip = true },
 ]
+
+# Before 1.0 a breaking change moves the minor version, not the major one.
+# From 1.0 on, set breaking_always_bump_major to true.
+[bump]
+features_always_bump_minor = true
+breaking_always_bump_major = false

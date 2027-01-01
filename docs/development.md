@@ -31,8 +31,11 @@ alongside `passed` and `failed`.
 
 ## Release
 
-1. Set the version in `Cargo.toml` and `editors/vscode/package.json`.
-2. Update the changelog with [git-cliff](https://git-cliff.org):
-   `git cliff --tag vX.Y.Z -o CHANGELOG.md`, and commit it.
-3. Push the tag `vX.Y.Z`. The Release workflow runs the checks and publishes the
-   binary, its checksum, the VS Code extension and the notes.
+Nothing is tagged by hand. Use [Conventional Commits](https://www.conventionalcommits.org):
+
+1. Work on a branch and open a pull request against `develop`.
+2. Open a pull request from `develop` to `main` and merge it.
+3. The Release workflow opens a pull request with the next version and the
+   changelog. Merge it to publish the tag, the binary, its checksum, the VS Code
+   extension and the notes.
+4. Merge `main` back into `develop`.
