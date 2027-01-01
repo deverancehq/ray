@@ -51,11 +51,16 @@ function task(command, uri, only) {
   return vscode.tasks.executeTask(run);
 }
 
-/** The `test "name"` blocks of a file, with the line of each. */
+/** The `test "name"` blocks of a file, with the line of each; one inside a
+ * `suite` is called `suite: name`, as `rayline` calls it. */
 function testsIn(text) {
+  let suite = "";
   return text.split("\n").flatMap((line, at) => {
-    const found = /^test\s+"((?:[^"\\]|\\.)*)"/.exec(line);
-    return found ? [{ name: found[1], at }] : [];
+    const opened = /^suite\s+"((?:[^"\\]|\\.)*)"/.exec(line);
+    if (opened) suite = `${opened[1]}: `;
+    else if (line.startsWith("}")) suite = "";
+    const found = /^\s*test\s+"((?:[^"\\]|\\.)*)"/.exec(line);
+    return found ? [{ name: `${suite}${found[1]}`, at }] : [];
   });
 }
 
@@ -112,7 +117,7 @@ function start(context) {
     "Ray",
     { run: server, debug: server },
     {
-      documentSelector: [{ scheme: "file", language: "ray" }],
+      documentSelector: ["ray", "ray-test"].map(language => ({ scheme: "file", language })),
       synchronize: { fileEvents: vscode.workspace.createFileSystemWatcher("**/{*.ray,rayline.toml}") },
     },
   );

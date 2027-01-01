@@ -13,10 +13,17 @@
   "activationEvents": ["workspaceContains:**/rayline.toml"],
   "contributes": {
     "languages": [
-      { "id": "ray", "aliases": ["Ray", "ray"], "extensions": [".ray"], "configuration": "./language-configuration.json", "icon": { "light": "./icons/ray.svg", "dark": "./icons/ray.svg" } }
+      { "id": "ray", "aliases": ["Ray", "ray"], "extensions": [".ray"], "configuration": "./language-configuration.json", "icon": { "light": "./icons/ray.svg", "dark": "./icons/ray.svg" } },
+      { "id": "ray-test", "aliases": ["Ray test"], "filenamePatterns": ["*.test.ray"], "configuration": "./language-configuration.json", "icon": { "light": "./icons/ray-test.svg", "dark": "./icons/ray-test.svg" } }
     ],
-    "grammars": [{ "language": "ray", "scopeName": "source.ray", "path": "./syntaxes/ray.tmLanguage.json" }],
-    "snippets": [{ "language": "ray", "path": "./snippets/ray.json" }],
+    "grammars": [
+      { "language": "ray", "scopeName": "source.ray", "path": "./syntaxes/ray.tmLanguage.json" },
+      { "language": "ray-test", "scopeName": "source.ray", "path": "./syntaxes/ray.tmLanguage.json" }
+    ],
+    "snippets": [
+      { "language": "ray", "path": "./snippets/ray.json" },
+      { "language": "ray-test", "path": "./snippets/ray.json" }
+    ],
     "commands": [
       { "command": "rayline.restart", "title": "Restart language server", "category": "Ray" },
       { "command": "rayline.check", "title": "Check project", "category": "Ray" },
@@ -43,11 +50,33 @@
         "editor.insertSpaces": true,
         "editor.semanticHighlighting.enabled": true,
         "editor.quickSuggestions": { "other": true, "comments": false, "strings": true }
+      },
+      "[ray-test]": {
+        "editor.formatOnSave": true,
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true,
+        "editor.semanticHighlighting.enabled": true,
+        "editor.quickSuggestions": { "other": true, "comments": false, "strings": true }
       }
     },
     "semanticTokenScopes": [
       {
         "language": "ray",
+        "scopes": {
+          "namespace": ["entity.name.namespace.ray"],
+          "type": ["entity.name.type.ray"],
+          "type.defaultLibrary": ["support.type.primitive.ray"],
+          "typeParameter": ["entity.name.type.parameter.ray"],
+          "enumMember": ["variable.other.enummember.ray"],
+          "function": ["entity.name.function.ray"],
+          "method": ["entity.name.function.member.ray"],
+          "property": ["variable.other.property.ray"],
+          "variable": ["variable.other.readwrite.ray"],
+          "parameter": ["variable.parameter.ray"]
+        }
+      },
+      {
+        "language": "ray-test",
         "scopes": {
           "namespace": ["entity.name.namespace.ray"],
           "type": ["entity.name.type.ray"],
