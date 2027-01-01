@@ -1,10 +1,8 @@
 name: CI
 
+# `main` only takes pull requests that passed, so nothing runs again after a merge.
 on:
-  push:
-    branches: [main]
   pull_request:
-  workflow_call:
   workflow_dispatch:
 
 permissions:
