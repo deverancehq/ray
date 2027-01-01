@@ -10,8 +10,12 @@ public native function channel<T>(capacity: Integer): Channel<T>
 public native function send<T>(channel: Channel<T>, value: T)
 
 /// The next value, waiting for one; `none` once the channel is closed and
-/// empty.
-public native function receive<T>(channel: Channel<T>): T?
+/// empty. With a `timeout`, in milliseconds, also `none` when nothing arrives in
+/// that time; `closed` tells the two apart.
+public native function receive<T>(channel: Channel<T>, timeout: Integer? = none): T?
+
+/// Whether the channel is closed and empty: nothing more will ever arrive.
+public native function closed<T>(channel: Channel<T>): Boolean
 
 /// Says that nothing more will be sent.
 public native function close<T>(channel: Channel<T>)
