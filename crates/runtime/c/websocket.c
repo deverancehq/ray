@@ -41,8 +41,6 @@ static int stopped;
 
 static const RayType function_type = { K_FUNCTION, "Function", 0, 0, 0, 0 };
 /* What `accept` asked for, until the server has the reply of the handler. */
-static _Thread_local Val pending;
-static _Thread_local char pending_key[128];
 
 static unsigned char *(*sha1)(const unsigned char *, size_t, unsigned char *);
 static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -67,8 +65,8 @@ static void base64(const unsigned char *from, size_t n, char *to) {
 /* What the server answers to `key`; false without libcrypto. */
 static bool answer_to(const char *key, char out[29]) {
     pthread_once(&once, load);
-    if (!sha1) return false;
-    char joined[sizeof pending_key + sizeof GUID];
+    if (!sha1 || strlen(key) >= 128) return false;
+    char joined[128 + sizeof GUID];
     int n = snprintf(joined, sizeof joined, "%s" GUID, key);
     unsigned char digest[20];
     sha1((const unsigned char *)joined, (size_t)n, digest);
@@ -289,32 +287,14 @@ Val ray_websockets_close(Val socket) {
     return 0;
 }
 
-Val ray_websockets_remember(Val key, Val handler) {
-    ray_websocket_forget();
-    if ((size_t)PTR(Text, key)->len >= sizeof pending_key) return 0;
-    strcpy(pending_key, PTR(Text, key)->data);
-    ray_retain(handler);
-    pending = handler;
-    return 0;
-}
-
-void ray_websocket_forget(void) {
-    if (pending) ray_release(pending, &function_type);
-    pending = 0;
-}
-
-bool ray_websocket_pending(void) { return pending != 0; }
-
 void ray_websockets_stop(void) { __atomic_add_fetch(&stopped, 1, __ATOMIC_SEQ_CST); }
 
 typedef Val (*Handler)(Val closure, Val socket);
 
 /* Takes over the connection of the request and runs the handler on it. */
-void ray_websocket_run(int socket, void *tls, const char *early, size_t n) {
-    Val handler = pending;
-    pending = 0;
+void ray_websocket_run(int socket, void *tls, const char *early, size_t n, const char *key, Val handler) {
     char accept[29], head[160];
-    if (!answer_to(pending_key, accept)) {
+    if (!answer_to(key, accept)) {
         ray_release(handler, &function_type);
         if (tls) ray_tls_close(tls);
         close(socket);
