@@ -36,6 +36,20 @@ pub struct Diagnostic {
     /// How to solve it, in words.
     pub help: Option<String>,
     pub fix: Option<Fix>,
+    /// Ways out that change what the program does: an editor offers them.
+    pub remedies: Vec<Remedy>,
+}
+
+/// One of several solutions; which one is meant only the author knows.
+#[derive(Clone, Debug)]
+pub enum Remedy {
+    /// The optional at `span` falls back to `value` when it is `none`.
+    Default { span: Span, value: &'static str },
+    /// A `match` around the statement that uses the optional variable at
+    /// `span`; `ty` is what it holds.
+    Match { span: Span, ty: String },
+    /// `span` written between `before` and `after`.
+    Wrap { span: Span, before: &'static str, after: &'static str },
 }
 
 impl Diagnostic {
@@ -50,6 +64,7 @@ impl Diagnostic {
             notes: Vec::new(),
             help: None,
             fix: None,
+            remedies: Vec::new(),
         }
     }
 
@@ -74,6 +89,11 @@ impl Diagnostic {
 
     pub fn help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
+        self
+    }
+
+    pub fn remedy(mut self, remedy: Remedy) -> Self {
+        self.remedies.push(remedy);
         self
     }
 

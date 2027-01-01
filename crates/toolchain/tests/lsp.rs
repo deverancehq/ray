@@ -928,3 +928,43 @@ fn understands_blocks_defaults_and_if_as_a_value() {
     );
     assert!(formatted.as_array().is_none_or(Vec::is_empty), "{formatted}");
 }
+
+#[test]
+fn offers_ways_out_of_optionals_and_numbers_as_text() {
+    let head = "import console\n\nfunction greet(name: Text): Text {\n  return name\n}\n\nfunction main() uses console {\n  name = console.readLine()\n";
+    for (line, titles) in [
+        ("  console.write(greet(name))", &["Use `\"\"` when it is `none`", "Handle `none` with `match`"][..]),
+        ("  console.write(name.toUpperCase())", &["Use `\"\"` when it is `none`", "Handle `none` with `match`"][..]),
+        ("  count = 3\n  console.write(greet(count))\n  _ = name", &["Write it inside a text"][..]),
+    ] {
+        let text = format!("{head}{line}\n}}\n");
+        let sandbox = Sandbox::new("lsp-remedies");
+        sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
+        sandbox.write("source/main.ray", &text);
+        let mut server = Server::start(&sandbox);
+        server.open(M, &text);
+        server.problems(M, |d| !d.is_empty());
+        let uri = server.uri(M);
+        let whole = json!({ "start": { "line": 0, "character": 0 }, "end": { "line": 40, "character": 0 } });
+        let actions = server.request(
+            "textDocument/codeAction",
+            json!({ "textDocument": { "uri": uri }, "range": whole, "context": { "diagnostics": [], "only": ["quickfix"] } }),
+        );
+        let actions = actions.as_array().expect("actions");
+        for title in titles {
+            let found = actions.iter().find(|a| a["title"] == *title).unwrap_or_else(|| panic!("{line}: {actions:?}"));
+            let edit = &found["edit"]["changes"][&uri][0];
+            let offset = |at: &Value| {
+                let (row, column) = (at["line"].as_u64().expect("line"), at["character"].as_u64().expect("column"));
+                text.split_inclusive('\n').take(row as usize).map(str::len).sum::<usize>() + column as usize
+            };
+            let mut fixed = text.clone();
+            let range = offset(&edit["range"]["start"])..offset(&edit["range"]["end"]);
+            fixed.replace_range(range, edit["newText"].as_str().expect("text"));
+            sandbox.write("source/main.ray", &fixed);
+            let checked = sandbox.rayline(".", &["check"]);
+            assert!(checked.status.success(), "{title}:\n{fixed}\n{}", common::text(&checked));
+            sandbox.write("source/main.ray", &text);
+        }
+    }
+}

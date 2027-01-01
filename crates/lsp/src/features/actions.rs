@@ -5,6 +5,7 @@ use crate::features::{diagnostics, refactor};
 use crate::text;
 use crate::workspace::Workspace;
 use lsp_types::*;
+use ray_source::Remedy;
 use std::collections::HashMap;
 
 pub fn action(title: impl Into<String>, kind: CodeActionKind, uri: &Url, edits: Vec<TextEdit>) -> CodeAction {
@@ -58,6 +59,64 @@ fn missing_arms(source: &str, d: &ray_source::Diagnostic) -> Option<TextEdit> {
     (!arms.is_empty()).then(|| TextEdit { range: text::range(source, line, line), new_text: new })
 }
 
+/// Whether the code between the offsets is a whole value by itself, so that
+/// nothing around it could take part of it.
+fn alone(source: &str, start: usize, end: usize) -> bool {
+    let before = source[..start].trim_end_matches(' ');
+    let after = source[end..].trim_start_matches(' ');
+    (before.ends_with(['(', ',', '=', ':', '[', '\n']) || before.ends_with("return"))
+        && (after.is_empty() || after.starts_with([')', ',', ']', '}', '\n']) || after.starts_with("//"))
+}
+
+/// The title and the edit of a remedy, where it can be written as it is.
+fn solve(source: &str, file: u32, remedy: &Remedy) -> Option<(String, TextEdit)> {
+    let span = match remedy {
+        Remedy::Default { span, .. } | Remedy::Match { span, .. } | Remedy::Wrap { span, .. } => *span,
+    };
+    if span.file != file {
+        return None;
+    }
+    let (start, end) = (span.start as usize, span.end as usize);
+    let written = source.get(start..end)?;
+    match remedy {
+        Remedy::Default { value, .. } => {
+            let new = format!("{written} or {value}");
+            let new = if alone(source, start, end) { new } else { format!("({new})") };
+            let title = format!("Use `{value}` when it is `none`");
+            Some((title, replace(source, span.start, span.end, &new)))
+        }
+        Remedy::Match { ty, .. } => {
+            let line = source[..start].rfind('\n').map_or(0, |i| i + 1);
+            let stop = source[end..].find('\n').map_or(source.len(), |i| end + i);
+            let statement = &source[line..stop];
+            let code = statement.trim_start();
+            let indent = &statement[..statement.len() - code.len()];
+            // Only a variable, in a call on a line of its own: what a line
+            // declares or returns could not be moved into an arm.
+            let name = written.chars().all(|c| c.is_alphanumeric() || c == '_') && !written.is_empty();
+            let balanced = |open: char, close: char| code.matches(open).count() == code.matches(close).count();
+            let call = code.ends_with(')') && !code.contains(" = ") && !code.starts_with("return ");
+            if !name || !call || !balanced('(', ')') || !balanced('{', '}') {
+                return None;
+            }
+            let found = if code.contains("found") { "present" } else { "found" };
+            let (from, to) = (start - line - indent.len(), end - line - indent.len());
+            let used = format!("{}{found}{}", &code[..from], &code[to..]);
+            let new = format!(
+                "{indent}match {written} {{\n{indent}  {found}: {ty} => {used}\n{indent}  none => {{}}\n{indent}}}"
+            );
+            let edit = replace(source, line as u32, stop as u32, &new);
+            Some(("Handle `none` with `match`".into(), edit))
+        }
+        Remedy::Wrap { before, after, .. } => {
+            // A part of a larger expression would stay wrong inside a text.
+            let plain = alone(source, start, end) && !written.contains(['"', '\n']);
+            let title = "Write it inside a text".to_string();
+            plain.then(|| (title, replace(source, span.start, span.end, &format!("{before}{written}{after}"))))
+        }
+    }
+}
+
 fn quick_fixes(analysis: &Analysis, file: u32, source: &str, uri: &Url, range: Range) -> Vec<CodeAction> {
     let from = text::offset(source, range.start) as u32;
     let to = text::offset(source, range.end) as u32;
@@ -80,6 +139,9 @@ fn quick_fixes(analysis: &Analysis, file: u32, source: &str, uri: &Url, range: R
         let named = d.help.as_ref().and_then(|h| h.strip_prefix("write `import ")?.strip_suffix('`'));
         if let Some(named) = named.filter(|n| n.ends_with('}')) {
             found.push((format!("Add `import {named}`"), add_import(source, named), true));
+        }
+        for remedy in &d.remedies {
+            found.extend(solve(source, file, remedy).map(|(title, edit)| (title, edit, false)));
         }
         for (title, edit, preferred) in found {
             let mut quick = action(title, CodeActionKind::QUICKFIX, uri, vec![edit]);

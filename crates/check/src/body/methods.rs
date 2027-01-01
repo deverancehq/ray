@@ -255,6 +255,12 @@ impl FnContext<'_, '_> {
                 _ => "the reference lists the methods of each type",
             });
             d = d.did_you_mean(name_span, name, known.iter().map(String::as_str));
+            if let Type::Optional(inner) = &receiver.ty {
+                if signature(inner, name).is_some() {
+                    d = d.help("first check with `match` that it is not `none`");
+                    d = self.optional_remedies(d, receiver.span, inner);
+                }
+            }
             self.env.report(d);
             return unknown(span);
         };

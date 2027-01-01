@@ -5,7 +5,7 @@ mod render;
 mod span;
 mod suggest;
 
-pub use diagnostic::{Diagnostic, Diagnostics, Fix, Label, Severity};
+pub use diagnostic::{Diagnostic, Diagnostics, Fix, Label, Remedy, Severity};
 pub use map::{SourceFile, SourceMap};
 pub use render::{render_human, render_json};
 pub use span::Span;

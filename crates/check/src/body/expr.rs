@@ -5,7 +5,7 @@ use crate::index::{SymbolKind, CURSOR};
 use crate::refine::Value;
 use crate::types::repr;
 use ray_hir::{Builtin, Expr, ExprKind, OnError, Type, TypeKind};
-use ray_source::{Diagnostic, Span};
+use ray_source::{Diagnostic, Remedy, Span};
 use ray_syntax::ast;
 
 pub fn node(kind: ExprKind, ty: Type, span: Span) -> Expr {
@@ -81,7 +81,11 @@ impl FnContext<'_, '_> {
         if let Type::Optional(inner) = &value.ty {
             if **inner == *expected {
                 d = d.help("check it with `match value { x: Type => ... none => ... }`");
+                d = self.optional_remedies(d, value.span, expected);
             }
+        } else if *expected == Type::Text && matches!(value.ty, Type::Integer | Type::Decimal | Type::Float) {
+            d = d.help("write it inside a text: `\"{value}\"`");
+            d = d.remedy(Remedy::Wrap { span: value.span, before: "\"{", after: "}\"" });
         } else if repr(self.env, expected) == repr(self.env, &value.ty) {
             d = d.help(format!("convert with `{want}(...)`"));
         } else if *expected == Type::Boolean {
@@ -398,6 +402,9 @@ impl FnContext<'_, '_> {
                     }
                     if matches!(base.ty, Type::Optional(_)) {
                         d = d.help("first check with `match` that it is not `none`");
+                        if let Type::Optional(inner) = &base.ty {
+                            d = self.optional_remedies(d, base.span, inner);
+                        }
                     } else if matches!(&base.ty, Type::Named(id) if matches!(self.env.program.types[*id].kind, TypeKind::Union(_)))
                     {
                         d = d.help("it is a union: use `match` to see which variant it is");
@@ -407,6 +414,22 @@ impl FnContext<'_, '_> {
                 unknown(span)
             }
         }
+    }
+
+    /// What an editor can do where a `ty?` stands for a `ty`.
+    pub(super) fn optional_remedies(&self, mut d: Diagnostic, span: Span, ty: &Type) -> Diagnostic {
+        let value = match ty {
+            Type::Text => Some("\"\""),
+            Type::Integer => Some("0"),
+            Type::Boolean => Some("false"),
+            Type::List(_) => Some("[]"),
+            Type::Map(..) => Some("{}"),
+            _ => None,
+        };
+        if let Some(value) = value {
+            d = d.remedy(Remedy::Default { span, value });
+        }
+        d.remedy(Remedy::Match { span, ty: self.env.type_name(ty) })
     }
 
     fn field_names(&self, ty: &Type) -> Vec<String> {
