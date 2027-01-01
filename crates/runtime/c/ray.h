@@ -134,6 +134,10 @@ Val ray_buffer_text(Buffer *b);
 extern _Thread_local jmp_buf *ray_recovery;
 /* A generated function frame: owned slots released if this thread panics. */
 typedef struct RayFrame RayFrame;
+extern _Thread_local RayFrame *ray_frames;
+extern _Thread_local int ray_shielded;
+void ray_unwind(RayFrame *until);
+void ray_checkpoint(void);
 void ray_frame_enter(RayFrame *frame, int64_t count, Val **slots, const RayType **types);
 void ray_frame_leave(void);
 _Noreturn void ray_panic(const char *message, const char *at);
@@ -186,6 +190,9 @@ void ray_cost_enable(void);
 void ray_cost_report(void);
 void *ray_ffi_text(Val text);
 void ray_ffi_free(void *text);
+
+/* bytes.c */
+bool ray_utf8(const char *bytes, int64_t n);
 Val ray_ffi_read_text(const char *text);
 Val ray_ffi_read_optional_text(const char *text);
 

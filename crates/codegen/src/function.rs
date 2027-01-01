@@ -2,7 +2,9 @@
 use crate::ir::{Body, Module};
 use ray_hir::{Function, LocalId, Program, Type};
 use ray_source::Span;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 pub struct Emitter<'a> {
     pub program: &'a Program,
@@ -12,6 +14,8 @@ pub struct Emitter<'a> {
     pub descriptors: HashMap<Type, String>,
     /// Count copies at run time through `ray_retain`.
     pub cost: bool,
+    /// Loops and recursion look for cancellation.
+    pub tasks: bool,
 }
 
 /// What to do with an error that leaves the function.
@@ -87,6 +91,10 @@ impl Emitter<'_> {
         // The frame is written where the body starts, once it is known which
         // partial results it has to hold.
         let (start, location) = (lowering.body.mark(), lowering.body.location.clone());
+        // Recursion is the other way to compute for long without calling out.
+        if ray_hir::calls_itself(function, index) {
+            lowering.checkpoint();
+        }
         lowering.block(&function.body);
         lowering.release_all();
         lowering.leave_frame();
@@ -178,6 +186,26 @@ impl<'e, 'a> Lowering<'e, 'a> {
         }
     }
 
+    /// Where a cancelled task that is only computing gets to stop: one load
+    /// while no block is being cancelled, nothing in a program without tasks.
+    pub fn checkpoint(&mut self) {
+        if !self.emitter.tasks {
+            return;
+        }
+        self.emitter.module.declare("@ray_cancelling = external global i32".into());
+        let pending = self.body.value("load atomic i32, ptr @ray_cancelling monotonic, align 4");
+        let any = self.body.value(format!("icmp ne i32 {pending}, 0"));
+        let (stop, go) = (self.body.label("stop"), self.body.label("go"));
+        self.body.branch(&any, &stop, &go);
+        self.body.start(&stop);
+        // Keeps the registers of the fast path where they are: without it, every
+        // call of a recursive function saves them for a path never taken.
+        self.emitter.module.declare("declare preserve_mostcc void @ray_checkpoint_cold() cold".into());
+        self.body.line("call preserve_mostcc void @ray_checkpoint_cold()");
+        self.body.jump(&go);
+        self.body.start(&go);
+    }
+
     /// Registers the owned slots of this function so a panic releases them.
     pub fn enter_frame(&mut self) {
         // Every slot an early exit releases, and the partial results.
@@ -258,8 +286,15 @@ impl<'e, 'a> Lowering<'e, 'a> {
                 continue;
             }
             let ty = self.emitter.repr(&local.ty);
+            let described = (!matches!(ty, Type::Integer | Type::Float | Type::Boolean | Type::Text)).then(|| {
+                let shown = ray_hir::type_name(self.emitter.program, &local.ty);
+                let mut hasher = DefaultHasher::new();
+                local.ty.hash(&mut hasher);
+                (shown, format!("{:016x}", hasher.finish()), self.emitter.descriptor(&local.ty))
+            });
             let Some(debug) = self.emitter.module.debug.as_mut() else { break };
-            let variable = debug.variable(&local.name, &ty, scope, &path, line);
+            let described = described.map(|(shown, key, descriptor)| debug.described(&shown, &key, &descriptor));
+            let variable = debug.variable(&local.name, &ty, described, scope, &path, line);
             // A text is shown from its bytes, past the count and the length.
             let expression =
                 if ty == Type::Text { "DW_OP_deref, DW_OP_plus_uconst, 32, DW_OP_stack_value" } else { "" };

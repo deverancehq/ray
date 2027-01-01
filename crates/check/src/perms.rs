@@ -11,7 +11,7 @@ fn explain(permission: &str) -> Option<&'static str> {
     Some(match permission {
         "console" => "Reading from and writing to the terminal.",
         "files" => "Reading and writing files.",
-        "network" => "Connecting to other machines; `network(\"host\")` limits it to one.",
+        "network" => "Connecting to other machines and Unix sockets; `network(\"host\")` or `network(\"unix:path\")` limits it to one.",
         "listen" => "Accepting connections.",
         "environment" => "Reading environment variables.",
         "process" => "Running other programs and ending this one.",
@@ -46,7 +46,7 @@ pub fn declared(env: &mut Env, list: &[Permission]) -> Vec<Perm> {
             env.report(Diagnostic::error("permission", p.span, message));
         }
         // Hosts ignore case; paths and programs do not.
-        let lower = p.name == "network";
+        let lower = p.name == "network" && !p.host.as_deref().is_some_and(|h| h.starts_with("unix:"));
         let host = p.host.as_deref().map(|h| if lower { h.to_lowercase() } else { h.to_string() });
         out.push(Perm { name: p.name.clone(), host });
     }

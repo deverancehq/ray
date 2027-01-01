@@ -1,4 +1,5 @@
-/* The `net` library: TCP clients, with TLS through OpenSSL when asked. */
+/* The `net` library: TCP and Unix domain sockets, UDP, and TLS through OpenSSL
+ * when asked. */
 #include <arpa/inet.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -8,9 +9,12 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 #include "ray.h"
 
@@ -22,6 +26,10 @@ typedef struct {
     /* OpenSSL allows one thread at a time on a session. */
     pthread_mutex_t lock;
     bool closed;
+    /* Of a listener: for what it accepts, and the socket file it made. */
+    int timeout;
+    char *path;
+    ino_t inode;
 } Connection;
 
 static struct {
@@ -77,6 +85,12 @@ static void load(void) {
     signal(SIGPIPE, SIG_IGN); /* OpenSSL writes with plain `write` */
 }
 
+/* Removes the socket file of a Unix listener, unless another took its place. */
+static void unlink_socket(Connection *c) {
+    struct stat info;
+    if (c->path && !lstat(c->path, &info) && S_ISSOCK(info.st_mode) && info.st_ino == c->inode) unlink(c->path);
+}
+
 /* Runs when the last reference goes, so no other task can be using it. */
 static void release_connection(Handle *h) {
     Connection *c = (Connection *)h;
@@ -84,8 +98,16 @@ static void release_connection(Handle *h) {
         ssl.shutdown(c->tls);
         ssl.free(c->tls);
     }
+    if (!c->closed) unlink_socket(c);
+    free(c->path);
     if (h->descriptor >= 0) close((int)h->descriptor);
     pthread_mutex_destroy(&c->lock);
+}
+
+static void limit_waits(int s, int timeout) {
+    struct timeval limit = { timeout / 1000, (timeout % 1000) * 1000 };
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit);
 }
 
 /* Connects without waiting longer than `timeout` milliseconds. */
@@ -107,22 +129,32 @@ static int connect_within(const struct addrinfo *a, int timeout) {
         }
     }
     fcntl(s, F_SETFL, flags);
-    struct timeval limit = { timeout / 1000, (timeout % 1000) * 1000 };
-    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
-    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit);
+    limit_waits(s, timeout);
     return s;
+}
+
+/* Why a host, port or timeout cannot be used, or null. */
+static const char *unusable(Val host, int64_t port, int64_t lowest, int64_t timeout) {
+    const Text *name = PTR(Text, host);
+    if (ray_cancelled()) return "cancelled: another task failed";
+    if (strlen(name->data) != (size_t)name->len) return "invalid host";
+    if (port < lowest || port > 65535) return lowest ? "the port must be between 1 and 65535" : "the port must be between 0 and 65535";
+    if (timeout < 1 || timeout > 3600000) return "the timeout must be between 1 and 3600000";
+    return 0;
+}
+
+static bool host_allowed(Val host, const char *const *hosts, int64_t count) {
+    bool allowed = !count;
+    for (int64_t i = 0; i < count && !allowed; i++) allowed = !strcasecmp(PTR(Text, host)->data, hosts[i]);
+    return allowed;
 }
 
 /* The socket, or -1 with `*error` set. `hosts` limits where it may go. */
 static int open_socket(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
     const Text *name = PTR(Text, host);
-    if (ray_cancelled()) return ray_error("cancelled: another task failed", error), -1;
-    if (strlen(name->data) != (size_t)name->len) return ray_error("invalid host", error), -1;
-    bool allowed = !count;
-    for (int64_t i = 0; i < count && !allowed; i++) allowed = !strcasecmp(name->data, hosts[i]);
-    if (!allowed) return ray_error("host not allowed by `uses network(...)`", error), -1;
-    if (port < 1 || port > 65535) return ray_error("the port must be between 1 and 65535", error), -1;
-    if (timeout < 1 || timeout > 3600000) return ray_error("the timeout must be between 1 and 3600000", error), -1;
+    const char *why = unusable(host, port, 1, timeout);
+    if (!why && !host_allowed(host, hosts, count)) why = "host not allowed by `uses network(...)`";
+    if (why) return ray_error(why, error), -1;
     char service[16];
     snprintf(service, sizeof service, "%d", (int)port);
     struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM }, *found;
@@ -130,9 +162,9 @@ static int open_socket(Val host, int64_t port, int64_t timeout, const char *cons
     if (code) return ray_error(gai_strerror(code), error), -1;
     int s = -1;
     for (struct addrinfo *a = found; a && s < 0; a = a->ai_next) s = connect_within(a, (int)timeout);
-    int why = errno;
+    int failed = errno;
     freeaddrinfo(found);
-    if (s < 0) ray_error(strerror(why), error);
+    if (s < 0) ray_error(strerror(failed), error);
     return s;
 }
 
@@ -259,8 +291,231 @@ Val ray_net_receive(Val connection, int64_t limit, Val *error) {
 Val ray_net_close(Val connection) {
     Connection *c = PTR(Connection, connection);
     /* Wakes a task that is waiting to receive on it. */
-    if (!__atomic_exchange_n(&c->closed, true, __ATOMIC_SEQ_CST)) shutdown((int)c->handle.descriptor, SHUT_RDWR);
+    if (!__atomic_exchange_n(&c->closed, true, __ATOMIC_SEQ_CST)) {
+        unlink_socket(c);
+        shutdown((int)c->handle.descriptor, SHUT_RDWR);
+    }
     return 0;
+}
+
+/* TCP and Unix listeners. They do not block, so that `accept` can be
+ * interrupted and several tasks can wait on one. */
+static Val listening(int s, int64_t timeout) {
+    fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK);
+    Val out = wrap(s, 0);
+    PTR(Connection, out)->timeout = (int)timeout;
+    return out;
+}
+
+/* A socket bound to a local address, or -1 with `*error` set. */
+static int bound(Val address, int64_t port, int64_t timeout, int type, Val *error) {
+    const char *why = unusable(address, port, 0, timeout);
+    if (why) return ray_error(why, error), -1;
+    char service[16];
+    snprintf(service, sizeof service, "%d", (int)port);
+    struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = type, .ai_flags = AI_PASSIVE }, *found;
+    int code = getaddrinfo(PTR(Text, address)->data, service, &hints, &found);
+    if (code) return ray_error(gai_strerror(code), error), -1;
+    int s = -1, failed = 0;
+    for (struct addrinfo *a = found; a && s < 0; a = a->ai_next) {
+        s = socket(a->ai_family, a->ai_socktype | SOCK_CLOEXEC, a->ai_protocol);
+        if (s < 0) {
+            failed = errno;
+            continue;
+        }
+        int yes = 1;
+        /* A server that restarts takes its port back. */
+        if (type == SOCK_STREAM) setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+        if (bind(s, a->ai_addr, a->ai_addrlen) || (type == SOCK_STREAM && listen(s, 128))) {
+            failed = errno;
+            close(s);
+            s = -1;
+        }
+    }
+    freeaddrinfo(found);
+    if (s < 0) ray_error(strerror(failed), error);
+    return s;
+}
+
+Val ray_net_listen(Val address, int64_t port, int64_t timeout, Val *error) {
+    int s = bound(address, port, timeout, SOCK_STREAM, error);
+    return s < 0 ? 0 : listening(s, timeout);
+}
+
+/* The address of a Unix socket; why it cannot be used, or null. `hosts` holds
+ * `unix:path` for each path that `uses network(...)` allows. */
+static const char *unix_address(Val path, int64_t timeout, const char *const *hosts, int64_t count,
+                                struct sockaddr_un *to) {
+    const Text *name = PTR(Text, path);
+    if (ray_cancelled()) return "cancelled: another task failed";
+    if (!name->len || (size_t)name->len >= sizeof to->sun_path || strlen(name->data) != (size_t)name->len)
+        return "the path of a socket has between 1 and 107 bytes";
+    if (timeout < 1 || timeout > 3600000) return "the timeout must be between 1 and 3600000";
+    bool allowed = !count;
+    for (int64_t i = 0; i < count && !allowed; i++)
+        allowed = !strncmp(hosts[i], "unix:", 5) && !strcmp(hosts[i] + 5, name->data);
+    if (!allowed) return "path not allowed by `uses network(...)`";
+    *to = (struct sockaddr_un){ .sun_family = AF_UNIX };
+    memcpy(to->sun_path, name->data, (size_t)name->len);
+    return 0;
+}
+
+static int connect_unix(struct sockaddr_un *to, int timeout) {
+    struct addrinfo a = { .ai_family = AF_UNIX, .ai_socktype = SOCK_STREAM,
+                          .ai_addr = (struct sockaddr *)to, .ai_addrlen = sizeof *to };
+    return connect_within(&a, timeout);
+}
+
+Val ray_net_connectUnix(Val path, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
+    ray_refuse_unfaked(PTR(Text, path)->data);
+    struct sockaddr_un to;
+    const char *why = unix_address(path, timeout, hosts, count, &to);
+    if (why) return ray_error(why, error);
+    int s = connect_unix(&to, (int)timeout);
+    return s < 0 ? ray_error(strerror(errno), error) : wrap(s, 0);
+}
+
+Val ray_net_listenUnix(Val path, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
+    struct sockaddr_un to;
+    const char *why = unix_address(path, timeout, hosts, count, &to);
+    if (why) return ray_error(why, error);
+    int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (s < 0) return ray_error(strerror(errno), error);
+    int failed = bind(s, (struct sockaddr *)&to, sizeof to) ? errno : 0;
+    struct stat info;
+    /* A file that a server left behind refuses connections; nothing else is
+     * removed. */
+    if (failed == EADDRINUSE && !lstat(to.sun_path, &info) && S_ISSOCK(info.st_mode)) {
+        int other = connect_unix(&to, (int)timeout);
+        if (other >= 0) close(other);
+        else if (errno == ECONNREFUSED && !unlink(to.sun_path))
+            failed = bind(s, (struct sockaddr *)&to, sizeof to) ? errno : 0;
+    }
+    if (!failed && (listen(s, 128) || lstat(to.sun_path, &info))) failed = errno;
+    if (failed) {
+        close(s);
+        return ray_error(strerror(failed), error);
+    }
+    Val out = listening(s, timeout);
+    Connection *c = PTR(Connection, out);
+    c->path = strdup(to.sun_path);
+    c->inode = info.st_ino;
+    return out;
+}
+
+Val ray_net_accept(Val listener, Val *error) {
+    Connection *c = PTR(Connection, listener);
+    for (;;) {
+        if (closed(c)) return ray_error("the listener is closed", error);
+        if (ray_cancelled()) return ray_error("cancelled: another task failed", error);
+        struct pollfd ready = { (int)c->handle.descriptor, POLLIN, 0 };
+        if (poll(&ready, 1, 50) == 0) continue;
+        int s = accept4((int)c->handle.descriptor, 0, 0, SOCK_CLOEXEC);
+        if (s >= 0) {
+            limit_waits(s, c->timeout);
+            return wrap(s, 0);
+        }
+        if (!closed(c) && errno != EAGAIN && errno != EINTR && errno != ECONNABORTED)
+            return ray_error(strerror(errno), error);
+    }
+}
+
+/* The local port of a listener or a datagram socket; 0 for a Unix one. */
+int64_t ray_net_port(Val socket) {
+    struct sockaddr_storage at = {0};
+    socklen_t size = sizeof at;
+    if (getsockname((int)PTR(Connection, socket)->handle.descriptor, (struct sockaddr *)&at, &size)) return 0;
+    if (at.ss_family == AF_INET) return ntohs(((struct sockaddr_in *)&at)->sin_port);
+    if (at.ss_family == AF_INET6) return ntohs(((struct sockaddr_in6 *)&at)->sin6_port);
+    return 0;
+}
+
+/* One socket for both families, where the system has IPv6. */
+Val ray_net_udp(int64_t timeout, Val *error) {
+    if (timeout < 1 || timeout > 3600000) return ray_error("the timeout must be between 1 and 3600000", error);
+    int s = socket(AF_INET6, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    int no = 0;
+    if (s >= 0) setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, &no, sizeof no);
+    else s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (s < 0) return ray_error(strerror(errno), error);
+    limit_waits(s, (int)timeout);
+    return wrap(s, 0);
+}
+
+Val ray_net_udpBind(Val address, int64_t port, int64_t timeout, Val *error) {
+    int s = bound(address, port, timeout, SOCK_DGRAM, error);
+    if (s < 0) return 0;
+    limit_waits(s, (int)timeout);
+    return wrap(s, 0);
+}
+
+Val ray_net_sendTo(Val socket, Val data, Val host, int64_t port, const char *const *hosts, int64_t count, Val *error) {
+    Connection *c = PTR(Connection, socket);
+    ray_refuse_unfaked(PTR(Text, host)->data);
+    if (closed(c)) return ray_error("the socket is closed", error);
+    const char *why = unusable(host, port, 1, 1);
+    if (!why && !host_allowed(host, hosts, count)) why = "host not allowed by `uses network(...)`";
+    if (why) return ray_error(why, error);
+    int fd = (int)c->handle.descriptor, family = AF_INET;
+    socklen_t size = sizeof family;
+    getsockopt(fd, SOL_SOCKET, SO_DOMAIN, &family, &size);
+    char service[16];
+    snprintf(service, sizeof service, "%d", (int)port);
+    struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_DGRAM }, *found, *chosen = 0;
+    int code = getaddrinfo(PTR(Text, host)->data, service, &hints, &found);
+    if (code) return ray_error(gai_strerror(code), error);
+    /* Nothing says whether a datagram arrived, so one address has to do: IPv4
+     * when the name has one. */
+    for (struct addrinfo *a = found; a; a = a->ai_next) {
+        if (a->ai_family == AF_INET) {
+            chosen = a;
+            break;
+        }
+        if (!chosen && a->ai_family == family) chosen = a;
+    }
+    ssize_t sent = -1;
+    errno = EAFNOSUPPORT;
+    if (chosen && chosen->ai_family == AF_INET && family == AF_INET6) {
+        const struct sockaddr_in *from = (const struct sockaddr_in *)chosen->ai_addr;
+        struct sockaddr_in6 to = { .sin6_family = AF_INET6, .sin6_port = from->sin_port };
+        to.sin6_addr.s6_addr[10] = to.sin6_addr.s6_addr[11] = 0xFF;
+        memcpy(&to.sin6_addr.s6_addr[12], &from->sin_addr, 4);
+        sent = sendto(fd, PTR(Text, data)->data, (size_t)PTR(Text, data)->len, MSG_NOSIGNAL, (struct sockaddr *)&to, sizeof to);
+    } else if (chosen) {
+        sent = sendto(fd, PTR(Text, data)->data, (size_t)PTR(Text, data)->len, MSG_NOSIGNAL, chosen->ai_addr, chosen->ai_addrlen);
+    }
+    int failed = errno;
+    freeaddrinfo(found);
+    return sent < 0 ? ray_error(strerror(failed), error) : 0;
+}
+
+/* `Datagram { data, host, port }` */
+Val ray_net_receiveFrom(Val socket, int64_t limit, Val *error) {
+    Connection *c = PTR(Connection, socket);
+    if (limit < 1 || limit > 65535) return ray_error("the limit must be between 1 and 65535", error);
+    struct sockaddr_storage from;
+    socklen_t size;
+    char data[65535];
+    ssize_t n;
+    do {
+        const char *why = await(c);
+        if (why) return ray_error(why, error);
+        size = sizeof from;
+        /* Another task may have taken it; `MSG_TRUNC` gives the whole length. */
+        n = recvfrom((int)c->handle.descriptor, data, (size_t)limit, MSG_DONTWAIT | MSG_TRUNC, (struct sockaddr *)&from, &size);
+    } while (n < 0 && errno == EAGAIN && !closed(c));
+    if (closed(c)) return ray_error("the socket is closed", error);
+    if (n < 0) return ray_error("could not receive", error);
+    if (n > limit) return ray_error("the datagram is larger than the limit", error);
+    char host[256], service[16];
+    if (getnameinfo((struct sockaddr *)&from, size, host, sizeof host, service, sizeof service, NI_NUMERICHOST | NI_NUMERICSERV))
+        return ray_error("could not read the address of the sender", error);
+    const char *name = strncmp(host, "::ffff:", 7) || !strchr(host + 7, '.') ? host : host + 7;
+    Val out = ray_record(3);
+    PTR(Record, out)->fields[0] = ray_text(data, n);
+    PTR(Record, out)->fields[1] = ray_cstring(name);
+    PTR(Record, out)->fields[2] = atoi(service);
+    return out;
 }
 
 /* The server side, for `http.serveSecure`: one context per certificate. */

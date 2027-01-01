@@ -78,7 +78,15 @@ impl Lowering<'_, '_> {
                 let mut full = a.clone();
                 full.extend([("ptr", item.as_str()), ("ptr", results.as_str()), ("ptr", failure.as_str())]);
                 full.extend([("i64", fallible), ("ptr", slot)]);
-                self.call("ray_parallel_map", &full)
+                // The runtime borrows its arguments, and may leave this task
+                // without coming back: the frame has to hold them meanwhile.
+                let held = self.temps.len();
+                for (value, arg) in v.iter().zip(args) {
+                    self.push_temp(value, &arg.ty);
+                }
+                let out = self.call("ray_parallel_map", &full);
+                self.drop_temps(held);
+                out
             }
             B::ParseJson => {
                 let descriptor = self.emitter.descriptor(&e.ty);
@@ -101,13 +109,14 @@ impl Lowering<'_, '_> {
     }
 
     /// A library function implemented in C: arguments are borrowed, then come
-    /// the allowed hosts, the type descriptors and the error slot.
+    /// the allowed hosts, the type descriptors, the place and the error slot.
     pub fn native(
         &mut self,
         symbol: &str,
         args: &[Expr],
         describe: &[Type],
         hosts: Option<&[String]>,
+        at: Option<ray_source::Span>,
         error: Option<&str>,
     ) -> String {
         let values = self.arguments(args);
@@ -119,6 +128,9 @@ impl Lowering<'_, '_> {
         }
         for ty in describe {
             extra.push(("ptr", self.emitter.descriptor(ty)));
+        }
+        if let Some(span) = at {
+            extra.push(("ptr", self.location(span)));
         }
         let mut full: Vec<(&str, &str)> = values.iter().map(|v| ("i64", v.as_str())).collect();
         full.extend(extra.iter().map(|(t, v)| (*t, v.as_str())));

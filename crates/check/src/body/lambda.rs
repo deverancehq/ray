@@ -51,10 +51,18 @@ impl FnContext<'_, '_> {
         // `Unknown` in a braced body: the first `return` decides.
         let ret = result.clone().unwrap_or(if braced { Type::Unknown } else { Type::Unit });
 
+        let mutable_first = self.chunk_lambda.take_if(|at| *at == span).is_some();
         let saved = self.enter(ret.clone());
         self.fails = error;
-        let ids: Vec<_> =
-            params.iter().zip(&types).map(|(p, t)| self.declare(&p.name, p.span, t.clone(), false, false)).collect();
+        let ids: Vec<_> = params
+            .iter()
+            .zip(&types)
+            .enumerate()
+            .map(|(i, (p, t))| match i {
+                0 if mutable_first => self.declare_parameter(&p.name, p.span, t.clone(), true),
+                _ => self.declare(&p.name, p.span, t.clone(), false, false),
+            })
+            .collect();
         for (param, ty) in params.iter().zip(&types) {
             if param.ty.is_none() {
                 let shown = self.env.type_name(ty);
@@ -64,7 +72,9 @@ impl FnContext<'_, '_> {
             }
         }
         let (mut block, ret) = self.lambda_body(body, braced, result);
-        block.locals.extend(self.close());
+        // A `mutable` parameter is the caller's to release.
+        let lent = mutable_first.then(|| ids.first().copied()).flatten();
+        block.locals.extend(self.close().into_iter().filter(|&id| Some(id) != lent));
         let fails = self.fails.take().filter(|f| *f != Type::Never);
         let (locals, captures) = self.leave(saved);
 

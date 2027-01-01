@@ -1,0 +1,14 @@
+error[mutability]: only a `mutable` variable of the same type can be changed here
+ --> buffers.ray:7:3
+  |
+7 |   data.writeUnsigned8(offset: 0, value: 1)
+  |   ^^^^
+
+error[mutability]: `parallelChunks` takes its function written here: `(chunk, index) => ...`
+ --> buffers.ray:9:3
+  |
+9 |   other.parallelChunks(4, paint)
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors
+for more about an error: `rayline explain mutability`

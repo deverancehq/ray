@@ -89,14 +89,44 @@ void ray_channels_send(Val queue, Val value, const RayType *queue_type, const Ra
     pthread_mutex_unlock(&q->lock);
 }
 
-Val ray_channels_receive(Val queue, const RayType *queue_type) {
+static int64_t milliseconds(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+/* A wait with an end: it ends by itself, so it does not count as stuck. */
+static void wait_until(Queue *q, int64_t deadline) {
+    while (!q->len && !q->closed && !ray_cancelled()) {
+        int64_t left = deadline - milliseconds();
+        if (left <= 0) return;
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += (left < 20 ? left : 20) * 1000 * 1000;
+        if (until.tv_nsec >= 1000000000) { until.tv_sec++; until.tv_nsec -= 1000000000; }
+        pthread_cond_timedwait(&q->changed, &q->lock, &until);
+    }
+}
+
+/* `timeout` is an `Integer?` in milliseconds. */
+Val ray_channels_receive(Val queue, Val timeout, const RayType *queue_type, const RayType *timeout_type) {
     (void)queue_type;
+    (void)timeout_type;
     Queue *q = PTR(Queue, queue);
     Val out = 0;
     pthread_mutex_lock(&q->lock);
     int stuck = 0;
     uint64_t seen = 0;
-    while (!q->len && !q->closed && waited(q, &stuck, &seen)) {}
+    if (timeout) {
+        int64_t limit = PTR(Box, timeout)->value;
+        if (limit < 0 || limit > 3600000) {
+            pthread_mutex_unlock(&q->lock);
+            ray_panic("the timeout must be between 0 and 3600000", "");
+        }
+        wait_until(q, milliseconds() + limit);
+    } else {
+        while (!q->len && !q->closed && waited(q, &stuck, &seen)) {}
+    }
     if (q->len) {
         out = ray_box(q->items[q->head]); /* the queue's reference moves */
         q->head = (q->head + 1) % q->capacity;
@@ -105,6 +135,15 @@ Val ray_channels_receive(Val queue, const RayType *queue_type) {
     }
     pthread_mutex_unlock(&q->lock);
     return out;
+}
+
+bool ray_channels_closed(Val queue, const RayType *queue_type) {
+    (void)queue_type;
+    Queue *q = PTR(Queue, queue);
+    pthread_mutex_lock(&q->lock);
+    bool over = q->closed && !q->len;
+    pthread_mutex_unlock(&q->lock);
+    return over;
 }
 
 void ray_channels_close(Val queue, const RayType *queue_type) {

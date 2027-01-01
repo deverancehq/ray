@@ -1,0 +1,9 @@
+/// Compression in the gzip format, with the system's zlib.
+public type Error { message: Text }
+
+/// `level` goes from 0, no compression, to 9, the smallest result.
+public native function compress(data: Bytes, level: Integer = 6): Bytes fails Error
+
+/// Fails when the result would have more than `limit` bytes, so that a small
+/// input cannot fill the memory. The limit is at most 1 GiB.
+public native function decompress(data: Bytes, limit: Integer = 16777216): Bytes fails Error

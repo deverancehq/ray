@@ -54,7 +54,8 @@ Val ray_bytes_toHex(Val data) {
 }
 
 /* Rejects truncated, overlong and surrogate sequences. */
-static bool utf8(const unsigned char *s, int64_t n) {
+bool ray_utf8(const char *bytes, int64_t n) {
+    const unsigned char *s = (const unsigned char *)bytes;
     for (int64_t i = 0; i < n;) {
         unsigned char c = s[i];
         int extra;
@@ -76,7 +77,7 @@ static bool utf8(const unsigned char *s, int64_t n) {
 }
 
 Val ray_bytes_toText(Val data) {
-    if (!utf8((const unsigned char *)B(data)->data, B(data)->len)) return 0;
+    if (!ray_utf8(B(data)->data, B(data)->len)) return 0;
     return ray_box(ray_text(B(data)->data, B(data)->len));
 }
 
@@ -99,4 +100,123 @@ Val ray_bytes_join(Val first, Val second) {
     ray_buffer_add(&b, B(first)->data, (size_t)B(first)->len);
     ray_buffer_add(&b, B(second)->data, (size_t)B(second)->len);
     return ray_buffer_text(&b);
+}
+
+/* Buffers. Everything here takes the place of the call, to name it in a panic. */
+
+_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "buffers are little-endian");
+
+Val ray_bytes_zeroed(int64_t size, const char *at) {
+    if (size < 0 || size > (int64_t)1 << 40) ray_panic("this is not a size for bytes", at);
+    Text *t = ray_alloc(sizeof(Text) + (size_t)size + 1);
+    *t = (Text){ 1, size, -1, 0 };
+    memset(t->data, 0, (size_t)size + 1);
+    return VAL(t);
+}
+
+static const char *reading(Val data, int64_t offset, int64_t width, const char *at) {
+    if (offset < 0 || offset > B(data)->len - width) ray_panic("offset out of range", at);
+    return B(data)->data + offset;
+}
+
+/* `slot` is the caller's variable: it gets its own copy if the bytes are shared. */
+static char *writing(Val slot, int64_t from, int64_t to, const char *at) {
+    static const RayType type = { K_BYTES, "Bytes", 0, 0, 0, 0 };
+    Val *variable = (Val *)(intptr_t)slot;
+    if (from < 0 || to < from || to > B(*variable)->len) ray_panic("offset out of range", at);
+    ray_unique(variable, &type);
+    return B(*variable)->data + from;
+}
+
+static void put(Val slot, int64_t offset, const void *value, int64_t width, const char *at) {
+    /* `offset + width` must not overflow into range. */
+    if (offset > INT64_MAX - width) ray_panic("offset out of range", at);
+    memcpy(writing(slot, offset, offset + width, at), value, (size_t)width);
+}
+
+#define INTEGER(name, type, lowest, highest)                                           \
+    Val ray_bytes_read##name(Val data, int64_t offset, const char *at) {               \
+        type v;                                                                        \
+        memcpy(&v, reading(data, offset, sizeof v, at), sizeof v);                     \
+        return (int64_t)v;                                                             \
+    }                                                                                  \
+    Val ray_bytes_write##name(Val slot, int64_t offset, int64_t value, const char *at) { \
+        if (value < (lowest) || value > (highest)) ray_panic("the value does not fit", at); \
+        type v = (type)value;                                                          \
+        put(slot, offset, &v, sizeof v, at);                                           \
+        return 0;                                                                      \
+    }
+
+INTEGER(Unsigned8, uint8_t, 0, UINT8_MAX)
+INTEGER(Unsigned16, uint16_t, 0, UINT16_MAX)
+INTEGER(Unsigned32, uint32_t, 0, UINT32_MAX)
+INTEGER(Signed8, int8_t, INT8_MIN, INT8_MAX)
+INTEGER(Signed16, int16_t, INT16_MIN, INT16_MAX)
+INTEGER(Signed32, int32_t, INT32_MIN, INT32_MAX)
+INTEGER(Signed64, int64_t, INT64_MIN, INT64_MAX)
+
+Val ray_bytes_readUnsigned64(Val data, int64_t offset, const char *at) {
+    int64_t v;
+    memcpy(&v, reading(data, offset, sizeof v, at), sizeof v);
+    if (v < 0) ray_panic("the number does not fit an Integer", at);
+    return v;
+}
+
+Val ray_bytes_writeUnsigned64(Val slot, int64_t offset, int64_t value, const char *at) {
+    if (value < 0) ray_panic("the value does not fit", at);
+    put(slot, offset, &value, sizeof value, at);
+    return 0;
+}
+
+/* A Float travels as the bits of a double. */
+Val ray_bytes_readFloat32(Val data, int64_t offset, const char *at) {
+    float narrow;
+    memcpy(&narrow, reading(data, offset, sizeof narrow, at), sizeof narrow);
+    double wide = narrow;
+    Val out;
+    memcpy(&out, &wide, sizeof out);
+    return out;
+}
+
+Val ray_bytes_writeFloat32(Val slot, int64_t offset, Val value, const char *at) {
+    double wide;
+    memcpy(&wide, &value, sizeof wide);
+    float narrow = (float)wide;
+    put(slot, offset, &narrow, sizeof narrow, at);
+    return 0;
+}
+
+Val ray_bytes_readFloat64(Val data, int64_t offset, const char *at) {
+    Val v;
+    memcpy(&v, reading(data, offset, sizeof v, at), sizeof v);
+    return v;
+}
+
+Val ray_bytes_writeFloat64(Val slot, int64_t offset, Val value, const char *at) {
+    put(slot, offset, &value, sizeof value, at);
+    return 0;
+}
+
+Val ray_bytes_fill(Val slot, int64_t from, int64_t to, int64_t value, const char *at) {
+    if (value < 0 || value > UINT8_MAX) ray_panic("the value does not fit", at);
+    char *out = writing(slot, from, to, at);
+    memset(out, (int)value, (size_t)(to - from));
+    return 0;
+}
+
+Val ray_bytes_fillUnsigned32(Val slot, int64_t from, int64_t to, int64_t value, const char *at) {
+    if (value < 0 || value > UINT32_MAX) ray_panic("the value does not fit", at);
+    char *restrict out = writing(slot, from, to, at);
+    if ((to - from) % 4) ray_panic("the range is not a multiple of 4 bytes", at);
+    uint32_t word = (uint32_t)value;
+    for (int64_t i = 0, count = (to - from) / 4; i < count; i++) memcpy(out + 4 * i, &word, 4);
+    return 0;
+}
+
+Val ray_bytes_copyFrom(Val slot, Val source, int64_t from, int64_t to, int64_t offset, const char *at) {
+    if (from < 0 || to < from || to > B(source)->len) ray_panic("offset out of range", at);
+    if (offset > INT64_MAX - (to - from)) ray_panic("offset out of range", at);
+    char *out = writing(slot, offset, offset + (to - from), at);
+    memmove(out, B(source)->data + from, (size_t)(to - from));
+    return 0;
 }

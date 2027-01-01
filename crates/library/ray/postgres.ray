@@ -54,15 +54,32 @@ native function fill<T, P>(
 /// Runs `work` between `begin` and `commit`, with a `rollback` when it fails.
 /// Not nested, and no other task may use the connection meanwhile.
 public function transaction<T>(connection: Connection, work: () => T fails Error): T fails Error {
-  _ = try execute(connection, "begin")
+  // A cancelled task still ends the transaction before it is abandoned.
+  hold()
+  _ = try execute(connection, "begin") or error => {
+    resume()
+    fail error
+  }
   match work() {
     value: T => {
-      _ = try execute(connection, "commit")
+      _ = try execute(connection, "commit") or error => {
+        resume()
+        fail error
+      }
+      resume()
       return value
     }
     error: Error => {
-      _ = try execute(connection, "rollback")
+      _ = try execute(connection, "rollback") or second => {
+        resume()
+        fail second
+      }
+      resume()
       fail error
     }
   }
 }
+
+native function hold()
+
+native function resume()

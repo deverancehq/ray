@@ -1,18 +1,29 @@
-/* `Decimal`: an exact number with 18 places in 128 bits, about ±1.7e20. A value
- * is an immutable, counted object, as a text is. */
+/* `Decimal`: an exact number with 18 places in 128 bits, about ±1.7e20.
+ *
+ * A number of up to 6 places within about ±4.6e12 is held in the value itself:
+ * the low bit, never set in a pointer, says so, and the rest counts millionths.
+ * Any other one is an immutable, counted object, as a text is. */
 #include <stdio.h>
 #include <string.h>
 #include "ray.h"
 
 #define PLACES 18
 static const __int128 SCALE = 1000000000000000000;
+/* A millionth, and the first value too large to be held inline. */
+static const __int128 STEP = 1000000000000;
+static const __int128 LIMIT = (__int128)1000000000000 << 62;
 
 __int128 ray_decimal_value(Val v) {
+    if (v & 1) return (__int128)((int64_t)v >> 1) * STEP;
     const Decimal *d = PTR(Decimal, v);
     return (__int128)(((unsigned __int128)(uint64_t)d->high << 64) | d->low);
 }
 
 Val ray_decimal(__int128 value) {
+    if (value >= -LIMIT && value < LIMIT) {
+        __int128 millionths = value / STEP;
+        if (millionths * STEP == value) return (Val)(((uint64_t)(int64_t)millionths << 1) | 1);
+    }
     Decimal *d = ray_alloc(sizeof *d);
     d->rc = 1;
     d->low = (uint64_t)value;
@@ -28,12 +39,17 @@ static Val narrowed(_BitInt(256) wide, const char *at) {
 }
 
 Val ray_decimal_add(Val a, Val b, const char *at) {
+    /* Two inline values add as they are, without widening. */
+    int64_t sum;
+    if ((a & b & 1) && !__builtin_mul_overflow(((int64_t)a >> 1) + ((int64_t)b >> 1), 2, &sum)) return (Val)(sum | 1);
     __int128 out;
     if (__builtin_add_overflow(ray_decimal_value(a), ray_decimal_value(b), &out)) ray_panic("overflow", at);
     return ray_decimal(out);
 }
 
 Val ray_decimal_subtract(Val a, Val b, const char *at) {
+    int64_t rest;
+    if ((a & b & 1) && !__builtin_mul_overflow(((int64_t)a >> 1) - ((int64_t)b >> 1), 2, &rest)) return (Val)(rest | 1);
     __int128 out;
     if (__builtin_sub_overflow(ray_decimal_value(a), ray_decimal_value(b), &out)) ray_panic("overflow", at);
     return ray_decimal(out);
@@ -62,6 +78,7 @@ Val ray_decimal_negate(Val a, const char *at) {
 }
 
 int64_t ray_decimal_compare(Val a, Val b) {
+    if (a & b & 1) return ((int64_t)a > (int64_t)b) - ((int64_t)a < (int64_t)b);
     __int128 x = ray_decimal_value(a), y = ray_decimal_value(b);
     return (x > y) - (x < y);
 }

@@ -1,0 +1,16 @@
+over TCP
+over a Unix socket
+Address already in use
+No such file or directory
+path not allowed by `uses network(...)`
+ping from 127.0.0.1
+pong
+the datagram is larger than the limit
+timed out
+none
+false
+7
+none
+true
+from the reader
+interrupted

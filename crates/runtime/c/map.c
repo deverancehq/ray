@@ -19,7 +19,10 @@ static uint64_t mix(uint64_t h, uint64_t value) {
 /* Equal values hash the same: it follows ray_equals. */
 static uint64_t hash(uint64_t h, Val v, const RayType *t) {
     switch (t->kind) {
-    case K_DECIMAL: return mix(mix(h, PTR(Decimal, v)->low), (uint64_t)PTR(Decimal, v)->high);
+    case K_DECIMAL: {
+        __int128 value = ray_decimal_value(v);
+        return mix(mix(h, (uint64_t)value), (uint64_t)(value >> 64));
+    }
     case K_BYTES:
     case K_TEXT:
         for (int64_t i = 0; i < PTR(Text, v)->len; i++) h = mix(h, (unsigned char)PTR(Text, v)->data[i]);

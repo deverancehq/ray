@@ -1,0 +1,21 @@
+// Draws a gradient into a buffer, one row per task, and saves it as an image
+// that most viewers open (PPM). Run with `rayline run examples/gradient.ray`.
+import bytes
+import console
+import files
+
+function main() fails files.Error uses console, files {
+  width = 256
+  height = 256
+  mutable pixels = bytes.zeroed(width * height * 3)
+  pixels.parallelChunks(width * 3, (row, y) => {
+    for x in range(0, width) {
+      row.writeUnsigned8(offset: x * 3, value: x)
+      row.writeUnsigned8(offset: x * 3 + 1, value: y)
+      row.writeUnsigned8(offset: x * 3 + 2, value: 128)
+    }
+  })
+  image = bytes.join(bytes.of("P6 {width} {height} 255\n"), pixels)
+  try files.writeBytes(path: "gradient.ppm", content: image)
+  console.write("wrote gradient.ppm")
+}

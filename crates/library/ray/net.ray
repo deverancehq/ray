@@ -3,6 +3,15 @@ public native type Connection
 
 public type Error { message: Text }
 
+/// Waits for connections on a TCP port or a Unix socket.
+public native type Listener
+
+/// A UDP socket.
+public native type DatagramSocket
+
+/// What `receiveFrom` gives: the data and the address it came from.
+public type Datagram { data: Bytes, host: Text, port: Integer }
+
 /// `timeout` is in milliseconds and also bounds each later send and receive.
 public native function connect(host: Text, port: Integer, timeout: Integer): Connection fails Error
   uses network
@@ -17,3 +26,53 @@ public native function send(connection: Connection, data: Bytes): Unit fails Err
 public native function receive(connection: Connection, limit: Integer): Bytes fails Error
 
 public native function close(connection: Connection)
+
+/// Connects to the Unix socket at `path`. `timeout` also bounds each later send
+/// and receive. `network("unix:path")` limits it to one.
+public native function connectUnix(path: Text, timeout: Integer = 30000): Connection fails Error
+  uses network
+
+/// Listens for TCP connections on a local address, such as `127.0.0.1`; port 0
+/// takes a free one. `timeout` bounds each send and receive of what is accepted.
+public native function listen(address: Text, port: Integer, timeout: Integer = 30000): Listener
+  fails Error
+  uses listen
+
+/// Listens on a Unix socket it makes at `path`, and removes it when closed. A
+/// file left by a server that ended is replaced; any other file is kept.
+public native function listenUnix(path: Text, timeout: Integer = 30000): Listener fails Error
+  uses listen, network
+
+/// The next connection, waiting for one without limit.
+public native function accept(listener: Listener): Connection fails Error
+
+/// The local port; 0 for a Unix socket.
+public native function port(listener: Listener): Integer
+
+public native function close(listener: Listener)
+
+/// A UDP socket to send from; it receives what is sent back to it. `timeout`
+/// bounds each receive. It needs no permission: `sendTo` does.
+public native function udp(timeout: Integer = 30000): DatagramSocket fails Error
+
+/// A UDP socket that receives on a local address; port 0 takes a free one.
+public native function udpBind(address: Text, port: Integer, timeout: Integer = 30000): DatagramSocket
+  fails Error
+  uses listen
+
+/// Sends one datagram. A name is looked up, and its IPv4 address is preferred.
+public native function sendTo(
+  socket: DatagramSocket,
+  data: Bytes,
+  host: Text,
+  port: Integer,
+): Unit fails Error
+  uses network
+
+/// The next datagram, waiting for it. One larger than `limit` bytes is an error.
+public native function receiveFrom(socket: DatagramSocket, limit: Integer = 65535): Datagram
+  fails Error
+
+public native function port(socket: DatagramSocket): Integer
+
+public native function close(socket: DatagramSocket)

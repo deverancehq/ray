@@ -122,8 +122,8 @@ and review any foreign library you load.
 
 `parallel` and `parallelMap` run up to `RAY_PARALLEL_LIMIT` workers at once.
 The first failure cancels the others cooperatively: network, files, processes
-and `clock.sleep` notice cancellation; pure loops do not. Network, HTTP, TLS,
-PostgreSQL and WebSocket operations have explicit timeouts.
+and `clock.sleep` notice cancellation, and loops stop at their next iteration.
+Network, HTTP, TLS, PostgreSQL and WebSocket operations have explicit timeouts.
 
 Scoped permissions such as `uses files("data")` are enforced both statically
 and at run time. A dynamic target that falls outside the allowed paths,

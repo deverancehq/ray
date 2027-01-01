@@ -177,3 +177,11 @@ pub struct Expr {
     pub fails: Option<Type>,
     pub span: Span,
 }
+
+/// Whether the runtime function behind a native also takes the place of the
+/// call, to name it when it stops the program: the buffer calls of `bytes`.
+pub fn takes_location(symbol: &str) -> bool {
+    symbol.strip_prefix("ray_bytes_").is_some_and(|name| {
+        ["zeroed", "read", "write", "fill", "copyFrom", "parallelChunks"].iter().any(|p| name.starts_with(p))
+    })
+}

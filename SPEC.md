@@ -381,6 +381,7 @@ The list is fixed: `console`, `files`, `network` (outgoing), `listen` (accepting
 - `files("data")` limits to a file or a directory and all below it, relative to where the program runs; `process("git")` to one program, written exactly. What is written in the call is checked at compile time, the rest when it runs, after following links and `..`; a refusal stops the program.
 - A limited program is not a sandbox: what it runs can do anything it is able to.
 - `network("host")` is checked at compile time when the URL is known, and at run time when it is dynamic.
+- `network("unix:/run/app.sock")` limits to one Unix socket, by its path exactly as written: nothing below it, no links followed, and case counts. A host and a socket path never stand for each other.
 - `ffi` permits calls to C libraries. FFI bypasses Ray's memory safety and dependencies need `ffi` in their `allow` list.
 
 ## Foreign functions
@@ -427,6 +428,10 @@ parallel {
   consume(jobs)                     // for job in jobs { ... }
 }
 ```
+
+`jobs.receive(timeout: 500)` waits at most that many milliseconds and gives `none` when nothing arrived; `jobs.closed()` is true once the channel is closed and empty, which tells the two apart.
+
+There is no `poll` or `select`: to wait on several connections, one task reads each and sends what arrives into a shared channel.
 
 A task waiting on a channel is woken when another task of its group fails. Sending on a closed channel, or every task waiting at once, stops the program. A value cannot hold a channel that could receive it: that cycle would never be freed.
 
@@ -571,7 +576,7 @@ test "an unknown user" with http.fake([http.fakeReply(url: "*", status: 404)]), 
 
 | Substitute | Effect |
 |---|---|
-| `http.fake(replies)` | requests take the first `http.fakeReply` matching method and URL; other connections stop the test |
+| `http.fake(replies)` | requests take the first `http.fakeReply` matching method and URL; other connections and datagrams sent stop the test |
 | `time.fixed(at)` | the clock starts at `at`; only `sleep` moves it, without waiting |
 | `random.seeded(seed)` | the same values for the same seed; `crypto` stays random |
 | `environment.fake(values)` | the only variables there are |
@@ -595,13 +600,13 @@ Parameters are whatever can be read from JSON, and refined types keep their cond
 
 One binary: `rayline new | add | remove | update | outdated | vendor | clean | task | list | why | check | audit | test | run | build | format | doc | guide | show | explain | hooks | lsp`. `new project <name>` (or `new <name>`) creates a program, `source/main.ray`; `new package <name>` a library, `source/index.ray`; both with a test file beside it. `task <name> [args]` runs `tasks/<name>.ray`, a program with its own `main` that imports the project's modules (`import source.users`) and declares what it `uses`; it runs from the project's directory, and `task` alone lists them. Only the project's own tasks can be run, never a dependency's. `clean` removes the project's build output, `build/`, never sources, downloads or the shared cache. `guide [topic]` prints a short card of the language; `show name [--callers]` prints a declaration with its body and who uses it. `test` selects affected tests automatically by content cones, `--only <name>` (repeatable) runs selected tests, `--all` and `--all-reaching` run every test, and `--no-cache` disables verdict caching.
 
-`audit [--json]` reports declared and required permissions, dynamic permission targets and differences with package allowances. `check --strict` adds warnings for unused parameters and `_`-named locals. `build --explain-cost` prints the static copy plan and `run --cost` reports the number of copies measured at run time. Builds cache verified artifacts, source fingerprints, full and stripped parsed ASTs, module interfaces and a per-recipe shard manifest, emit reachable functions only, and compile changed functions per shard through a content-addressed IR/object cache; body-only edits reuse unchanged shards and `check` loads stripped ASTs for unchanged modules. `--self-profile-json` reports phase timings and `RAYLINE_NO_CACHE=1` bypasses caches.
+`audit [--json]` reports declared and required permissions, dynamic permission targets and differences with package allowances, for the program and for the tasks in `tasks/` (at a workspace root, every member's). `check --strict` adds warnings for unused parameters and `_`-named locals. `build --explain-cost` prints the static copy plan and `run --cost` reports the number of copies measured at run time. Builds cache verified artifacts, source fingerprints, full and stripped parsed ASTs, module interfaces and a per-recipe shard manifest, emit reachable functions only, and compile changed functions per shard through a content-addressed IR/object cache; body-only edits reuse unchanged shards and `check` loads stripped ASTs for unchanged modules. `--self-profile-json` reports phase timings and `RAYLINE_NO_CACHE=1` bypasses caches.
 
 Test verdicts live in `build/test-cache`. A test is cacheable only when it declares no `uses` permission, no `with` substitutes and its AST contains no `parallel`; its SHA-256 key covers the test name and ordinal, module identity, the compilation recipe, `ray_source::BUILD_ID` and the full content hash of its module plus every module reachable through imports. Only passes are stored, and verdicts from older content states are kept so reverting an edit is a cache hit; failures are never cached and remove the current verdict. Cached tests are reported as `cached`, all-cached runs do not compile or execute a binary, and impure tests always run. `--only` tests always execute, `--all`/`--all-reaching` ignore cached verdicts but refresh passes unless `--no-cache` or `RAYLINE_NO_CACHE=1` is set. Runtime filtering uses `RAY_TEST_FILTER_FILE` with binary-framed names; cached human output inserts `ok     <name> (cached)` lines and a `cached` summary count while otherwise preserving runtime output.
 
 `RAY_PARALLEL_LIMIT` bounds concurrent workers (32 by default).
 
-`run` and `test` build with debug information: `gdb` and `lldb` stop at lines of `.ray` files, step through them, show the call stack and print locals (numbers, booleans and texts; other values as addresses). `build` leaves it out.
+`run` and `test` build with debug information: `gdb` and `lldb` stop at lines of `.ray` files, step through them, show the call stack and print locals. Numbers, booleans and texts are read as they are; records, variants, lists, maps, sets, optionals, decimals and bytes are shown as `console.write` writes them, by a script kept in Ray's source as `crates/codegen/src/ray_debug.py`. The binary carries it for `gdb`, which loads it once the project is trusted (`add-auto-load-safe-path <project>` in `~/.config/gdb/gdbinit`; `gdb` says so when it declines). In `lldb`, load that file from a checkout of Ray with `command script import` (experimental: the tests only cover `gdb`). A value moved elsewhere or not yet set shows as `<unset>`. `build` leaves all of it out.
 
 `check` does not use LLVM and accepts `--json`, `--fix`, `--full` and `--strict`. There is no separate linter.
 
@@ -622,12 +627,13 @@ In a project, `check` is incremental: a module is rechecked when its source or t
 - Errors as you type, with quick fixes, "fix all" and organised imports.
 - Hover with documentation and a link to the type, signature help, hints for inferred types, argument names and what a long block closes.
 - Definition, type definition, references, highlights, symbols, call hierarchy. What the language itself gives leads to a file that describes it.
+- Implementations of an interface (its types) and of its methods (their functions), and the type hierarchy between interfaces and types.
 - Completion of names, members, types, `match` cases, imports (adding them when needed), permissions and `value.match`, `.if`, `.for`.
 - Rename, refused when it would break the program; moving a file updates its imports.
 - Extract into variable, constant or function; inline a variable; move a declaration to its own file; add a type, the missing arguments or a function that does not exist yet.
 - Semantic highlighting, folding, growing the selection, lenses to run a test, formatting.
 
-There is no "go to implementation" or type hierarchy of their own yet, and Ray has no inheritance. The VS Code extension is in `editors/vscode`.
+Ray has no inheritance. The VS Code extension is in `editors/vscode`.
 
 ## Statements and operators
 
@@ -669,6 +675,8 @@ A `Decimal` shows without trailing zeros (`3.00` is `3`, `0.30` is `0.3`). A lis
 ### `Text`
 
 `length`, `contains(part)`, `indexOf(part): Integer?`, `startsWith(prefix)`, `endsWith(suffix)`, `split(separator): List<Text>`, `trim()`, `repeat(times)`, `toUpperCase()`, `toLowerCase()`, `replace(from, to)`, `slice(from, to)`, `toInteger(): Integer?`, `toDecimal(): Decimal?`, `toFloat(): Float?`, `removePrefix(prefix)`, `removeSuffix(suffix)`, `toBytes()`, `json<T>(): T fails json.Error`.
+
+`toUpperCase` and `toLowerCase` use Unicode's one-to-one mappings, without rules of any language: `ß` stays `ß`. They come from the system's `C.UTF-8` locale, which text beyond ASCII needs.
 
 Patterns are those of PCRE2 (the system's `libpcre2-8`): `matches(pattern)`, `firstMatch(pattern): List<Text>?` (the match, then its groups), `allMatches(pattern)`, `replaceMatches(pattern:, replacement:)` with `$1`. In a literal, `\\` is written for `\` and `\{` for `{`. A wrong pattern stops the program.
 
@@ -731,21 +739,25 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `http` | `serve(address:, port:, handler:)` | `listen` |
 | `http` | `serveSecure(address:, port:, certificate:, key:, handler:)` | `listen`, `files` |
 | `http` | `reply(status:, body:)`, `jsonReply(status:, value:)` | |
-| `net` | `connect(host:, port:, timeout:)`, `secure(...)` (TLS); on a connection `send`, `receive`, `close` | `network` to open |
+| `net` | `connect(host:, port:, timeout:)`, `secure(...)` (TLS), `connectUnix(path)`; on a connection `send`, `receive`, `close` | `network` to open |
+| `net` | `listen(address:, port:)`, `udpBind(address:, port:)`; `accept`, `port`, `close` | `listen` to open |
+| `net` | `listenUnix(path)` | `listen`, `network` |
+| `net` | `udp()`; `sendTo(data, host:, port:)`, `receiveFrom(limit:)` | `network` to send |
+| `compression` | `compress(data, level:)`, `decompress(data, limit:)` (gzip) | |
 | `json` | `encode(value)`; reading is `text.json<T>()`; `Value` for JSON of any shape | |
 | `time` | `now`, `sleep(duration)` | `clock` |
 | `time` | `seconds`, `hours`, `days`...; `add`, `subtract`, `between`; `calendar`, `calendarIn(instant:, zone:)`, `fromCalendar`, `offset`; `format`, `parse` | |
 | `math` | `minimum`, `maximum`, `clamp`, `absolute`, `sum(values:, start:)`, `pi`, `squareRoot`, `power`, `logarithm`, `exponential`, `sine`, `cosine`, `tangent`, `floor`, `ceiling`, `round` | |
 | `bits` | `both`, `either`, `differ`, `invert`, `shiftLeft`, `shiftRight` | |
 | `text` | on any text: `padStart(width:, fill:)`, `padEnd`, `lines`, `isEmpty`, `capitalize`, `removePrefix`, `removeSuffix`, `toBytes` | |
-| `bytes` | `of`, `fromList`, `fromHex`; on bytes: `length`, `at`, `slice`, `join`, `toText`, `toHex` | |
+| `bytes` | `of`, `fromList`, `fromHex`, `zeroed(size)`; on bytes: `length`, `at`, `slice`, `join`, `toText`, `toHex`; see [Buffers](#buffers) | |
 | `crypto` | `sha256`, `sha512`, `hmacSha256(key:, data:)`, `equal(first:, second:)` | |
 | `crypto` | `randomBytes(count)` | `random` |
 | `crypto` | `signingKeys()`, `exchangeKeys()` | `random` |
 | `crypto` | `sign(data:, privateKey:)`, `verify(data:, signature:, publicKey:)` (Ed25519); `sharedSecret(privateKey:, publicKey:)` (X25519) | |
 | `crypto` | `signWithPem(data:, privateKey:)`, `verifyWithPem(data:, signature:, publicKey:)`: RSA or ECDSA with SHA-256 | |
-| `channels` | `channel(capacity)`; `send`, `receive`, `close` | |
-| `websockets` | `connect(url, timeout:)`; on a socket `send`, `receive`, `close` | `network` to open |
+| `channels` | `channel(capacity)`; `send`, `receive(timeout:)`, `close`, `closed` | |
+| `websockets` | `connect(url, timeout:)`; on a socket `send`, `sendBytes`, `receive`, `close` | `network` to open |
 | `websockets` | `accept(request, handler)`, the reply of an `http.serve` handler | |
 | `sqlite` | `open(path)`; `execute`, `executeWith`, `query`, `queryWith` | `files` to open |
 | `postgres` | `connect(...)`; `execute`, `executeWith`, `query`, `queryWith` | `network` to open |
@@ -754,7 +766,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `process` | `run(program:, arguments:)`, `arguments`, `exit` | `process` |
 | `log` | `info` on standard output; `warning` and `error` on standard error | `console` |
 
-A call that returns nothing and can fail is written `try files.write(...)` on its own line. Errors are records of their library (`files.Error { path, message }`, `http.Error { status, message }`, `net.Error`, `json.Error`, `process.Error`, `time.Error`); naming one needs its import. `crypto` and TLS use the system's OpenSSL; `http` uses libcurl.
+A call that returns nothing and can fail is written `try files.write(...)` on its own line. Errors are records of their library (`files.Error { path, message }`, `http.Error { status, message }`, `net.Error`, `json.Error`, `process.Error`, `time.Error`); naming one needs its import. `crypto` and TLS use the system's OpenSSL; `http` uses libcurl; `compression` uses zlib.
 
 ## JSON of unknown shape
 
@@ -847,13 +859,55 @@ function handle(request: http.Request): http.Reply {
 
 socket = try websockets.connect("wss://example.com/chat")
 try socket.send("hello")
+try socket.sendBytes(bytes.of("raw"))
 message = (try socket.receive()) or return     // `none` once either side has closed
+match message {
+  TextMessage(text) => console.write(text)
+  BinaryMessage(data) => console.write(data.length)
+}
 ```
 
 - The server side is an `http.serve` or `serveSecure` connection: the handler of `accept` runs on it and it closes when nothing holds the socket. It counts among the 512 while that handler runs.
-- Messages are text, up to 10 MiB. Pings are answered while receiving. Binary messages are refused.
+- A `websockets.Message` is `TextMessage(text: Text)` or `BinaryMessage(data: Bytes)`, up to 10 MiB. A text message that is not UTF-8 ends the socket with an error. Pings are answered while receiving.
 - `receive` waits without limit. A server that stops ends the sockets it accepted.
 - A browser lets any page open a socket: check `request.headers.get("origin")` before `accept` when the connection carries a user's session.
+
+## Buffers
+
+`Bytes` on a `mutable` variable can be written. It is still a value: a copy never changes, and the bytes are only duplicated when something else holds them.
+
+```ray
+import bytes
+
+mutable pixels = bytes.zeroed(width * height * 4)
+pixels.fillUnsigned32(from: 0, to: pixels.length(), value: 4278190080)
+pixels.writeUnsigned8(offset: 0, value: 255)
+red = pixels.readUnsigned8(0)
+```
+
+Offsets count bytes and numbers are little-endian. Values are `Integer` and `Float`.
+
+| Call | |
+|---|---|
+| `readUnsigned8`, `16`, `32`, `64`; `readSigned8`, `16`, `32`, `64` `(offset)` | `Integer`. An unsigned 64-bit number above the largest `Integer` stops the program |
+| `writeUnsigned...`, `writeSigned...` `(offset:, value:)` | a value that does not fit stops the program; nothing is cut off |
+| `readFloat32`, `readFloat64` `(offset)`; `writeFloat32`, `writeFloat64` `(offset, value)` | `Float`, rounded to 32 bits by `writeFloat32` |
+| `fill(from:, to:, value:)` | one byte over the range |
+| `fillUnsigned32(from:, to:, value:)` | a 32-bit value over the range, a multiple of 4 bytes long |
+| `copyFrom(source:, from:, to:, offset:)` | `source` from `from` up to `to`, written at `offset` |
+| `parallelChunks(size, (chunk, index) => ...)` | the chunks of the buffer, changed at the same time |
+
+Ranges go from `from` up to `to`. Reaching outside the data stops the program, naming the line; unlike `slice`, nothing is clamped.
+
+`parallelChunks` splits the buffer into pieces of `size` bytes, the last one maybe shorter, and runs the function on all of them, on several threads. It is the only function whose parameter is `mutable` without saying so, so it is written at the call, not passed as a name or a variable. The function cannot fail or change the length of its chunk. Tasks share no memory: each chunk is copied for its task and copied back when it ends, and captured variables are the values they had when the call began.
+
+```ray
+pixels.parallelChunks(width * 4, (row, y) => {
+  row.fillUnsigned32(from: 0, to: row.length(), value: 4278190080 + y % 256)
+})
+```
+
+Only a variable can be written: to change bytes held in a record or a list, take them into a `mutable` variable and put them back.
 
 ## Bytes and TCP
 
@@ -865,6 +919,39 @@ console.write(reply.toText())
 ```
 
 A `net.Connection` closes by itself when nothing holds it; `close()` closes it earlier. `net.secure` encrypts with TLS and checks the certificate. Opening a connection needs `network` for that host; whoever receives a connection can use it.
+
+### Listening and Unix sockets
+
+```ray
+listener = try net.listen(address: "127.0.0.1", port: 6379)     // uses listen
+connection = try listener.accept()                              // waits without limit
+local = try net.listenUnix("/run/app.sock")                     // uses listen, network
+other = try net.connectUnix("/run/app.sock")                    // uses network
+```
+
+Both kinds give a `net.Connection`. A `net.Listener` closes when nothing holds it; `close()` wakes whoever waits in `accept`. Port 0 takes a free one, and `port()` says which. `timeout` on a listener bounds each send and receive of what it accepts. A Unix socket file is made with the permissions the process `umask` leaves, and removed when its listener closes; a file left by a server that ended is replaced, and any other file is kept. Paths have at most 107 bytes. There is no TLS server on raw connections.
+
+### UDP
+
+```ray
+server = try net.udpBind(address: "127.0.0.1", port: 9000)      // uses listen
+client = try net.udp(timeout: 1000)
+try client.sendTo(bytes.of("ping"), host: "127.0.0.1", port: 9000)   // uses network
+datagram = try server.receiveFrom()                             // data, host, port
+```
+
+`sendTo` needs `network` for the host, also to answer `datagram.host`. It looks a name up and prefers its IPv4 address, as nothing says whether a datagram arrived. A socket made by `udp()` receives once it has sent. `receiveFrom(limit:)` takes a datagram of at most `limit` bytes (65535 by default) and fails on a larger one, which is lost.
+
+Waiting in `accept`, `receive` and `receiveFrom` ends when `parallel` cancels the task.
+
+## Compression
+
+```ray
+small = try compression.compress(data)                          // gzip; `level` 0 to 9, 6 by default
+back = try compression.decompress(small, limit: 1048576)
+```
+
+`decompress` fails when the result would have more than `limit` bytes (16 MiB by default, at most 1 GiB), so a small input cannot fill the memory. Members one after another are read as one. Errors are `compression.Error { message }`.
 
 ## Bounded generics
 
@@ -881,9 +968,8 @@ Database connection pools, certificates of your own for a PostgreSQL server.
 
 ## Known limits
 
-- `Decimal` keeps 18 decimal places and reaches about ±1.7 × 10²⁰. Each value is a counted object, so arithmetic on it costs an allocation.
-- `parallel` cancels cooperatively: network, files, processes and `clock.sleep` are interrupted; a pure computation loop is not.
-- `toUpperCase` and `toLowerCase` only change ASCII letters.
+- `Decimal` keeps 18 decimal places and reaches about ±1.7 × 10²⁰. A value with up to 6 places within about ±4.6 × 10¹² costs no allocation; any other one is a counted object.
+- `parallel` cancels cooperatively: network, files, processes and `clock.sleep` are interrupted, and a computing task stops at its next loop iteration or call of a function to itself. A `transaction` is left by its own `commit` or `rollback`, so a loop inside one is not stopped, and neither is recursion through another function.
 - Recursion that is too deep ends the program with a message.
 - Source nested more than 500 levels is rejected.
 - Limited `files` reuses the descriptor opened by the permission check for existing paths. Creating a new path still validates its existing parent just before the call, so another process could swap that parent in between.

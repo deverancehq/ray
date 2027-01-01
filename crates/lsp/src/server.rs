@@ -22,6 +22,7 @@ fn capabilities() -> ServerCapabilities {
         }),
         definition_provider: Some(OneOf::Left(true)),
         type_definition_provider: Some(TypeDefinitionProviderCapability::Simple(true)),
+        implementation_provider: Some(ImplementationProviderCapability::Simple(true)),
         references_provider: Some(OneOf::Left(true)),
         document_highlight_provider: Some(OneOf::Left(true)),
         document_symbol_provider: Some(OneOf::Left(true)),
@@ -70,7 +71,9 @@ fn capabilities() -> ServerCapabilities {
 pub fn run() -> Result<(), String> {
     ray_project::remember_parses();
     let (connection, threads) = Connection::stdio();
-    let capabilities = serde_json::to_value(capabilities()).map_err(|e| e.to_string())?;
+    let mut capabilities = serde_json::to_value(capabilities()).map_err(|e| e.to_string())?;
+    // `lsp-types` has no field for it.
+    capabilities["typeHierarchyProvider"] = true.into();
     let client = connection.initialize(capabilities).map_err(|e| e.to_string())?;
     let client: InitializeParams = serde_json::from_value(client).map_err(|e| e.to_string())?;
     #[allow(deprecated)] // editors with one folder still send only this
@@ -231,6 +234,7 @@ fn dispatch(workspace: &mut Workspace, request: Request) -> Response {
         "textDocument/signatureHelp" => reply(w, request, signature::help),
         "textDocument/definition" => reply(w, request, navigation::definition),
         "textDocument/typeDefinition" => reply(w, request, navigation::type_definition),
+        "textDocument/implementation" => reply(w, request, navigation::implementation),
         "textDocument/references" => reply(w, request, navigation::references),
         "textDocument/documentHighlight" => reply(w, request, navigation::highlights),
         "textDocument/documentSymbol" => reply(w, request, structure::document_symbols),
@@ -240,6 +244,9 @@ fn dispatch(workspace: &mut Workspace, request: Request) -> Response {
         "textDocument/prepareCallHierarchy" => reply(w, request, hierarchy::prepare),
         "callHierarchy/incomingCalls" => reply(w, request, hierarchy::incoming),
         "callHierarchy/outgoingCalls" => reply(w, request, hierarchy::outgoing),
+        "textDocument/prepareTypeHierarchy" => reply(w, request, hierarchy::prepare_types),
+        "typeHierarchy/supertypes" => reply(w, request, hierarchy::supertypes),
+        "typeHierarchy/subtypes" => reply(w, request, hierarchy::subtypes),
         "textDocument/codeAction" => reply(w, request, actions::actions),
         "textDocument/codeLens" => reply(w, request, lens::lenses),
         "textDocument/prepareRename" => reply(w, request, rename::prepare),

@@ -502,14 +502,21 @@ fn a_web_socket_talks_both_ways_and_rejects_bad_frames() {
         r#"import console
 import http
 import process
+import bytes
 import websockets
+
+function echoed(socket: websockets.Socket, message: websockets.Message) fails websockets.Error {{
+  match message {{
+    TextMessage(text) => try socket.send("echo {{text}}")
+    BinaryMessage(data) => try socket.sendBytes(data)
+  }}
+}}
 
 function echo(socket: websockets.Socket) {{
   while true {{
     match socket.receive() {{
-      message: Text? => {{
-        text = message or break
-        match socket.send("echo {{text}}") {{
+      message: websockets.Message? => {{
+        match echoed(socket, message: message or break) {{
           _ => {{}}
           error: websockets.Error => break
         }}
@@ -526,9 +533,17 @@ function handle(request: http.Request): http.Reply {{
 function talk(address: Text): Text fails websockets.Error uses network {{
   socket = try websockets.connect(address)
   try socket.send("x".repeat(70000))
-  long = (try socket.receive()) or ""
+  long = match (try socket.receive()) or return "closed" {{
+    TextMessage(text) => text.length
+    BinaryMessage(_) => 0
+  }}
+  try socket.sendBytes(bytes.of("raw"))
+  echoed = match (try socket.receive()) or return "closed" {{
+    TextMessage(_) => "text"
+    BinaryMessage(data) => data.toHex()
+  }}
   socket.close()
-  return "{{long.length}}"
+  return "{{long}} {{echoed}}"
 }}
 
 function main() uses console, listen, network, process {{
@@ -558,7 +573,7 @@ function main() uses console, listen, network, process {{
     }
 
     let client = Command::new(sandbox.path.join("socket")).arg("client").output().expect("client");
-    assert!(client.status.success() && text(&client).contains("70005"), "{}", text(&client));
+    assert!(client.status.success() && text(&client).contains("70005 726177"), "{}", text(&client));
 
     // A message in two parts, with a ping between them.
     let mut stream = upgrade(port);
@@ -568,6 +583,8 @@ function main() uses console, listen, network, process {{
     stream.write_all(&sent).expect("send");
     assert_eq!(answer(&mut stream), (0x8A, b"are you there".to_vec()));
     assert_eq!(answer(&mut stream), (0x81, b"echo Hello".to_vec()));
+    stream.write_all(&frame(0x82, "bin")).expect("send");
+    assert_eq!(answer(&mut stream), (0x82, b"bin".to_vec()));
     stream.write_all(&frame(0x88, "")).expect("close");
     assert_eq!(answer(&mut stream).0, 0x88);
 

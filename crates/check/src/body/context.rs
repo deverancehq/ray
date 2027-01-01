@@ -61,6 +61,8 @@ pub struct FnContext<'e, 'a> {
     signature_end: u32,
     /// Which of the arguments about to be checked are lent to be changed.
     pub lending: Vec<bool>,
+    /// The lambda that changes its first parameter (`parallelChunks`).
+    pub chunk_lambda: Option<Span>,
     /// For each argument about to be checked, what stands in for it when it
     /// is left out, and the module that reads it.
     pub defaults: Vec<Option<(usize, &'a ast::Expr)>>,
@@ -92,6 +94,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
             hint: None,
             callee: None,
             lending: Vec::new(),
+            chunk_lambda: None,
             defaults: Vec::new(),
             collecting: None,
             env,
@@ -144,6 +147,7 @@ impl<'e, 'a> FnContext<'e, 'a> {
             hint: None,
             callee: None,
             lending: Vec::new(),
+            chunk_lambda: None,
             defaults: Vec::new(),
             collecting: None,
             env,
