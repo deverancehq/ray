@@ -1,0 +1,27 @@
+// Tasks that run at once and talk through a channel.
+import channels { Channel, channel }
+import console
+
+function produce(jobs: Channel<Integer>) {
+  for job in range(1, 6) {
+    jobs.send(job)
+  }
+  jobs.close()
+}
+
+function consume(jobs: Channel<Integer>): Integer {
+  mutable total = 0
+  for job in jobs {
+    total = total + job * job
+  }
+  return total
+}
+
+function main() uses console {
+  jobs: Channel<Integer> = channel(2)
+  parallel {
+    produce(jobs)
+    total = consume(jobs)
+  }
+  console.write("sum of squares: {total}")
+}

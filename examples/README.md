@@ -1,0 +1,18 @@
+# Examples
+
+Each file is a whole program. From the repository root:
+
+```bash
+rayline run examples/greet.ray -- Ann --loud
+```
+
+| File | Shows |
+|---|---|
+| [total.ray](total.ray) | records, loops and `mutable` |
+| [greet.ray](greet.ray) | command line arguments |
+| [users.ray](users.ray) | errors, permissions and an HTTP request |
+| [server.ray](server.ray) | an HTTP server that shuts down cleanly |
+| [dynamic_json.ray](dynamic_json.ray) | JSON of unknown shape with `json.Value` |
+| [concurrency.ray](concurrency.ray) | `parallel` and channels |
+| [testing.ray](testing.ray) | `rayline test`, substitutes and generated values |
+| [agent](agent) | a project with its `rayline.toml` |

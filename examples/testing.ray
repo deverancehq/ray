@@ -1,0 +1,27 @@
+// Tests replace what a function touches: `rayline test examples/testing.ray`
+import console
+import files
+
+function port(path: Text): Integer uses files {
+  written = match files.read(path) {
+    content: Text => content.trim()
+    error: files.Error => return 8080
+  }
+  return written.toInteger() or 8080
+}
+
+function main() uses console, files {
+  console.write(port("port.txt"))
+}
+
+test "reads the port from a file" with files.temporary({ "port.txt": "9000\n" }) {
+  expect port("port.txt") == 9000
+}
+
+test "uses the default without a file" with files.temporary({}) {
+  expect port("port.txt") == 8080
+}
+
+test "reversing twice changes nothing" (values: List<Integer>) {
+  expect values.reverse().reverse() == values
+}

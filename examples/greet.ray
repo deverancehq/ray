@@ -1,0 +1,10 @@
+// A command line program: `rayline run examples/greet.ray -- Ann --loud`
+import console
+import process
+
+function main() uses console, process {
+  arguments = process.arguments()
+  name = arguments.filter(argument => not argument.startsWith("--")).first() or "world"
+  greeting = "hello {name}"
+  console.write(if arguments.contains("--loud") { greeting.toUpperCase() } else { greeting })
+}
