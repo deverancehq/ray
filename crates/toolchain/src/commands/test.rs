@@ -10,12 +10,14 @@ struct Options {
     json: bool,
     all: bool,
     no_cache: bool,
+    coverage: bool,
     only: Vec<String>,
     file: Option<PathBuf>,
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
-    let mut options = Options { json: false, all: false, no_cache: false, only: Vec::new(), file: None };
+    let mut options =
+        Options { json: false, all: false, no_cache: false, coverage: false, only: Vec::new(), file: None };
     let mut files = Vec::new();
     let mut at = 0;
     while at < args.len() {
@@ -23,6 +25,12 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--json" => options.json = true,
             "--all" | "--all-reaching" => options.all = true,
             "--no-cache" => options.no_cache = true,
+            // Every test has to run to say which lines it reaches.
+            "--coverage" => {
+                options.coverage = true;
+                options.all = true;
+                options.no_cache = true;
+            }
             // Other generated values; the test binary reads it, and a verdict
             // of one seed says nothing about another.
             "--seed" => {
@@ -73,12 +81,12 @@ impl Drop for Scratch {
     }
 }
 
-fn scratch_path(binary: &Path, suffix: &str) -> PathBuf {
+pub(super) fn scratch_path(binary: &Path, suffix: &str) -> PathBuf {
     let name = binary.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "tests".into());
     binary.with_file_name(format!("{name}.{suffix}.{}", std::process::id()))
 }
 
-fn write_filter(path: &Path, names: &[&str]) -> Result<(), String> {
+pub(super) fn write_filter(path: &Path, names: &[&str]) -> Result<(), String> {
     let count = u32::try_from(names.len()).map_err(|_| "too many tests for the filter".to_string())?;
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&count.to_le_bytes());
@@ -190,24 +198,20 @@ fn merge_human(output: &str, cached: &[String]) -> String {
 }
 
 /// `--only` names a test, or a suite for all of it.
-fn selects(wanted: &str, name: &str) -> bool {
+pub(super) fn selects(wanted: &str, name: &str) -> bool {
     name.strip_prefix(wanted).is_some_and(|rest| rest.is_empty() || rest.starts_with(": "))
 }
 
-/// The project whose `source/` holds `file`, with the file and its other half:
-/// `x.ray` goes with `x.test.ray`.
-fn in_project(file: &Path) -> Option<(PathBuf, [PathBuf; 2])> {
+/// The project whose `source/` holds `file`, with the file and the rest of its
+/// module: `x.ray` goes with `x.test.ray` and `x.bench.ray`.
+pub(super) fn in_project(file: &Path) -> Option<(PathBuf, [PathBuf; 3])> {
     let file = file.canonicalize().ok()?;
     let root = ray_project::find_root(file.parent()?)?;
     if !file.starts_with(root.join("source")) {
         return None;
     }
-    let name = file.file_name()?.to_str()?;
-    let other = match name.strip_suffix(".test.ray") {
-        Some(stem) => file.with_file_name(format!("{stem}.ray")),
-        None => file.with_extension("test.ray"),
-    };
-    Some((root, [file, other]))
+    let files = ray_project::companions(&file);
+    Some((root, files))
 }
 
 pub fn run(args: &[String]) -> Result<ExitCode, String> {
@@ -302,6 +306,12 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let executed: Vec<&TestInfo> =
         considered.iter().zip(&cached).filter(|(_, &is_cached)| !is_cached).map(|(info, _)| *info).collect();
     let all_tests_executed = !infos.is_empty() && executed.len() == infos.len();
+
+    if options.coverage {
+        let files = inside.as_ref().map(|(_, files)| files.as_slice());
+        let names: Vec<&str> = executed.iter().map(|info| info.name.as_str()).collect();
+        return covered(&target, &names, all_tests_executed, files, options.json);
+    }
 
     if executed.is_empty() {
         if considered.is_empty() {
@@ -481,6 +491,91 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     }
     let code = status.code().unwrap_or(134);
     Ok(ExitCode::from(code as u8))
+}
+
+/// Runs the tests in a build that counts lines, without the caches.
+fn covered(
+    target: &ray_compiler::Target,
+    names: &[&str],
+    all: bool,
+    files: Option<&[PathBuf]>,
+    json: bool,
+) -> Result<ExitCode, String> {
+    let binary = super::output_path(target, "coverage");
+    let (program, diagnostics) = ray_compiler::check_with(&target.loaded, false);
+    if program.is_none() || super::has_errors(&diagnostics) {
+        if json {
+            super::emit_json(json!({
+                "ok": false,
+                "diagnostics": super::diagnostics_json(&target.loaded.map, &diagnostics),
+                "tests": [],
+                "output": "",
+            }));
+        } else {
+            ray_compiler::report(&target.loaded.map, &diagnostics);
+        }
+        return Ok(ExitCode::FAILURE);
+    }
+    if ray_compiler::compile_instrumented(target, ray_compiler::Instrument::Coverage, &binary)?.is_none() {
+        return Ok(ExitCode::FAILURE);
+    }
+    let mut scratch = Scratch::default();
+    let counts = scratch_path(&binary, "coverage.txt");
+    let _ = std::fs::remove_file(&counts);
+    scratch.results = Some(counts.clone());
+    let mut command = Command::new(&binary);
+    command.env("RAY_TEST_COVERAGE", &counts);
+    if !all {
+        let path = scratch_path(&binary, "filter.bin");
+        write_filter(&path, names)?;
+        command.env("RAY_TEST_FILTER_FILE", &path);
+        scratch.filter = Some(path);
+    }
+    let io = |e: std::io::Error| format!("{}: {e}", binary.display());
+    let lost = "no coverage was written: the test run did not reach its end";
+    if !json {
+        let status = command.status().map_err(io)?;
+        match super::coverage::read(target, &counts, files) {
+            Some(coverage) => super::coverage::print(&coverage),
+            None => eprintln!("{lost}"),
+        }
+        return Ok(ExitCode::from(status.code().unwrap_or(134) as u8));
+    }
+    let report = scratch_path(&binary, "report.jsonl");
+    let _ = std::fs::remove_file(&report);
+    scratch.report = Some(report.clone());
+    let output = command.env("RAY_TEST_REPORT", &report).output().map_err(io)?;
+    let mut results = read_results(&report).into_iter();
+    let mut failed = false;
+    let tests: Vec<Value> = names
+        .iter()
+        .map(|name| {
+            let (status, message) =
+                results.next().map_or_else(|| ("failed".into(), "test did not report a result".into()), |r| (r.1, r.2));
+            failed |= status == "failed";
+            json!({"name": name, "status": status, "message": message})
+        })
+        .collect();
+    let coverage = super::coverage::read(target, &counts, files);
+    let ok = output.status.success() && !failed && coverage.is_some();
+    let mut answer = json!({
+        "ok": ok,
+        "diagnostics": [],
+        "tests": tests,
+        "output": format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ),
+        "executed": names.len(),
+        "cached": 0,
+    });
+    match coverage {
+        Some(coverage) => answer["coverage"] = coverage,
+        None => answer["error"] = json!(lost),
+    }
+    super::emit_json(answer);
+    Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 fn remember_snapshot(

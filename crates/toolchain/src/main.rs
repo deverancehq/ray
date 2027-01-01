@@ -16,8 +16,13 @@ const HELP: &str = "rayline: toolchain for Ray
   build [file] [--json] [-o path] [--explain-cost]
                             builds the optimised binary
   test [file] [--json] [--all | --all-reaching] [--no-cache]
-       [--only test|suite]... [--seed n] [--timeout s]
-                            runs affected tests; pure unchanged ones use cache
+       [--only test|suite]... [--seed n] [--timeout s] [--coverage]
+                            runs affected tests; pure unchanged ones use cache;
+                            --coverage runs all and says which lines ran
+  bench [file] [--json] [--only benchmark|suite]... [--timeout s]
+                            times the `benchmark` blocks, optimised
+  profile [file] [--json] [-- args]
+                            runs the program under perf: time by function and line
   format [--check] [--json] formats the code
   doc [--json] [name]       signatures and documentation
   guide [topic]             the language, one short card at a time
@@ -93,6 +98,8 @@ fn command_line(args: Vec<String>) -> ExitCode {
         "format" => commands::format::run(rest),
         "doc" => commands::doc::run(rest),
         "guide" => commands::guide::run(rest),
+        "bench" => commands::bench::run(rest),
+        "profile" => commands::profile::run(rest),
         "show" => commands::show::run(rest),
         "explain" => commands::explain::run(rest),
         "lsp" => ray_lsp::run().map(|()| ExitCode::SUCCESS),

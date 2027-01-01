@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include "ray.h"
 
@@ -200,6 +201,13 @@ static void write_json_string(FILE *out, const char *text, size_t length) {
     fputc('"', out);
 }
 
+/* What a benchmark measured, in nanoseconds for each run of its body. */
+static struct {
+    uint64_t iterations;
+    int samples;
+    double min, median, mean;
+} timing;
+
 static void write_result(FILE *out, const char *name, bool failed) {
     fputs("{\"name\":", out);
     write_json_string(out, name ? name : "", name ? strlen(name) : 0);
@@ -207,6 +215,10 @@ static void write_result(FILE *out, const char *name, bool failed) {
     size_t length;
     const char *text = ray_diagnose_text(&length);
     write_json_string(out, text, length);
+    if (timing.samples) {
+        fprintf(out, ",\"iterations\":%llu,\"samples\":%d,\"min_ns\":%.1f,\"median_ns\":%.1f,\"mean_ns\":%.1f",
+                (unsigned long long)timing.iterations, timing.samples, timing.min, timing.median, timing.mean);
+    }
     fputs("}\n", out);
 }
 
@@ -230,16 +242,19 @@ static void deadline(const char *name) {
     if (!seconds) return;
     char plain[256];
     size_t n = 0;
+    const char *what = *name == 2 ? "benchmark" : "test";
+    if (*name == 2) name++;
     for (const char *c = name; *c && n + 1 < sizeof plain; c++) plain[n++] = *c == '"' || *c == '\\' ? ' ' : *c;
     plain[n] = 0;
     const char *format = test_report_file()
-        ? "{\"name\":\"%s\",\"status\":\"failed\",\"message\":\"error: the test ran for more than %u s\"}\n"
+        ? "{\"name\":\"%s\",\"status\":\"failed\",\"message\":\"error: the %s ran for more than %u s\"}\n"
         : ray_paint("x")[0]
           ? "\x1b[1;31mFAIL\x1b[0m   %s\n       \x1b[1;31merror\x1b[0m\x1b[1m: the test ran for more than %u s\x1b[0m\n"
           "         = the run stops here; `rayline test --timeout n` changes the limit\n"
           : "FAIL   %s\n       error: the test ran for more than %u s\n"
           "         = the run stops here; `rayline test --timeout n` changes the limit\n";
-    snprintf(deadline_message, sizeof deadline_message, format, plain, seconds);
+    if (test_report_file()) snprintf(deadline_message, sizeof deadline_message, format, plain, what, seconds);
+    else snprintf(deadline_message, sizeof deadline_message, format, plain, seconds);
     signal(SIGALRM, expired);
     alarm(seconds);
 }
@@ -282,12 +297,74 @@ static void shrink(int64_t (*run)(void)) {
     ray_diagnose_put(kept);
 }
 
+static uint64_t now_ns(void) {
+    struct timespec at;
+    clock_gettime(CLOCK_MONOTONIC, &at);
+    return (uint64_t)at.tv_sec * 1000000000u + (uint64_t)at.tv_nsec;
+}
+
+/* The time of `times` runs of the body, which stop at the first that fails. */
+static uint64_t timed(int64_t (*run)(void), uint64_t times) {
+    jmp_buf back;
+    uint64_t from = now_ns();
+    if (!setjmp(back)) {
+        ray_recovery = &back;
+        ray_panic_captured = true;
+        for (uint64_t i = 0; i < times && !current_failed; i++) {
+            run();
+            ray_substitutes_reset();
+        }
+    }
+    ray_panic_captured = false;
+    ray_recovery = 0;
+    ray_substitutes_reset();
+    return now_ns() - from;
+}
+
+static int ascending(const void *a, const void *b) {
+    double x = *(const double *)a, y = *(const double *)b;
+    return (x > y) - (x < y);
+}
+
+/* Runs are grouped so that a sample takes 10 ms, far above what the clock can
+ * tell apart; then samples are taken for a second, between 5 and 100. */
+static void measure(int64_t (*run)(void)) {
+    enum { FEWEST = 5, MOST = 100 };
+    uint64_t times = 1, took = timed(run, times);
+    while (!current_failed && took < 10000000u && times < (1u << 30)) {
+        times *= took < 1000000u ? 10 : 2;
+        took = timed(run, times);
+    }
+    double samples[MOST], sum = 0;
+    int count = 0;
+    for (uint64_t total = 0; !current_failed && count < MOST && (count < FEWEST || total < 1000000000u); count++) {
+        took = timed(run, times);
+        total += took;
+        samples[count] = (double)took / (double)times;
+        sum += samples[count];
+    }
+    if (current_failed || !count) return;
+    qsort(samples, (size_t)count, sizeof *samples, ascending);
+    timing.iterations = times;
+    timing.samples = count;
+    timing.min = samples[0];
+    timing.median = count % 2 ? samples[count / 2] : (samples[count / 2 - 1] + samples[count / 2]) / 2;
+    timing.mean = sum / count;
+}
+
 void ray_test_run(const char *name, int64_t (*run)(void)) {
-    if (!test_allowed(name)) return;
+    /* `\2` starts the name of a benchmark; `rayline bench` runs only those. */
+    bool benchmark = name[0] == 2;
+    if (benchmark != (getenv("RAY_BENCH") != 0) || !test_allowed(name)) return;
     begin(name);
     deadline(name);
-    attempt(run);
-    if (current_failed) shrink(run);
+    timing.samples = 0;
+    if (benchmark) {
+        measure(run);
+    } else {
+        attempt(run);
+        if (current_failed) shrink(run);
+    }
     deadline(0);
     ray_test_end();
 }
@@ -335,7 +412,28 @@ void ray_test_end(void) {
     ray_diagnose_reset();
 }
 
+/* Lines of a `rayline test --coverage` build; other programs have none. */
+typedef struct {
+    const char *path;
+    int64_t line;
+    const unsigned char *hit;
+} Covered;
+extern const Covered __start_ray_cov[] __attribute__((weak));
+extern const Covered __stop_ray_cov[] __attribute__((weak));
+
+static void write_coverage(void) {
+    const char *path = getenv("RAY_TEST_COVERAGE");
+    if (!path) return;
+    FILE *out = fopen(path, "w");
+    if (!out) return;
+    for (const Covered *at = __start_ray_cov; at < __stop_ray_cov; at++) {
+        fprintf(out, "%d %lld %s\n", *at->hit != 0, (long long)at->line, at->path);
+    }
+    fclose(out);
+}
+
 int ray_test_summary(void) {
+    write_coverage();
     if (!test_report_file()) printf("\n%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

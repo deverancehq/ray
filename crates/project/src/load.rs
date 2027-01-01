@@ -98,8 +98,8 @@ fn modules_of(graph: &Graph, index: usize, overlay: &Overlay) -> Result<Vec<(Vec
     let root = package.directory.join("source");
     let mut files = Vec::new();
     sources(&root, &mut files)?;
-    // The tests of a dependency are not ours to compile.
-    files.retain(|f| package.developed || !f.to_string_lossy().ends_with(".test.ray"));
+    // The tests and benchmarks of a dependency are not ours to compile.
+    files.retain(|f| package.developed || !is_companion(&f.to_string_lossy()));
     files.extend(overlay.keys().filter(|f| f.starts_with(&root) && !f.exists()).cloned());
     files.sort();
     // The first package is the one the command was run in.
@@ -108,7 +108,9 @@ fn modules_of(graph: &Graph, index: usize, overlay: &Overlay) -> Result<Vec<(Vec
     for file in files {
         let relative = file.strip_prefix(&root).map_err(|e| e.to_string())?.with_extension("");
         let path: Vec<String> = relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-        if entry.is_none() || !matches!(path.as_slice(), [name] if name == "main" || name == "main.test") {
+        if entry.is_none()
+            || !matches!(path.as_slice(), [name] if name == "main" || name == "main.test" || name == "main.bench")
+        {
             modules.push((path, file));
         }
     }
@@ -205,22 +207,32 @@ pub fn load_file_with(file: &Path, overlay: &Overlay) -> Result<Loaded> {
         allow: None,
         tests: true,
     });
-    // On its own, a module still comes with its test file, and the other way
-    // round. The module is `main` either way, so that it can be run.
-    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let (module, test) = match name.strip_suffix(".test.ray") {
-        Some(stem) => (file.with_file_name(format!("{stem}.ray")), file.to_path_buf()),
-        None => (file.to_path_buf(), file.with_extension("test.ray")),
-    };
+    // On its own, a module still comes with its test and benchmark files, and
+    // the other way round. The module is `main` either way, so that it can be run.
+    let [module, test, bench] = companions(file);
     let mut modules = vec![(vec!["main".to_string()], file.to_path_buf())];
-    if module.is_file() && test.is_file() {
-        modules = vec![(vec!["main".to_string()], module), (vec!["main.test".to_string()], test)];
+    if module.is_file() && (test.is_file() || bench.is_file()) {
+        modules = vec![(vec!["main".to_string()], module)];
+        modules.extend(test.is_file().then(|| (vec!["main.test".to_string()], test)));
+        modules.extend(bench.is_file().then(|| (vec!["main.bench".to_string()], bench)));
     }
     for (path, file) in modules {
         add_module(&mut loaded, 0, path, file, overlay, None, Mode::Full, &HashMap::new())?;
     }
     standard_library(&mut loaded, None);
     Ok(loaded)
+}
+
+fn is_companion(name: &str) -> bool {
+    name.ends_with(".test.ray") || name.ends_with(".bench.ray")
+}
+
+/// The files of one module: `x.ray`, `x.test.ray` and `x.bench.ray`.
+pub fn companions(file: &Path) -> [PathBuf; 3] {
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = name.strip_suffix(".test.ray").or_else(|| name.strip_suffix(".bench.ray"));
+    let stem = stem.or_else(|| name.strip_suffix(".ray")).unwrap_or(&name);
+    [".ray", ".test.ray", ".bench.ray"].map(|end| file.with_file_name(format!("{stem}{end}")))
 }
 
 static REMEMBER: AtomicBool = AtomicBool::new(false);
