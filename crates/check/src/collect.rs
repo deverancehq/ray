@@ -73,6 +73,7 @@ pub fn collect(env: &mut Env) {
     }
     // Signatures name types, so imported types come before them.
     import_names(env, Kind::Types);
+    join_test_files(env);
     for (module, id, public, decl) in pending {
         let params = env.generic_types.get(&id).cloned().unwrap_or_default();
         generics::bind(env, &decl.type_params, &params.iter().map(|p| Type::Named(*p)).collect::<Vec<_>>());
@@ -124,6 +125,7 @@ pub fn collect(env: &mut Env) {
         }
     }
     import_names(env, Kind::Values);
+    join_test_files(env);
     crate::interfaces::dispatch(env);
     env.types_complete = true;
     for (ty, span) in std::mem::take(&mut env.key_checks) {
@@ -151,6 +153,26 @@ enum Kind {
 }
 
 /// Makes the listed names of other modules visible here.
+/// A test file sees what its module declares and imports, private or not. What
+/// it declares itself comes first.
+fn join_test_files(env: &mut Env) {
+    for index in 0..env.input.modules.len() {
+        let Some(parent) = crate::parent_of(env.input, index) else { continue };
+        env.parents.insert(index, parent);
+        macro_rules! join {
+            ($($names:ident)*) => {$(
+                for (name, symbol) in env.scopes[parent].$names.clone() {
+                    env.scopes[index].$names.entry(name).or_insert(symbol);
+                }
+            )*};
+        }
+        join!(types functions constants variants);
+        for (name, module) in env.imports[parent].clone() {
+            env.imports[index].entry(name).or_insert(module);
+        }
+    }
+}
+
 fn import_names(env: &mut Env, kind: Kind) {
     let input = env.input;
     for (index, module) in input.modules.iter().enumerate() {

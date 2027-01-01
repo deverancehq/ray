@@ -252,8 +252,13 @@ impl Incremental {
             let mut hash = Sha256::new();
             feed(&mut hash, compiler.as_bytes());
             feed(&mut hash, hashes.content[index].as_bytes());
+            let parent = ray_check::parent_of(&loaded.input, index);
             for dependency in seen {
                 feed(&mut hash, hashes.interface[dependency].as_bytes());
+                // A test file sees the private side of its module.
+                if Some(dependency) == parent {
+                    feed(&mut hash, hashes.content[dependency].as_bytes());
+                }
                 // Library bodies matter even when their signatures do not change.
                 if Some(loaded.input.modules[dependency].package) == library {
                     feed(&mut hash, hashes.content[dependency].as_bytes());

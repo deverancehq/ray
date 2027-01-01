@@ -106,6 +106,8 @@ fn load_project(graph: &Graph, overlay: &Overlay, loaded: &mut Loaded, mode: Mod
             let root = package.directory.join("source");
             let mut files = Vec::new();
             sources(&root, &mut files)?;
+            // The tests of a dependency are not ours to compile.
+            files.retain(|f| package.developed || !f.to_string_lossy().ends_with(".test.ray"));
             files.extend(overlay.keys().filter(|f| f.starts_with(&root) && !f.exists()).cloned());
             files.sort();
             for file in files {
@@ -127,6 +129,8 @@ fn load_project(graph: &Graph, overlay: &Overlay, loaded: &mut Loaded, mode: Mod
             let root = package.directory.join("source");
             let mut files = Vec::new();
             sources(&root, &mut files)?;
+            // The tests of a dependency are not ours to compile.
+            files.retain(|f| package.developed || !f.to_string_lossy().ends_with(".test.ray"));
             files.sort();
             for file in files {
                 let text = read(&file)?;
@@ -195,7 +199,20 @@ pub fn load_file_with(file: &Path, overlay: &Overlay) -> Result<Loaded> {
         allow: None,
         tests: true,
     });
-    add_module(&mut loaded, 0, vec!["main".into()], file.to_path_buf(), overlay, None, Mode::Full, &HashMap::new())?;
+    // On its own, a module still comes with its test file, and the other way
+    // round. The module is `main` either way, so that it can be run.
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (module, test) = match name.strip_suffix(".test.ray") {
+        Some(stem) => (file.with_file_name(format!("{stem}.ray")), file.to_path_buf()),
+        None => (file.to_path_buf(), file.with_extension("test.ray")),
+    };
+    let mut modules = vec![(vec!["main".to_string()], file.to_path_buf())];
+    if module.is_file() && test.is_file() {
+        modules = vec![(vec!["main".to_string()], module), (vec!["main.test".to_string()], test)];
+    }
+    for (path, file) in modules {
+        add_module(&mut loaded, 0, path, file, overlay, None, Mode::Full, &HashMap::new())?;
+    }
     standard_library(&mut loaded, None);
     Ok(loaded)
 }

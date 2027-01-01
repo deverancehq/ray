@@ -341,7 +341,8 @@ impl<'a> FnContext<'_, 'a> {
         let Some(&module) = self.env.type_module.get(&declared) else { return Err(receiver) };
         let Some(symbol) = self.env.scopes[module].functions.get(name).copied() else { return Err(receiver) };
         let Some(function) = self.env.overload_for(symbol.item, declared) else { return Err(receiver) };
-        if !symbol.public && module != self.module && !self.env.in_instance {
+        let own = module == self.module || self.env.parents.get(&self.module) == Some(&module);
+        if !symbol.public && !own && !self.env.in_instance {
             return Err(receiver);
         }
         Ok(self.function_call(function, name, Some(receiver), args, span))

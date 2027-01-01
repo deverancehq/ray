@@ -681,3 +681,28 @@ fn a_published_member_keeps_what_the_workspace_gave_it() {
     );
     assert!(ok(&sandbox, "gallery", &["run"]).contains("colour 1.0.0 core 1"));
 }
+
+/// `cart.test.ray` is part of `cart`: private names and imports, no binary.
+#[test]
+fn a_test_file_is_part_of_its_module() {
+    let sandbox = Sandbox::new("test-files");
+    sandbox.write("rayline.toml", "[package]\nname = \"shop\"\n");
+    let cart = "import math\n\ntype Cart { prices: List<Integer> }\n\nfunction total(cart: Cart): Integer {\n  return math.sum(values: cart.prices, start: 0)\n}\n";
+    sandbox.write("source/cart.ray", cart);
+    sandbox.write(
+        "source/cart.test.ray",
+        "suite \"cart\" {\n  test \"adds\" {\n    expect total(sample()) == 3\n  }\n\n  test \"by dot\" {\n    expect sample().total() == 3\n  }\n}\n\nfunction sample(): Cart {\n  return Cart(prices: [1, 2])\n}\n",
+    );
+    sandbox.write("source/main.ray", "import console\n\nfunction main() uses console {\n  console.write(\"hi\")\n}\n");
+    assert!(ok(&sandbox, ".", &["test"]).contains("2 passed"));
+    for file in ["source/cart.test.ray", "source/cart.ray"] {
+        assert!(ok(&sandbox, ".", &["test", file, "--no-cache"]).contains("2 passed"), "{file}");
+    }
+    ok(&sandbox, ".", &["check"]);
+    ok(&sandbox, ".", &["build"]);
+
+    // Changing what is private there runs its tests again.
+    sandbox.write("source/cart.ray", &cart.replace("start: 0", "start: 1"));
+    let changed = sandbox.rayline(".", &["test"]);
+    assert!(!changed.status.success() && text(&changed).contains("is 4"), "{}", text(&changed));
+}
