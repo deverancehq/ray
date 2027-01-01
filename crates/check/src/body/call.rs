@@ -624,6 +624,8 @@ impl<'a> FnContext<'_, 'a> {
         let mut named_seen = false;
         let positional = args.iter().filter(|a| a.name.is_none()).count();
         let mut counted = false;
+        // Once one positional argument gets a name, those after it need theirs.
+        let mut naming = false;
         for (position, arg) in args.iter().enumerate() {
             if arg.name.is_none() && positional > params.len() && position >= params.len() {
                 if !std::mem::replace(&mut counted, true) {
@@ -667,10 +669,13 @@ impl<'a> FnContext<'_, 'a> {
             // A bare type parameter says nothing about which value is which.
             let generic = !is_data && matches!(ty, Type::Named(id) if variables.contains(id));
             let shared = !conventional && !generic && params.iter().filter(|p| p.1 == *ty).count() > 1;
-            if arg.name.is_none() && shared {
+            if arg.name.is_none() && (shared || naming) {
+                naming = true;
+                let why =
+                    if shared { "two parameters share a type" } else { "positional arguments go before named ones" };
                 self.env.report(
                     Diagnostic::error("name", arg.value.span, format!("name the argument `{name}`"))
-                        .help("two parameters share a type")
+                        .help(why)
                         .fix(Span { end: arg.value.span.start, ..arg.value.span }, format!("{name}: ")),
                 );
             }

@@ -2,8 +2,8 @@
 12
 no month
 Entry(month: 2, code: "abc")
-this value is not a Month
-this value is not a Code
+field `month`: this value is not a Month
+field `code`: this value is not a Code
 6.663333333333333333
 100000000000000000000
 [-1.5, 0.000000000000000001, 19.99]

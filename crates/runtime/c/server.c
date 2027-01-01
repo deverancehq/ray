@@ -261,6 +261,20 @@ static bool send_reply(const Connection *c, Val reply, bool keep, bool head_only
     return sent;
 }
 
+/* A header that could split the response would otherwise vanish from it. */
+static bool sendable(Val reply) {
+    const Map *headers = PTR(Map, PTR(Record, reply)->fields[1]);
+    for (int64_t i = 0; i < headers->used; i++) {
+        if (!ray_entry(headers, i)) continue;
+        const Text *name = PTR(Text, headers->keys[i]);
+        if (ray_header_valid(name, PTR(Text, headers->values[i]))) continue;
+        fprintf(stderr, "http: invalid reply header `%.*s`, answered 500\n", (int)strcspn(name->data, "\r\n"),
+                name->data);
+        return false;
+    }
+    return true;
+}
+
 /* The handler's reply, or 0 if it panicked. */
 static Val answer(Server *server, Val request) {
     jmp_buf back;
@@ -311,6 +325,11 @@ static void *serve(void *argument) {
             return 0;
         }
         ray_websocket_forget();
+        if (!sendable(reply)) {
+            ray_release(reply, &reply_type);
+            respond_status(c, 500);
+            break;
+        }
         keep = keep && served + 1 < REQUESTS_PER_CONNECTION && !__atomic_load_n(&server->stopping, __ATOMIC_RELAXED);
         bool sent = send_reply(c, reply, keep, head_only);
         ray_release(reply, &reply_type);
@@ -347,7 +366,7 @@ static bool drain(Server *server, int seconds) {
 
 /* Returns when it cannot listen, the task is cancelled, or a signal asks the
  * process to stop; only the last is not an error. */
-static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t timeout, Val *error) {
+static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t timeout, Val ready, Val *error) {
     if (timeout < 1 || timeout > 3600000) return ray_status_error("the timeout must be between 1 and 3600000", error);
     if (port < 1 || port > 65535) return ray_status_error("the port must be between 1 and 65535", error);
     char service[16];
@@ -365,6 +384,7 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t 
         return ray_status_error(message, error);
     }
     freeaddrinfo(found);
+    ((void (*)(Val))(intptr_t)PTR(Record, ready)->fields[0])(ready);
 
     ray_start_threads();
     Server *server = ray_alloc(sizeof *server);
@@ -421,14 +441,14 @@ static Val listen_on(Val address, int64_t port, void *tls, Val handler, int64_t 
     return asked ? 0 : ray_status_error("cancelled: another task failed", error);
 }
 
-Val ray_http_serve(Val address, int64_t port, Val handler, int64_t timeout, Val *error) {
-    return listen_on(address, port, 0, handler, timeout, error);
+Val ray_http_serve(Val address, int64_t port, Val handler, int64_t timeout, Val ready, Val *error) {
+    return listen_on(address, port, 0, handler, timeout, ready, error);
 }
 
 Val ray_http_serveSecure(Val address, int64_t port, Val certificate, Val key, Val handler, int64_t timeout,
-                          Val *error) {
+                          Val ready, Val *error) {
     const char *why = 0;
     void *tls = ray_tls_server(PTR(Text, certificate)->data, PTR(Text, key)->data, &why);
     if (!tls) return ray_status_error(why, error);
-    return listen_on(address, port, tls, handler, timeout, error);
+    return listen_on(address, port, tls, handler, timeout, ready, error);
 }

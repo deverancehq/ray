@@ -1,0 +1,41 @@
+import console
+import json
+import process
+import sqlite
+
+type Wanted { url: Text }
+
+type Name = Text where self.length >= 3
+
+function stop(): Never uses process {
+  process.exit(0)
+}
+
+function both(name: Name): List<Text> {
+  return [name, "x"]
+}
+
+function say(words: Text) uses console {
+  return console.write(words)
+}
+
+function main() uses console, process {
+  match Name("abc") {
+    name: Name => {
+      other = "y"
+      say([name, other].join(both(name).join(" ")))
+    }
+    none => say("short")
+  }
+  say("/path".removePrefix("/").removeSuffix("h"))
+  say("{"abc".toBytes().length}")
+  match sqlite.memory() {
+    _: sqlite.Database => say("memory")
+    error: sqlite.Error => say(error.message)
+  }
+  match "\{\"url\": 3}".json<Wanted>() {
+    wanted: Wanted => say(wanted.url)
+    error: json.Error => say(error.message)
+  }
+  stop()
+}

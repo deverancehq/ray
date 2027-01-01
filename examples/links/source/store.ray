@@ -1,0 +1,47 @@
+import sqlite { Database, Error, execute, executeWith, queryWith, query }
+
+public type Slug = Text where self.length >= 3 and self.length <= 32
+
+public type Link { slug: Text, url: Text, hits: Integer = 0 }
+
+/// Creates the table in `database`.
+public function prepare(database: Database): Database fails Error {
+  _ = try execute(
+    database,
+    "create table if not exists links (slug text primary key, url text not null, hits integer not null default 0)",
+  )
+  return database
+}
+
+/// False when the slug is taken.
+public function insert(database: Database, slug: Slug, url: Text): Boolean fails Error {
+  changed = try executeWith(
+    database,
+    "insert or ignore into links (slug, url) values (?, ?)",
+    [slug, url],
+  )
+  return changed == 1
+}
+
+public function find(database: Database, slug: Text): Link? fails Error {
+  rows: List<Link> = try queryWith(
+    database,
+    "select slug, url, hits from links where slug = ?",
+    [slug],
+  )
+  return rows.first()
+}
+
+/// The link after counting this visit.
+public function visit(database: Database, slug: Text): Link? fails Error {
+  _ = try executeWith(database, "update links set hits = hits + 1 where slug = ?", [slug])
+  return try find(database, slug)
+}
+
+public function all(database: Database): List<Link> fails Error {
+  return try query(database, "select slug, url, hits from links order by slug")
+}
+
+public function delete(database: Database, slug: Text): Boolean fails Error {
+  return try executeWith(database, "delete from links where slug = ?", [slug]) == 1
+}

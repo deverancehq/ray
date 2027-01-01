@@ -1,0 +1,70 @@
+// A link shortener: `rayline run -- serve`, then POST /links.
+import console
+import environment
+import http
+import process
+import sqlite
+
+import source.api { route, isWebAddress }
+import source.store { prepare, insert, all, Slug }
+
+function main() uses console, environment, process, files, listen, random {
+  arguments = process.arguments()
+  command = arguments.first() or "help"
+  path = environment.get("LINKS_DATABASE") or "links.db"
+  match run(command: command, arguments: arguments, path: path) {
+    _ => return
+    error: sqlite.Error => stop(error.message)
+  }
+}
+
+function run(command: Text, arguments: List<Text>, path: Text) fails sqlite.Error
+  uses console, environment, files, listen, random, process
+{
+  database = try prepare(try sqlite.open(path))
+  match command {
+    "serve" => serve(database)
+    "add" => {
+      written = arguments.get(1) or ""
+      url = arguments.get(2) or ""
+      match Slug(written) {
+        slug: Slug => {
+          if not isWebAddress(url) {
+            stop("the url must start with http:// or https://")
+          }
+          added = try insert(database, slug, url)
+          console.write(if added { "added {slug}" } else { "{slug} is taken" })
+        }
+        none => stop("usage: add <slug> <url>")
+      }
+    }
+    "list" => {
+      for link in try all(database) {
+        console.write("{link.slug}\t{link.hits}\t{link.url}")
+      }
+    }
+    _ => console.write("usage: serve | add <slug> <url> | list")
+  }
+}
+
+function serve(database: sqlite.Database) uses console, environment, listen, random, process {
+  token = environment.get("LINKS_TOKEN") or ""
+  if token == "" {
+    stop("set LINKS_TOKEN")
+  }
+  port = (environment.get("PORT") or "8080").toInteger() or 8080
+  match http.serve(
+    address: "127.0.0.1",
+    port: port,
+    handler: request => route(database, token, request),
+    ready: () => console.write("listening on http://127.0.0.1:{port}"),
+  ) {
+    _ => console.write("stopped")
+    error: http.Error => stop(error.message)
+  }
+}
+
+function stop(message: Text): Never uses console, process {
+  console.error(message)
+  _ = process.exit(1)
+}

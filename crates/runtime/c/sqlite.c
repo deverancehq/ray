@@ -72,14 +72,10 @@ static int authorize(void *unused, int action, const char *file, const char *b, 
     return action == 24 /* attach */ && file && *file && strcmp(file, ":memory:") ? 1 /* deny */ : OK;
 }
 
-Val ray_sqlite_open(Val path, Val *error) {
-    pthread_once(&once, load);
-    if (!loaded) return ray_error("could not load libsqlite3.so.0", error);
-    ray_confine_path(PTR(Text, path)->data);
+/* Opens what is already known to be allowed. */
+static Val connect(const char *path, Val *error) {
     void *opened = 0;
-    if (strlen(PTR(Text, path)->data) != (size_t)PTR(Text, path)->len)
-        return ray_error("the path holds a NUL character", error);
-    if (sql.open(PTR(Text, path)->data, &opened) != OK) {
+    if (sql.open(path, &opened) != OK) {
         char why[256];
         snprintf(why, sizeof why, "%s", opened ? sql.message(opened) : "out of memory");
         if (opened) sql.close(opened);
@@ -91,6 +87,21 @@ Val ray_sqlite_open(Val path, Val *error) {
     *d = (Database){ .handle = { 1, destroy, -1 }, .database = opened };
     pthread_mutex_init(&d->lock, 0);
     return VAL(d);
+}
+
+Val ray_sqlite_open(Val path, Val *error) {
+    pthread_once(&once, load);
+    if (!loaded) return ray_error("could not load libsqlite3.so.0", error);
+    ray_confine_path(PTR(Text, path)->data);
+    if (strlen(PTR(Text, path)->data) != (size_t)PTR(Text, path)->len)
+        return ray_error("the path holds a NUL character", error);
+    return connect(PTR(Text, path)->data, error);
+}
+
+Val ray_sqlite_memory(Val *error) {
+    pthread_once(&once, load);
+    if (!loaded) return ray_error("could not load libsqlite3.so.0", error);
+    return connect(":memory:", error);
 }
 
 /* The statement with its parameters bound, or 0 with `*error` set. */

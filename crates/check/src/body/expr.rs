@@ -75,12 +75,21 @@ impl FnContext<'_, '_> {
                 }
             }
         }
+        // Every value of a refined type is a value of the built-in type under it.
+        if !matches!(expected, Type::Named(_))
+            && ray_hir::refined_id(&self.env.program, &value.ty).is_some()
+            && repr(self.env, &value.ty) == *expected
+        {
+            return Expr { ty: expected.clone(), ..value };
+        }
         let want = self.env.type_name(expected);
         let got = self.env.type_name(&value.ty);
         let mut d = Diagnostic::error("type", value.span, format!("expected `{want}`, found `{got}`"));
         if let Type::Optional(inner) = &value.ty {
             if **inner == *expected {
-                d = d.help("check it with `match value { x: Type => ... none => ... }`");
+                d = d.help(
+                    "check it with `match value { x: Type => ... none => ... }`, or leave: `x = value or return`",
+                );
                 d = self.optional_remedies(d, value.span, expected);
             }
         } else if *expected == Type::Text && matches!(value.ty, Type::Integer | Type::Decimal | Type::Float) {
@@ -492,9 +501,28 @@ impl FnContext<'_, '_> {
             },
             _ => None,
         };
-        let mut values = Vec::new();
+        let inferred = item_type.is_none();
+        let mut values: Vec<Expr> = Vec::new();
         for item in items {
-            let value = self.expr(item, item_type.as_ref());
+            // `[slug, url]` is a list of what both are: a refined type gives way
+            // to the type under it. A literal still has to meet the condition.
+            let refined = inferred
+                && !matches!(item.kind, ast::ExprKind::Text(_) | ast::ExprKind::Integer(_))
+                && item_type.as_ref().is_some_and(|t| ray_hir::refined_id(&self.env.program, t).is_some());
+            let value = if refined {
+                let value = self.expr(item, None);
+                let base = item_type.as_ref().map(|t| repr(self.env, t));
+                if base.as_ref() == Some(&value.ty) {
+                    values = values.into_iter().map(|v| self.coerce(v, &value.ty)).collect();
+                    item_type = base;
+                    value
+                } else {
+                    let wanted = item_type.clone().unwrap_or(Type::Unknown);
+                    self.coerce(value, &wanted)
+                }
+            } else {
+                self.expr(item, item_type.as_ref())
+            };
             item_type.get_or_insert_with(|| value.ty.clone());
             values.push(value);
         }

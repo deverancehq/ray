@@ -201,7 +201,7 @@ function load(id: UserId): User fails LoadError
 ```
 
 - Types are required in the signature and inferred inside.
-- A parameter may have a default, `port: Integer = 443`: a plain value, as a constant is. A call may leave it out.
+- A parameter may have a default, `port: Integer = 443`: a plain value, as a constant is, or a lambda. A call may leave it out.
 - A function that gives nothing back has no `: Type`. As a function type it is written `() => Unit`.
 - Arguments must be named when two parameters share a type, except pairs with only one possible order (`start, end`, `from, to`, `minimum, maximum`) and parameters whose shared type is a bare type parameter: `function best<T: Ordered>(a: T, b: T)` is called `best(1, 2)`.
 - Blocks always use `{}`. No `;`.
@@ -650,7 +650,7 @@ A `Decimal` shows without trailing zeros (`3.00` is `3`, `0.30` is `0.3`). A lis
 
 ### `Text`
 
-`length`, `contains(part)`, `indexOf(part): Integer?`, `startsWith(prefix)`, `endsWith(suffix)`, `split(separator): List<Text>`, `trim()`, `repeat(times)`, `toUpperCase()`, `toLowerCase()`, `replace(from, to)`, `slice(from, to)`, `toInteger(): Integer?`, `toDecimal(): Decimal?`, `toFloat(): Float?`, `json<T>(): T fails json.Error`.
+`length`, `contains(part)`, `indexOf(part): Integer?`, `startsWith(prefix)`, `endsWith(suffix)`, `split(separator): List<Text>`, `trim()`, `repeat(times)`, `toUpperCase()`, `toLowerCase()`, `replace(from, to)`, `slice(from, to)`, `toInteger(): Integer?`, `toDecimal(): Decimal?`, `toFloat(): Float?`, `removePrefix(prefix)`, `removeSuffix(suffix)`, `toBytes()`, `json<T>(): T fails json.Error`.
 
 Patterns are those of PCRE2 (the system's `libpcre2-8`): `matches(pattern)`, `firstMatch(pattern): List<Text>?` (the match, then its groups), `allMatches(pattern)`, `replaceMatches(pattern:, replacement:)` with `$1`. In a literal, `\\` is written for `\` and `\{` for `{`. A wrong pattern stops the program.
 
@@ -719,7 +719,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `time` | `seconds`, `hours`, `days`...; `add`, `subtract`, `between`; `calendar`, `calendarIn(instant:, zone:)`, `fromCalendar`, `offset`; `format`, `parse` | |
 | `math` | `minimum`, `maximum`, `clamp`, `absolute`, `sum(values:, start:)`, `pi`, `squareRoot`, `power`, `logarithm`, `exponential`, `sine`, `cosine`, `tangent`, `floor`, `ceiling`, `round` | |
 | `bits` | `both`, `either`, `differ`, `invert`, `shiftLeft`, `shiftRight` | |
-| `text` | on any text: `padStart(width:, fill:)`, `padEnd`, `lines`, `isEmpty`, `capitalize` | |
+| `text` | on any text: `padStart(width:, fill:)`, `padEnd`, `lines`, `isEmpty`, `capitalize`, `removePrefix`, `removeSuffix`, `toBytes` | |
 | `bytes` | `of`, `fromList`, `fromHex`; on bytes: `length`, `at`, `slice`, `join`, `toText`, `toHex` | |
 | `crypto` | `sha256`, `sha512`, `hmacSha256(key:, data:)`, `equal(first:, second:)` | |
 | `crypto` | `randomBytes(count)` | `random` |
@@ -759,7 +759,7 @@ A variant is built with its module, as `json.Flag(true)` or `json.Null`. A numbe
 
 ## Databases
 
-`sqlite` and `postgres` share the same four calls on an open database or connection:
+`sqlite` and `postgres` share the same four calls on an open database or connection. `sqlite.open(path)` needs `uses files`; `sqlite.memory()` is a database that lasts as long as the value and needs no permission.
 
 ```ray
 import sqlite { Database, Error, open }
@@ -812,7 +812,8 @@ match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.repl
 }
 ```
 
-- A request has `method`, `path`, `query`, `headers` and `body`; a reply has `status`, `headers` and `body`.
+- A request has `method`, `path`, `query`, `headers` and `body`; a reply has `status`, `headers` and `body`. A reply header that is not a valid one, such as a value with a line break, answers 500 instead of being sent.
+- `ready: () => ...` runs once the port is open, before the first connection.
 - One thread per connection, at most 512 at once. A connection stays open for up to 100 requests.
 - Limits: 64 KiB of headers, 10 MiB of body, `timeout` to send a request (30000 milliseconds by default). `Transfer-Encoding` is rejected.
 - `serveSecure(address:, port:, certificate:, key:, handler:)` is the same over TLS 1.2 or later, with PEM files.

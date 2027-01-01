@@ -138,7 +138,7 @@ function main() uses network("127.0.0.1"), console {{
     let output = ok(&sandbox, ".", &["run", "h.ray"]);
     assert_eq!(
         output,
-        "Person(name: \"Ana ñ\", age: 30, shape: Circle(r: 2), nick: none)\nexpected a number\nhost not allowed by `uses network(...)`\n"
+        "Person(name: \"Ana ñ\", age: 30, shape: Circle(r: 2), nick: none)\nfield `name`: expected a number\nhost not allowed by `uses network(...)`\n"
     );
 }
 
@@ -169,6 +169,9 @@ fn an_http_server_answers_and_rejects_bad_framing() {
 import http
 
 function handle(request: http.Request): http.Reply {{
+  if request.path == "/split" {{
+    return http.Reply(status: 302, headers: {{"Location": "a\r\nb"}}, body: "")
+  }}
   if request.path == "/boom" {{
     nothing: List<Integer> = []
     return http.reply(status: 200, body: "{{nothing[0]}}")
@@ -177,7 +180,7 @@ function handle(request: http.Request): http.Reply {{
 }}
 
 function main() uses console, listen {{
-  match http.serve(address: "127.0.0.1", port: {port}, handler: handle) {{
+  match http.serve(address: "127.0.0.1", port: {port}, handler: handle, ready: () => console.write("ready")) {{
     _ => console.write("stopped")
     error: http.Error => console.write(error.message)
   }}
@@ -203,8 +206,22 @@ function main() uses console, listen {{
     assert!(both.contains("GET /one") && both.contains("GET /two"), "{both}");
     let broken = send(port, "GET /boom HTTP/1.1\r\n\r\n");
     assert!(broken.starts_with("HTTP/1.1 500"), "{broken}");
+    // A header that cannot be sent is not dropped from an otherwise good reply.
+    let split = send(port, "GET /split HTTP/1.1\r\n\r\n");
+    assert!(split.starts_with("HTTP/1.1 500"), "{split}");
     let after = send(port, "GET /after HTTP/1.1\r\nConnection: close\r\n\r\n");
     assert!(after.contains("GET /after"), "{after}");
+}
+
+#[test]
+fn fixing_a_call_names_every_argument_after_the_first_named_one() {
+    let sandbox = Sandbox::new("naming");
+    sandbox.write(
+        "n.ray",
+        "function run(command: Text, count: Integer, path: Text): Text {\n  return \"{command}{count}{path}\"\n}\n\nfunction main() {\n  _ = run(\"a\", 1, \"b\")\n}\n",
+    );
+    ok(&sandbox, ".", &["check", "n.ray", "--fix"]);
+    assert_eq!(ok(&sandbox, ".", &["check", "n.ray"]), "no errors\n");
 }
 
 #[test]
