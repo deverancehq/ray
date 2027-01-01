@@ -440,6 +440,35 @@ Any other host or URL is written in full.
 
 `add` downloads the package, shows the permissions it asks for, records it in `rayline.toml` and pins its hash in `rayline.lock`. `check` and `build` download what is missing and verify the hash. Packages are stored once in `~/.cache/rayline/`, read-only; there is no `ray_modules`.
 
+`remove name` takes a dependency out. `outdated` lists what has newer tags; `update [name]` moves to the newest version with the same first non-zero number, and `--latest` to the newest of all, saying which permissions a new version adds. `list` shows what each package uses and `why name` who brings it in.
+
+`vendor` copies every downloaded package into `vendor/`, beside `rayline.lock`. Committed, it builds without the repositories; each copy is still checked against its hash.
+
+A build holds one version of each package. When two are asked for, the error names who asks for each, and the root may settle it:
+
+```toml
+[overrides]
+"github.com/someone/stripe-ray" = "2.1.0"
+```
+
+### Workspaces
+
+Several packages of one repository, with one `rayline.lock` at the root:
+
+```toml
+[workspace]
+members = ["apps/*", "packages/*", "!packages/old"]
+
+[workspace.dependencies]
+stripe = { git = "github/someone/stripe-ray", version = "2.1.0" }
+```
+
+A member writes `stripe = { workspace = true }` to take the shared one, and `util = { workspace = true }` for the member called `util`; `allow` stays in each member. `rayline add util` writes the second. `*` stands for part of one folder name.
+
+Commands at the root take every member. Elsewhere, `-r` runs one in every member and `--filter` in some: `name`, `a*`, `name...` (and what it uses), `...name` (and who uses it), `!name`. Members run after the ones they use.
+
+A member published by itself takes with it what the workspace gave it: its references are written out in the downloaded copy.
+
 There is no registry, by design: dependencies come from Git repositories. Each package has a single version and there are no install scripts. A dependency cannot exceed its `allow`.
 
 ## Documentation and tests
@@ -492,7 +521,7 @@ Parameters are whatever can be read from JSON, and refined types keep their cond
 
 ## Toolchain
 
-One binary: `rayline new | add | check | audit | test | run | build | format | doc | guide | show | explain | hooks | lsp`. `guide [topic]` prints a short card of the language; `show name [--callers]` prints a declaration with its body and who uses it. `test` selects affected tests automatically by content cones, `--only <name>` (repeatable) runs selected tests, `--all` and `--all-reaching` run every test, and `--no-cache` disables verdict caching.
+One binary: `rayline new | add | remove | update | outdated | vendor | list | why | check | audit | test | run | build | format | doc | guide | show | explain | hooks | lsp`. `guide [topic]` prints a short card of the language; `show name [--callers]` prints a declaration with its body and who uses it. `test` selects affected tests automatically by content cones, `--only <name>` (repeatable) runs selected tests, `--all` and `--all-reaching` run every test, and `--no-cache` disables verdict caching.
 
 `audit [--json]` reports declared and required permissions, dynamic permission targets and differences with package allowances. `check --strict` adds warnings for unused parameters and `_`-named locals. `build --explain-cost` prints the static copy plan and `run --cost` reports the number of copies measured at run time. Builds cache verified artifacts, source fingerprints, full and stripped parsed ASTs, module interfaces and a per-recipe shard manifest, emit reachable functions only, and compile changed functions per shard through a content-addressed IR/object cache; body-only edits reuse unchanged shards and `check` loads stripped ASTs for unchanged modules. `--self-profile-json` reports phase timings and `RAYLINE_NO_CACHE=1` bypasses caches.
 
@@ -695,7 +724,7 @@ match http.serve(address: "127.0.0.1", port: 8080, handler: request => http.repl
 - One thread per connection, at most 512 at once. A connection stays open for up to 100 requests.
 - Limits: 64 KiB of headers, 10 MiB of body, `timeout` to send a request (30000 milliseconds by default). `Transfer-Encoding` is rejected.
 - `serveSecure(address:, port:, certificate:, key:, handler:)` is the same over TLS 1.2 or later, with PEM files.
-- A panic in a handler answers 500 and the server goes on; what that request had allocated is not given back. Running out of stack still ends the program.
+- A panic in a handler answers 500 and the server goes on; what it had allocated is released, except inside the tasks of a `parallel` block and the arguments of a library function that stops it. Running out of stack still ends the program.
 
 ## WebSockets
 
