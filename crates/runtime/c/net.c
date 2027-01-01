@@ -288,7 +288,22 @@ Val ray_net_receive(Val connection, int64_t limit, Val *error) {
     return out;
 }
 
+/* For descriptor passing (shared.c): the descriptor of an open Unix socket that
+ * has something to read, if `reading`; -1 with `*why` set. */
+int ray_net_unix(Val connection, bool reading, const char **why) {
+    Connection *c = PTR(Connection, connection);
+    int family = 0;
+    socklen_t size = sizeof family;
+    if (closed(c)) *why = "the connection is closed";
+    else if (getsockopt((int)c->handle.descriptor, SOL_SOCKET, SO_DOMAIN, &family, &size) || family != AF_UNIX)
+        *why = "descriptors only pass over a Unix socket";
+    else if (!reading || !(*why = await(c))) return (int)c->handle.descriptor;
+    return -1;
+}
+
 Val ray_net_close(Val connection) {
+    /* `net.close` is one symbol for every type of `net`. */
+    if (ray_descriptor_close(connection)) return 0;
     Connection *c = PTR(Connection, connection);
     /* Wakes a task that is waiting to receive on it. */
     if (!__atomic_exchange_n(&c->closed, true, __ATOMIC_SEQ_CST)) {

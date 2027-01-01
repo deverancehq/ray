@@ -59,6 +59,10 @@ typedef struct Handle { int64_t rc; void (*close)(struct Handle *); int64_t desc
 #define PTR(type, v) ((type *)(intptr_t)(v))
 #define VAL(p) ((Val)(intptr_t)(p))
 
+/* shared.c and net.c: closes `handle` if it is a `net.Descriptor`. */
+bool ray_descriptor_close(Val handle);
+int ray_net_unix(Val connection, bool reading, const char **why);
+
 /* memory.c */
 extern bool ray_threaded;
 void ray_start_threads(void);

@@ -1,0 +1,11 @@
+the size must be between 1 byte and 1 TiB
+frame with 1
+100000 true hello
+back: reply
+reply
+again
+a descriptor is closed, or no more can be opened
+the descriptor is closed
+the shared memory is closed
+left open: 0
+descriptors only pass over a Unix socket

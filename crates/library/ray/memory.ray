@@ -1,0 +1,33 @@
+import net
+
+/// Memory that processes share, made by `create` or `map`. Linux only. Offsets
+/// count bytes and reaching outside it stops the program. Nothing orders what two
+/// sides do: say over a socket or a channel whose turn it is. It is unmapped when
+/// nothing holds it.
+public native type SharedMemory
+
+public type Error { message: Text }
+
+/// `size` bytes, all zero, from 1 to 1 TiB. Its size is sealed against shrinking.
+public native function create(size: Integer): SharedMemory fails Error
+
+/// Maps the whole of a received descriptor. Only a `memfd` whose size cannot
+/// shrink, or can be sealed here so that it cannot, is accepted. It is read-only
+/// if the other side allows no writing.
+public native function map(descriptor: net.Descriptor): SharedMemory fails Error
+
+/// A descriptor of the same memory, to send to another process.
+public native function descriptor(memory: SharedMemory): net.Descriptor fails Error
+
+public native function size(memory: SharedMemory): Integer
+
+public native function writable(memory: SharedMemory): Boolean
+
+/// A copy of the bytes from `from` up to `to`.
+public native function read(memory: SharedMemory, from: Integer, to: Integer): Bytes
+
+/// Copies all of `data` to `offset`. Stops the program if the memory is read-only.
+public native function write(memory: SharedMemory, offset: Integer, data: Bytes)
+
+/// Unmaps it now; reading or writing it afterwards stops the program.
+public native function close(memory: SharedMemory)

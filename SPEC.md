@@ -402,7 +402,7 @@ foreign function strerror(code: Integer): Text from "c" as "strerror"
 
 ## Memory
 
-Invisible: reference counting inserted by the compiler, with in-place mutation when there is a single owner. No GC, `weak` or cycles. Tasks share no memory.
+Invisible: reference counting inserted by the compiler, with in-place mutation when there is a single owner. No GC, `weak` or cycles. Tasks share no memory, other than through the [`memory`](#shared-memory) library.
 
 ## Concurrency
 
@@ -743,6 +743,8 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `net` | `listen(address:, port:)`, `udpBind(address:, port:)`; `accept`, `port`, `close` | `listen` to open |
 | `net` | `listenUnix(path)` | `listen`, `network` |
 | `net` | `udp()`; `sendTo(data, host:, port:)`, `receiveFrom(limit:)` | `network` to send |
+| `net` | on a Unix connection `sendWithDescriptors(data, descriptors)`, `receiveWithDescriptors(limit)`; see [Shared memory](#shared-memory) | |
+| `memory` | `create(size)`, `map(descriptor)`; `read`, `write`, `size`, `writable`, `descriptor`, `close` | |
 | `compression` | `compress(data, level:)`, `decompress(data, limit:)` (gzip) | |
 | `json` | `encode(value)`; reading is `text.json<T>()`; `Value` for JSON of any shape | |
 | `time` | `now`, `sleep(duration)` | `clock` |
@@ -943,6 +945,41 @@ datagram = try server.receiveFrom()                             // data, host, p
 `sendTo` needs `network` for the host, also to answer `datagram.host`. It looks a name up and prefers its IPv4 address, as nothing says whether a datagram arrived. A socket made by `udp()` receives once it has sent. `receiveFrom(limit:)` takes a datagram of at most `limit` bytes (65535 by default) and fails on a larger one, which is lost.
 
 Waiting in `accept`, `receive` and `receiveFrom` ends when `parallel` cancels the task.
+
+## Shared memory
+
+Linux only. `memory` gives processes the same bytes, and a Unix socket carries the descriptor that names them.
+
+```ray
+match memory.create(65536) {                // all zero; fails memory.Error
+  frame: memory.SharedMemory => {
+    frame.write(0, pixels)                  // copies a Bytes in
+    match frame.descriptor() {
+      descriptor: net.Descriptor =>
+        try connection.sendWithDescriptors("frame".toBytes(), [descriptor])
+      error: memory.Error => console.write(error.message)
+    }
+  }
+  error: memory.Error => console.write(error.message)
+}
+
+// On the other side:
+message = try connection.receiveWithDescriptors(16)
+match memory.map(message.descriptors[0]) {  // the whole of it
+  frame: memory.SharedMemory => pixel = frame.read(0, 4)   // copies out
+  error: memory.Error => console.write(error.message)
+}
+```
+
+No permission is needed, and no `ffi`: every `read(from, to)` and `write(offset, data)` is checked against the size and stops the program outside it, as with buffers. Both copy, so a `Bytes` never changes on its own. `size()`, `writable()`, `close()` and `descriptor()` are the rest. Memory that the other side does not let be written to is read-only, and writing to it stops the program. `close` unmaps at once, and otherwise the last holder does.
+
+Nothing orders what two sides do. A `read` while the other one writes may give a mix of old and new bytes, so take turns over the socket. Tasks may share a `SharedMemory` too, with the same rule.
+
+Reading past the end of a mapped file kills a process (`SIGBUS`), and whoever holds the descriptor could shorten it at any time. So the size is sealed against shrinking, by `create` and, if the sender did not, by `map`, which the sender then cannot undo. What cannot be sealed is refused: ordinary files, sockets, pipes, a `memfd` made without `MFD_ALLOW_SEALING`, and POSIX `shm_open` objects. Huge pages are refused too.
+
+`sendWithDescriptors` passes copies of at most 253 descriptors, and needs at least one byte of data, which they travel with. `receiveWithDescriptors` gives a `net.Message { data, descriptors }`: as on any stream, data may arrive in pieces, and the descriptors come with the piece they were sent with. `receive` closes the ones it meets. Descriptors are closed on `process.run`.
+
+A `net.Descriptor` opens nothing by itself: it can only be mapped, sent on a Unix socket or closed. A program cannot make one from a file or a socket, and cannot read, write or connect through one it receives, so a peer cannot hand it what its permissions deny.
 
 ## Compression
 

@@ -6,6 +6,14 @@ public type Error { message: Text }
 /// Waits for connections on a TCP port or a Unix socket.
 public native type Listener
 
+/// A file descriptor, as it passes between processes over a Unix socket. It can
+/// be sent on, mapped by `memory.map` or closed, and nothing else. It closes by
+/// itself when nothing holds it.
+public native type Descriptor
+
+/// What `receiveWithDescriptors` gives.
+public type Message { data: Bytes, descriptors: List<Descriptor> }
+
 /// A UDP socket.
 public native type DatagramSocket
 
@@ -76,3 +84,18 @@ public native function receiveFrom(socket: DatagramSocket, limit: Integer = 6553
 public native function port(socket: DatagramSocket): Integer
 
 public native function close(socket: DatagramSocket)
+
+/// Like `send`, over a Unix socket, passing copies of at most 253 descriptors
+/// with the first byte of `data`, which cannot be empty then. They stay open
+/// here. Linux only.
+public native function sendWithDescriptors(
+  connection: Connection,
+  data: Bytes,
+  descriptors: List<Descriptor>,
+): Unit fails Error
+
+/// Like `receive`, over a Unix socket, with the descriptors that came with those
+/// bytes. `receive` closes any that come. Linux only.
+public native function receiveWithDescriptors(connection: Connection, limit: Integer): Message fails Error
+
+public native function close(descriptor: Descriptor)
