@@ -1,0 +1,64 @@
+import channels { Channel, channel }
+import source.job { Job, JobError, Cycle, perform }
+import source.queue { Queue }
+
+public type Done { name: Text, output: Text, failed: Boolean = false }
+
+/// Runs the jobs in waves: each wave holds what has nothing left to wait for.
+public function schedule(jobs: List<Job>, workers: Integer): List<Done> fails JobError
+  uses process("echo")
+{
+  mutable waiting = jobs
+  mutable finished: Set<Text> = {}
+  mutable results: List<Done> = []
+  while not waiting.empty {
+    split = waiting.partition(job => job.after.subset(finished))
+    if split.matching.empty {
+      fail Cycle(waiting: waiting.map(job => job.name))
+    }
+    waiting = split.rest
+    for done in wave(split.matching, workers: workers) {
+      results.push(done)
+      if not done.failed {
+        finished.add(done.name)
+      }
+    }
+    // What waits for a failed job can never run.
+    failed = results.filter(done => done.failed).map(done => done.name)
+    waiting = waiting.filter(job => not failed.any(name => job.after.has(name)))
+  }
+  return results
+}
+
+function wave(jobs: List<Job>, workers: Integer): List<Done> uses process("echo") {
+  mutable queue: Queue<Job> = Queue()
+  for job in jobs {
+    queue.add(job)
+  }
+  pending: Channel<Job> = channel(jobs.length)
+  while true {
+    job = queue.take() or break
+    pending.send(job)
+  }
+  pending.close()
+  results: Channel<Done> = channel(jobs.length)
+  _ = range(0, workers).parallelMap(_ => work(pending, results))
+  results.close()
+  mutable done: List<Done> = []
+  for result in results {
+    done.push(result)
+  }
+  return done.sortBy(result => result.name)
+}
+
+function work(pending: Channel<Job>, results: Channel<Done>): Boolean uses process("echo") {
+  for job in pending {
+    done = match perform(job) {
+      output: Text => Done(name: job.name, output: output)
+      Broken(name, reason) => Done(name: name, output: reason, failed: true)
+      Cycle(_) => Done(name: job.name, output: "cycle", failed: true)
+    }
+    results.send(done)
+  }
+  return true
+}

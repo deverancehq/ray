@@ -1,0 +1,20 @@
+public interface Ranked {
+  rank(self): Integer
+}
+
+/// Items come out highest rank first; equal ranks keep their order.
+public type Queue<T> { items: List<T> = [] }
+
+public function add<T: Ranked>(mutable queue: Queue<T>, item: T) {
+  position = queue.items.findIndex(other => other.rank() < item.rank()) or queue.items.length
+  queue.items.insert(position, item)
+}
+
+public function take<T: Ranked>(mutable queue: Queue<T>): T? {
+  if queue.items.empty {
+    return none
+  }
+  first = queue.items[0]
+  queue.items.removeAt(0)
+  return first
+}
