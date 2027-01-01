@@ -59,7 +59,17 @@ pub fn open(file: Option<&Path>) -> Result<Target, String> {
 
 fn open_inner(file: Option<&Path>) -> Result<Target, String> {
     if let Some(file) = file {
-        let root = file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf();
+        let parent = file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let project = ray_project::find_root(parent);
+        // The entry of a project is the project: it imports its modules.
+        if let Some(root) = &project {
+            let entry = ["source/main.ray", "source/index.ray"].map(|p| root.join(p));
+            if file.canonicalize().is_ok_and(|f| entry.contains(&f)) {
+                return prepare_at(root.clone())?.open();
+            }
+        }
+        // What is built from a file of a project still goes in its `build/`.
+        let root = project.unwrap_or_else(|| parent.to_path_buf());
         let name = file.file_stem().map_or("main".into(), |s| s.to_string_lossy().into_owned());
         let loaded = load_file(file)?;
         let fingerprint = ray_project::fingerprint::loaded(&loaded);
