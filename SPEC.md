@@ -881,7 +881,7 @@ Database connection pools, certificates of your own for a PostgreSQL server.
 
 ## Known limits
 
-- `Decimal` keeps 18 decimal places and reaches about ±1.7 × 10²⁰. Each value is a counted object, so arithmetic on it costs an allocation.
+- `Decimal` keeps 18 decimal places and reaches about ±1.7 × 10²⁰. A value with up to 6 places within about ±4.6 × 10¹² costs no allocation; any other one is a counted object.
 - `parallel` cancels cooperatively: network, files, processes and `clock.sleep` are interrupted, and a computing task stops at its next loop iteration or call of a function to itself. A `transaction` is left by its own `commit` or `rollback`, so a loop inside one is not stopped, and neither is recursion through another function.
 - `toUpperCase` and `toLowerCase` only change ASCII letters.
 - Recursion that is too deep ends the program with a message.

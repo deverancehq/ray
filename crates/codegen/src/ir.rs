@@ -37,8 +37,13 @@ impl Module {
     }
 
     /// An immortal `Text` value, as an `i64` constant.
-    /// A `Decimal` literal: an immortal object, as a literal text is.
+    /// A `Decimal` literal: held in the value where the runtime would do so
+    /// (decimal.c), and an immortal object otherwise, as a literal text is.
     pub fn decimal(&mut self, value: i128) -> String {
+        const STEP: i128 = 1_000_000_000_000;
+        if value % STEP == 0 && (-(STEP << 62)..STEP << 62).contains(&value) {
+            return (((value / STEP) as i64) << 1 | 1).to_string();
+        }
         let name = self.global("decimal");
         let (low, high) = (value as i64, (value >> 64) as i64);
         let body = format!("{{ i64, i64, i64 }} {{ i64 -1, i64 {low}, i64 {high} }}, align 8");
@@ -124,7 +129,11 @@ const RETAIN: &str = r#"
 
 define private void @retain(i64 %v) alwaysinline {
   %null = icmp eq i64 %v, 0
-  br i1 %null, label %done, label %check
+  %low = and i64 %v, 1
+  ; an odd value is a Decimal held inline
+  %inline = icmp ne i64 %low, 0
+  %skip = or i1 %null, %inline
+  br i1 %skip, label %done, label %check
 check:
   %p = inttoptr i64 %v to ptr
   %rc = load atomic i64, ptr %p monotonic, align 8

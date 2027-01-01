@@ -1,0 +1,23 @@
+import console
+import process
+
+/// Exact arithmetic on amounts of money, and a list of them.
+function main() uses console, process {
+  rounds = process.arguments().get(0) or "2000000"
+  count = rounds.toInteger() or 0
+  prices: List<Decimal> = [19.99, 0.5, 3.25, 100.0]
+  mutable total: Decimal = 0.0
+  for i in range(0, count) {
+    price = prices[i % 4]
+    total = total + price * 3.0 - 1.25
+    if total > 1000000.0 {
+      total = total - 999999.99
+    }
+  }
+  mutable lines: List<Decimal> = []
+  for i in range(0, count) {
+    lines.push(prices[i % 4] + 0.01)
+  }
+  console.write(total)
+  console.write(lines.sum())
+}

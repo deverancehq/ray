@@ -14,6 +14,7 @@ RUNS = int(os.environ.get("RUNS", "7"))
 INPUTS = {
     "arithmetic": 12345,
     "closures": 2000000,
+    "decimal": 3000000,
     "fib": 35,
     "map": 1,
     "pipeline": 500000,
