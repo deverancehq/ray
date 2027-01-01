@@ -11,7 +11,7 @@ pub struct Symbol<T> {
     pub public: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Scope {
     pub types: HashMap<String, Symbol<usize>>,
     pub functions: HashMap<String, Symbol<usize>>,
@@ -26,6 +26,7 @@ pub enum ModuleRef {
 }
 
 /// A name of `import a.b { name }`.
+#[derive(Clone)]
 pub struct Imported {
     pub target: usize,
     pub span: Span,
@@ -105,7 +106,10 @@ pub struct Generic<'a> {
 /// The fields of a record or a variant as written, and the module they are in.
 pub type Declared<'a> = (usize, &'a [ray_syntax::ast::Field]);
 
+#[derive(Clone)]
 pub struct Env<'a> {
+    /// Set in the copy a thread checks with: what it would have allocated.
+    pub log: Option<crate::body::parallel::Log>,
     pub input: &'a Input,
     /// Modules whose bodies are trusted without checking this run.
     pub unchanged: std::collections::HashSet<usize>,
@@ -200,6 +204,7 @@ pub struct Env<'a> {
 impl<'a> Env<'a> {
     pub fn new(input: &'a Input) -> Self {
         Env {
+            log: None,
             input,
             unchanged: input.unchanged.clone(),
             type_params: HashMap::new(),

@@ -80,6 +80,9 @@ impl FnContext<'_, '_> {
         ray_hir::mark_moves(&mut function);
         let index = self.env.program.functions.len();
         self.env.program.functions.push(function);
+        if let Some(log) = &mut self.env.log {
+            log.lambda(index);
+        }
         let captures = captures
             .iter()
             .map(|&(outer, _)| {

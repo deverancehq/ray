@@ -17,7 +17,7 @@ pub enum SymbolKind {
     TypeParameter,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Symbol {
     pub name: String,
     pub kind: SymbolKind,
@@ -38,7 +38,7 @@ pub struct Occurrence {
 }
 
 /// A call, for signature help and parameter hints.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Call {
     pub span: Span,
     pub label: String,
@@ -64,7 +64,7 @@ pub struct Item {
 /// The name the editor writes at the cursor to ask what fits there.
 pub const CURSOR: &str = "ray__cursor";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Index {
     pub symbols: Vec<Symbol>,
     pub occurrences: Vec<Occurrence>,

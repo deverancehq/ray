@@ -200,16 +200,18 @@ pub fn signature(env: &mut Env, function: usize, types: &[Type]) -> Signature {
 
 /// The function to call for concrete types, queued for checking once.
 pub fn instantiate(env: &mut Env, function: usize, types: &[Type]) -> usize {
-    let info = env.generics[&function].clone();
+    // Only concrete types are ever stored, and most calls repeat one.
+    let key = (function, types.to_vec());
+    if let Some(&id) = env.function_instances.get(&key) {
+        note(env, id, function, types);
+        return id;
+    }
     // Inside another generic function: only the outer instances are compiled.
     let opaque: Vec<usize> = env.generics.values().flat_map(|g| g.params.clone()).collect();
     if types.iter().any(|t| mentions(env, t, &opaque)) {
         return function;
     }
-    let key = (function, types.to_vec());
-    if let Some(id) = env.function_instances.get(&key) {
-        return *id;
-    }
+    let info = env.generics[&function].clone();
     if env.function_instances.len() > MAXIMUM {
         env.report(Diagnostic::error("type", info.ast.name_span, "this generic function expands without end"));
         return function;
@@ -227,5 +229,12 @@ pub fn instantiate(env: &mut Env, function: usize, types: &[Type]) -> usize {
     });
     env.function_instances.insert(key, id);
     env.queue.push((id, function, types.to_vec()));
+    note(env, id, function, types);
     id
+}
+
+fn note(env: &mut Env, id: usize, function: usize, types: &[Type]) {
+    if let Some(log) = &mut env.log {
+        log.instance(id, function, types);
+    }
 }

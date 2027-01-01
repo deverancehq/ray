@@ -8,6 +8,7 @@ use ray_hir::{Block, Expr, ExprKind, Field, Function, Local, Stmt, Type, TypeKin
 use ray_source::{Diagnostic, Span};
 use ray_syntax::ast::{self, ItemKind};
 
+#[derive(Clone)]
 pub struct Method {
     pub name: String,
     pub name_span: Span,
@@ -25,6 +26,7 @@ pub struct Method {
     done: usize,
 }
 
+#[derive(Clone)]
 pub struct Interface {
     pub module: usize,
     pub methods: Vec<Method>,

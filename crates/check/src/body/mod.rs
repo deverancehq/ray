@@ -9,6 +9,7 @@ mod lambda;
 mod matching;
 mod methods;
 mod operators;
+pub(crate) mod parallel;
 mod reflect;
 mod sample;
 mod stmt;
@@ -37,6 +38,7 @@ pub fn check_all(env: &mut Env) {
         }
     }
     crate::refine::prepare(env);
+    let mut checked = parallel::check(env);
     let mut id = 0;
     // Same order as `collect` declared them.
     for (index, module) in input.modules.iter().enumerate() {
@@ -57,7 +59,10 @@ pub fn check_all(env: &mut Env) {
                 } else if f.foreign.is_some() {
                     foreign(env, id, f, signature);
                 } else if !unchanged {
-                    function(env, index, id, f, signature);
+                    match checked.remove(&id) {
+                        Some(found) => found.apply(env, id),
+                        None => function(env, index, id, f, signature),
+                    }
                 } else {
                     let (params, ret, fails) = {
                         let signature = &env.signatures[id];

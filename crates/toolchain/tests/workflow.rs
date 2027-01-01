@@ -289,3 +289,31 @@ fn dynamic_permission_denials_are_typed() {
     assert!(text(&denied).contains("error[permission]"), "{}", text(&denied));
     assert!(text(&denied).contains("no permission to use the file `secret.txt`"), "{}", text(&denied));
 }
+
+/// Lambdas and generic instances are numbered as if checked one by one, and a
+/// body that makes a type is checked in order.
+#[test]
+fn checking_on_threads_gives_the_serial_result() {
+    let sandbox = Sandbox::new("workflow-threads");
+    sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
+    let mut source = String::from(
+        "import console\n\ntype Box<T> { value: T }\n\nfunction same<T>(value: T): T {\n  return value\n}\n\nfunction main() uses console {\n  console.write(total0() + total1() + total2())\n}\n",
+    );
+    for i in 0..3 {
+        source.push_str(&format!(
+            "\nfunction total{i}(): Integer {{\n  boxed = Box(value: same(value: {i}))\n  mutable sum = boxed.value\n  for value in [1, 2].map(v => v * same(value: 10)) {{\n    sum = sum + value\n  }}\n  return sum\n}}\n"
+        ));
+    }
+    sandbox.write("source/main.ray", &source);
+    let threads = [("RAYLINE_PARALLEL_CHECK", "1")];
+    let built = sandbox.rayline_with(".", &["build"], &threads);
+    assert!(built.status.success(), "{}", text(&built));
+    let run = std::process::Command::new(sandbox.path.join("target/ray/release/demo")).output().expect("run");
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "93\n");
+
+    sandbox.write("source/main.ray", &source.replace("return sum", "return missing"));
+    let serial = sandbox.rayline_with(".", &["check"], &[("RAYLINE_JOBS", "1")]);
+    let parallel = sandbox.rayline_with(".", &["check"], &threads);
+    assert!(!parallel.status.success(), "{}", text(&parallel));
+    assert_eq!(text(&serial), text(&parallel));
+}
