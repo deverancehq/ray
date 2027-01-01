@@ -97,6 +97,12 @@ test "a fixed world" with time.fixed(time.Instant(0)), http.fake([http.fakeReply
 test "reversing twice changes nothing" (values: List<Integer>) {
   expect values.reverse().reverse() == values
 }
+
+suite "numbers" {
+  test "adds" {
+    expect 1 + 1 == 2
+  }
+}
 ```
 
 ## types

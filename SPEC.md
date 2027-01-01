@@ -331,6 +331,27 @@ function first<T>(items: List<T>): T? {
 
 Type arguments are inferred. A generic function is checked once, where `T` supports only what every type does (copying, `==`, showing it), and compiled once per set of types.
 
+## Describing records
+
+`reflect.fields<T>()` gives the fields of a record, written out when compiling:
+
+```ray
+import reflect
+
+type Serve {
+  /// Port to listen on.
+  port: Integer = 8080,
+}
+
+for field in reflect.fields<Serve>() {
+  console.write("--{field.name} <{field.kind}>  {field.help}")
+}
+```
+
+A `reflect.Field` has `name`, `kind` (the type as declared), `base` (what it is made of), `optional`, `required`, `default: Text?` (literal ones) and `help` (its `///`). `T` is a record, also inside a generic function, where `text.json<T>()` builds one. Nothing is looked up at run time, and there is no way to call or change things by name.
+
+Type arguments are inferred. They are written, as in `reflect.fields<Serve>()` or `load<User>(path)`, only when no parameter of the function says what they are.
+
 ## Permissions
 
 `uses` declares what a function may touch. Without `uses`, nothing.
@@ -487,6 +508,34 @@ test "adds" {
 
 `expect` takes a condition, or a call followed by `fails Variant`.
 
+### Suites
+
+```ray
+suite "cart" with time.fixed(time.Instant(0)) uses files {
+  test "adds" {
+    expect total([1, 2]) == 3
+  }
+}
+```
+
+A suite gives its name, substitutes and permissions to its tests, which are called `cart: adds`. Suites hold only tests and are not nested. `--only cart` runs all of one.
+
+### When a test fails
+
+The report points at the line and shows what the parts of a comparison were; `a and b` is checked one at a time, and the failing one is marked:
+
+```
+FAIL   cart: adds
+       error: `expect` failed
+         --> source/cart.ray:14:3
+          |
+       14 |   expect total([1, 2]) == 4
+          |   ^^^^^^^^^^^^^^^^^^^^^^^^^
+          = `total([1, 2])` is 3
+```
+
+A test with parameters that fails is tried again with small values, and shows the smallest failing case it found. A test that runs for more than 60 seconds ends the run, naming it; `--timeout n` changes the limit and 0 removes it.
+
 ### Substitutes
 
 The header of a test may put substitutes in place of what it would touch:
@@ -635,6 +684,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 |---|---|---|
 | `console` | `write(value)`, `warn(value)`, `error(value)`, `readLine(): Text?` | `console` |
 | `files` | `read`, `readBytes`, `write(path:, content:)`, `writeBytes`, `append`, `copy(from:, to:)`, `exists`, `isDirectory`, `list`, `createDirectory`, `remove` | `files` |
+| `reflect` | `fields<T>()` | |
 | `paths` | `join(first:, second:)`, `name`, `parent`, `extension`, `isAbsolute` | |
 | `http` | `get(url)`, `post(url:, body:)`, `request(method:, url:, body:, headers:, timeout:)` | `network` |
 | `http` | `serve(address:, port:, handler:)` | `listen` |
