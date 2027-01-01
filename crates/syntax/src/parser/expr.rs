@@ -169,6 +169,7 @@ impl Parser<'_> {
             let value = Expr { span: block.span, kind: ExprKind::Children(Box::new(block)) };
             args.push(Arg { name: Some("children".into()), name_span: None, value, mutable: false });
         }
+        args.shrink_to_fit();
         Ok(args)
     }
 
@@ -364,6 +365,7 @@ impl Parser<'_> {
                 }
             });
         }
+        segments.shrink_to_fit();
         Ok(segments)
     }
 }

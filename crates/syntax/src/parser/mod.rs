@@ -63,6 +63,8 @@ pub fn parse(file: u32, source: &str) -> Parsed {
         diagnostics = unreadable;
     }
     diagnostics.sort_by_key(|d| d.span.start);
+    module.items.shrink_to_fit();
+    module.imports.shrink_to_fit();
     let tokens = parser.tokens;
     Parsed { module, comments, diagnostics, tokens }
 }
@@ -229,6 +231,8 @@ impl Parser<'_> {
                 break;
             }
         }
+        // The tree is kept whole: no room is held that will not be used.
+        items.shrink_to_fit();
         Ok(items)
     }
 

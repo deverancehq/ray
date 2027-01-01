@@ -288,6 +288,7 @@ impl Parser<'_> {
                 break;
             }
         }
+        params.shrink_to_fit();
         Ok(params)
     }
 
@@ -504,6 +505,7 @@ impl Parser<'_> {
             }
         }
         *signature_end = self.previous_span().end;
+        uses.shrink_to_fit();
         Ok(uses)
     }
 }

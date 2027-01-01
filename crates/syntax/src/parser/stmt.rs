@@ -49,6 +49,7 @@ impl Parser<'_> {
             }
         }
         let end = self.expect("}")?;
+        stmts.shrink_to_fit();
         Ok(Block { stmts, span: start.to(end) })
     }
 
@@ -282,6 +283,7 @@ impl Parser<'_> {
                 self.skip_line();
             }
         }
+        arms.shrink_to_fit();
         Ok((subject, arms))
     }
 }
