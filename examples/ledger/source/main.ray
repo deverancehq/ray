@@ -1,0 +1,62 @@
+import console
+import files
+import json
+import math
+import process
+
+import source.csv { parse }
+import source.journal { Journal }
+
+type Row { account: Text, balance: Decimal }
+
+type Report { rows: List<Row>, largest: Row?, tagged: Map<Text, Integer> }
+
+type Failure { message: Text }
+
+function build(path: Text): Report fails Failure uses files("data") {
+  content = files.read(path) or error => fail Failure(message: error.message)
+  mutable journal = Journal()
+  entries = parse(content) or error => {
+    match error {
+      Malformed(line, why) => fail Failure(message: "line {line}: {why}")
+    }
+  }
+  for entry in entries {
+    try journal.post(entry) or error => fail Failure(message: "{error}")
+  }
+  rows = [
+    for account, balance in journal.balances() {
+      Row(account: account.label(), balance: balance)
+    },
+  ]
+  mutable counts: Map<Text, Integer> = {}
+  for tag in journal.entries.flatMap(entry => entry.tags.items()).unique() {
+    counts[tag] = journal.tagged(tag).length
+  }
+  return Report(
+    rows: rows.sortBy(row => row.account),
+    largest: rows.sortBy(row => -math.absolute(row.balance)).first(),
+    tagged: counts,
+  )
+}
+
+function main() uses console, files("data"), process {
+  path = process.arguments().get(0) or "data/journal.csv"
+  report = build(path) or error => {
+    console.error(error.message)
+    process.exit(1)
+  }
+  console.write(json.encode(report))
+  for row in report.rows {
+    console.write("{row.account.padEnd(width: 16, fill: " ")}{row.balance}")
+  }
+}
+
+test "builds a report" with files.temporary({
+  "data/j.csv": "2027-01-01,income:job,asset:bank,100.00,EUR,pay,work\n2027-01-02,asset:bank,expense:food,12.50,EUR,lunch,food;work\n",
+}) uses files("data") {
+  report = try build("data/j.csv")
+  expect report.rows.length == 3
+  expect report.tagged["work"] == 2
+  expect json.encode(report).contains("\"account\":\"asset:bank\",\"balance\":87.5")
+}

@@ -1,0 +1,21 @@
+/// A three letter code, such as `EUR`.
+public type Currency = Text where self.length == 3
+
+public type Money { amount: Decimal, currency: Currency }
+
+public type Mismatch { expected: Currency, found: Currency }
+
+public function plus(money: Money, other: Money): Money fails Mismatch {
+  if money.currency != other.currency {
+    fail Mismatch(expected: money.currency, found: other.currency)
+  }
+  return money.with(amount: money.amount + other.amount)
+}
+
+public function negated(money: Money): Money {
+  return money.with(amount: -money.amount)
+}
+
+public function show(money: Money): Text {
+  return "{money.amount} {money.currency}"
+}

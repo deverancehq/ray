@@ -1,0 +1,118 @@
+import source.lexer { Token }
+
+public type Expression =
+  | Literal(value: Decimal)
+  | Variable(name: Text)
+  | Binary(operator: Text, left: Expression, right: Expression)
+  | Negate(inner: Expression)
+  | Call(name: Text, arguments: List<Expression>)
+  | Assign(name: Text, value: Expression)
+
+public type ParseError { why: Text }
+
+type Cursor { tokens: List<Token>, position: Integer = 0 }
+
+public function parse(tokens: List<Token>): Expression fails ParseError {
+  mutable cursor = Cursor(tokens: tokens)
+  expression = try statement(mutable cursor)
+  if cursor.position < cursor.tokens.length {
+    fail ParseError(why: "unexpected input after the expression")
+  }
+  return expression
+}
+
+function statement(mutable cursor: Cursor): Expression fails ParseError {
+  match cursor.tokens.get(0) {
+    token: Token => {
+      match token {
+        Word(name) => {
+          if symbolAt(cursor, index: 1) == "=" {
+            cursor.position = 2
+            value = try sum(mutable cursor)
+            return Assign(name: name, value: value)
+          }
+        }
+        _ => {}
+      }
+    }
+    none => fail ParseError(why: "empty")
+  }
+  return try sum(mutable cursor)
+}
+
+function symbolAt(cursor: Cursor, index: Integer): Text {
+  token = cursor.tokens.get(index) or return ""
+  return match token {
+    Symbol(text) => text
+    _ => ""
+  }
+}
+
+function accept(mutable cursor: Cursor, symbols: Set<Text>): Text? {
+  found = symbolAt(cursor, index: cursor.position)
+  if not symbols.has(found) {
+    return none
+  }
+  cursor.position = cursor.position + 1
+  return found
+}
+
+function sum(mutable cursor: Cursor): Expression fails ParseError {
+  mutable left = try product(mutable cursor)
+  while true {
+    operator = cursor.accept({ "+", "-" }) or break
+    right = try product(mutable cursor)
+    left = Binary(operator: operator, left: left, right: right)
+  }
+  return left
+}
+
+function product(mutable cursor: Cursor): Expression fails ParseError {
+  mutable left = try unary(mutable cursor)
+  while true {
+    operator = cursor.accept({ "*", "/" }) or break
+    right = try unary(mutable cursor)
+    left = Binary(operator: operator, left: left, right: right)
+  }
+  return left
+}
+
+function unary(mutable cursor: Cursor): Expression fails ParseError {
+  if cursor.accept({ "-" }) != none {
+    return Negate(try unary(mutable cursor))
+  }
+  return try atom(mutable cursor)
+}
+
+function atom(mutable cursor: Cursor): Expression fails ParseError {
+  token = cursor.tokens.get(cursor.position) or fail ParseError(why: "unexpected end")
+  cursor.position = cursor.position + 1
+  match token {
+    Number(value) => return Literal(value)
+    Word(name) => {
+      if cursor.accept({ "(" }) == none {
+        return Variable(name)
+      }
+      mutable arguments: List<Expression> = []
+      if cursor.accept({ ")" }) != none {
+        return Call(name: name, arguments: arguments)
+      }
+      while true {
+        arguments.push(try sum(mutable cursor))
+        separator = cursor.accept({ ",", ")" }) or fail ParseError(why: "missing )")
+        if separator == ")" {
+          break
+        }
+      }
+      return Call(name: name, arguments: arguments)
+    }
+    Symbol(text) => {
+      if text != "(" {
+        fail ParseError(why: "unexpected {text}")
+      }
+      inner = try sum(mutable cursor)
+      _ = cursor.accept({ ")" }) or fail ParseError(why: "missing )")
+      return inner
+    }
+  }
+}

@@ -1,0 +1,75 @@
+import time
+
+import source.money { Money }
+
+public type Account = Asset(name: Text) | Income(name: Text) | Expense(name: Text)
+
+public type Posting { account: Account, money: Money }
+
+public type Entry {
+  at: time.Instant,
+  memo: Text,
+  postings: List<Posting>,
+  tags: Set<Text> = {},
+}
+
+public type Invalid = Unbalanced(memo: Text, off: Decimal) | Mixed(memo: Text) | Empty
+
+public interface Describe {
+  describe(self): Text
+}
+
+public type Journal { entries: List<Entry> = [] } is Describe
+
+public function describe(journal: Journal): Text {
+  return journal.entries.map(entry => "{time.format(entry.at)} {entry.memo}").join("\n")
+}
+
+public function transfer(
+  from: Account,
+  to: Account,
+  money: Money,
+  at: time.Instant,
+  memo: Text = "transfer",
+): Entry {
+  postings = [
+    Posting(account: to, money: money),
+    Posting(account: from, money: money.negated()),
+  ]
+  return Entry(at: at, memo: memo, postings: postings)
+}
+
+/// Adds an entry only when what it moves adds up to nothing.
+public function post(mutable journal: Journal, entry: Entry) fails Invalid {
+  first = entry.postings.first() or fail Empty
+  mutable total = Money(amount: 0.0, currency: first.money.currency)
+  for posting in entry.postings {
+    total = try total.plus(posting.money) or fail Mixed(memo: entry.memo)
+  }
+  if total.amount != 0.0 {
+    fail Unbalanced(memo: entry.memo, off: total.amount)
+  }
+  journal.entries.push(entry)
+}
+
+public function balances(journal: Journal): Map<Account, Decimal> {
+  mutable result: Map<Account, Decimal> = {}
+  for entry in journal.entries {
+    for posting in entry.postings {
+      result[posting.account] = (result.get(posting.account) or 0.0) + posting.money.amount
+    }
+  }
+  return result
+}
+
+public function label(account: Account): Text {
+  return match account {
+    Asset(name) => "asset:{name}"
+    Income(name) => "income:{name}"
+    Expense(name) => "expense:{name}"
+  }
+}
+
+public function tagged(journal: Journal, tag: Text): List<Entry> {
+  return journal.entries.filter(entry => entry.tags.has(tag))
+}

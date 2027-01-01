@@ -1,0 +1,55 @@
+import source.parser { Expression }
+
+public type Function { arity: Integer, body: (List<Decimal>) => Decimal }
+
+public type Machine { variables: Map<Text, Decimal> = {}, functions: Map<Text, Function> }
+
+public type EvalError = Undefined(name: Text) | DivisionByZero | Arity(name: Text, wanted: Integer)
+
+public function machine(): Machine {
+  return Machine(
+    functions: {
+      "max": Function(arity: 2, body: values => values.max() or 0.0),
+      "min": Function(arity: 2, body: values => values.min() or 0.0),
+      "total": Function(arity: -1, body: values => values.sum()),
+    },
+  )
+}
+
+public function evaluate(mutable machine: Machine, expression: Expression): Decimal fails EvalError {
+  match expression {
+    Literal(value) => return value
+    Variable(name) => return machine.variables.get(name) or fail Undefined(name: name)
+    Negate(inner) => return -(try evaluate(mutable machine, inner))
+    Assign(name, value) => {
+      result = try evaluate(mutable machine, value)
+      machine.variables[name] = result
+      return result
+    }
+    Call(name, arguments) => {
+      function_ = machine.functions.get(name) or fail Undefined(name: name)
+      if function_.arity >= 0 and arguments.length != function_.arity {
+        fail Arity(name: name, wanted: function_.arity)
+      }
+      mutable values: List<Decimal> = []
+      for argument in arguments {
+        values.push(try evaluate(mutable machine, argument))
+      }
+      body = function_.body
+      return body(values)
+    }
+    Binary(operator, left, right) => {
+      a = try evaluate(mutable machine, left)
+      b = try evaluate(mutable machine, right)
+      if operator == "/" and b == 0.0 {
+        fail DivisionByZero
+      }
+      return match operator {
+        "+" => a + b
+        "-" => a - b
+        "*" => a * b
+        _ => a / b
+      }
+    }
+  }
+}
