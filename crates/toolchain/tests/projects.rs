@@ -715,3 +715,116 @@ fn a_test_file_is_part_of_its_module() {
     let changed = sandbox.rayline(".", &["test"]);
     assert!(!changed.status.success() && text(&changed).contains("is 4"), "{}", text(&changed));
 }
+
+fn signal(server: &Running, name: &str) {
+    let sent = Command::new("kill").args([name, &server.0.id().to_string()]).status().expect("kill");
+    assert!(sent.success());
+}
+
+#[test]
+fn a_signal_stops_the_server_after_the_requests_in_flight() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let sandbox = Sandbox::new("shutdown");
+    let port = std::net::TcpListener::bind("127.0.0.1:0").expect("port").local_addr().expect("address").port();
+    let source = format!(
+        r#"import console
+import http
+import time
+
+function handle(request: http.Request): http.Reply
+  uses clock
+{{
+  if request.path == "/slow" {{
+    time.sleep(time.seconds(1))
+  }}
+  if request.path == "/stuck" {{
+    time.sleep(time.seconds(60))
+  }}
+  return http.reply(status: 200, body: "done")
+}}
+
+function main() uses console, listen, clock {{
+  match http.serve(address: "127.0.0.1", port: {port}, handler: request => handle(request)) {{
+    _ => console.write("stopped")
+    error: http.Error => console.write(error.message)
+  }}
+}}
+"#
+    );
+    sandbox.write("s.ray", &source);
+    ok(&sandbox, ".", &["build", "s.ray", "-o", "server"]);
+    let start = || {
+        let mut command = Command::new(sandbox.path.join("server"));
+        let server = Running(command.stdout(std::process::Stdio::piped()).spawn().expect("server"));
+        for attempt in 0.. {
+            if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+                break;
+            }
+            assert!(attempt < 100, "the server did not start");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        server
+    };
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(300));
+
+    for name in ["-TERM", "-INT"] {
+        let mut server = start();
+        // A connection kept open with nothing to ask does not hold it back.
+        let mut idle = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        idle.write_all(b"GET / HTTP/1.1\r\n\r\n").expect("send");
+        let slow = std::thread::spawn(move || send(port, "GET /slow HTTP/1.1\r\n\r\n"));
+        pause();
+        let asked = std::time::Instant::now();
+        signal(&server, name);
+        let response = slow.join().expect("request");
+        assert!(response.starts_with("HTTP/1.1 200") && response.ends_with("done"), "{response}");
+        let status = server.0.wait().expect("exit");
+        assert!(status.success() && asked.elapsed().as_secs() < 8, "{status} after {:?}", asked.elapsed());
+        let mut written = String::new();
+        server.0.stdout.take().expect("output").read_to_string(&mut written).expect("read");
+        assert_eq!(written, "stopped\n");
+    }
+
+    // `rayline run` becomes the program, so a signal to it alone is enough.
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rayline"));
+    command.args(["run", "s.ray"]).current_dir(&sandbox.path).env("RAYLINE_CACHE", sandbox.path.join("cache"));
+    let mut server = Running(command.stdout(std::process::Stdio::piped()).spawn().expect("rayline"));
+    for attempt in 0.. {
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            break;
+        }
+        assert!(attempt < 1200, "the server did not start");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    signal(&server, "-INT");
+    assert!(server.0.wait().expect("exit").success());
+    let mut written = String::new();
+    server.0.stdout.take().expect("output").read_to_string(&mut written).expect("read");
+    assert_eq!(written, "stopped\n");
+
+    // A second signal does not wait.
+    let mut server = start();
+    let mut stuck = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    stuck.write_all(b"GET /stuck HTTP/1.1\r\n\r\n").expect("send");
+    pause();
+    let asked = std::time::Instant::now();
+    signal(&server, "-TERM");
+    pause();
+    signal(&server, "-TERM");
+    let status = server.0.wait().expect("exit");
+    assert!(status.signal() == Some(15) && asked.elapsed().as_secs() < 8, "{status}");
+}
+
+#[test]
+fn a_program_without_a_server_keeps_the_default_signals() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let sandbox = Sandbox::new("signals");
+    sandbox.write("w.ray", "import time\n\nfunction main() uses clock {\n  time.sleep(time.seconds(60))\n}\n");
+    ok(&sandbox, ".", &["build", "w.ray", "-o", "waiting"]);
+    let mut program = Running(Command::new(sandbox.path.join("waiting")).spawn().expect("program"));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    signal(&program, "-TERM");
+    assert_eq!(program.0.wait().expect("exit").signal(), Some(15));
+}
