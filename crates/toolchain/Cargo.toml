@@ -16,3 +16,4 @@ ray-lsp.workspace = true
 ray-project.workspace = true
 ray-runtime.workspace = true
 serde_json.workspace = true
+tikv-jemallocator = "0.5"

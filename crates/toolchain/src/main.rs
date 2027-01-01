@@ -115,3 +115,6 @@ fn command_line(args: Vec<String>) -> ExitCode {
         ExitCode::FAILURE
     })
 }
+
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
