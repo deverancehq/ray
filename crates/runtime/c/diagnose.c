@@ -8,6 +8,19 @@
 static Buffer report; /* the diagnostics of the test being run */
 static Buffer notes;  /* `= ...` lines for the next one */
 
+/* The colours of the compiler's messages; `rayline test` asks for them when a
+ * person reads the report in a terminal. */
+const char *ray_paint(const char *code) {
+    static int wanted = -1;
+    if (wanted < 0) wanted = getenv("RAY_TEST_COLOR") != 0;
+    return wanted ? code : "";
+}
+
+#define RED ray_paint("\x1b[1;31m")
+#define BLUE ray_paint("\x1b[1;34m")
+#define BOLD ray_paint("\x1b[1m")
+#define PLAIN ray_paint("\x1b[0m")
+
 void ray_diagnose_reset(void) {
     ray_free(report.data);
     ray_free(notes.data);
@@ -93,8 +106,9 @@ void ray_test_remark(const char *text) {
 void ray_diagnose(const char *message, const char *path, int64_t line, int64_t column, int64_t length) {
     char source[512], head[1024], gutter[32];
     int width = snprintf(gutter, sizeof gutter, "%lld", (long long)line);
-    snprintf(head, sizeof head, "error: %s\n%*s--> %s:%lld", message, width, "", path, (long long)line);
     if (report.len) ray_buffer_str(&report, "\n");
+    snprintf(head, sizeof head, "%serror%s%s: %s%s\n%*s%s-->%s %s:%lld", RED, PLAIN, BOLD, message, PLAIN, width, "",
+             BLUE, PLAIN, path, (long long)line);
     ray_buffer_str(&report, head);
     if (column > 0) {
         snprintf(head, sizeof head, ":%lld", (long long)column);
@@ -107,18 +121,19 @@ void ray_diagnose(const char *message, const char *path, int64_t line, int64_t c
             column = (int64_t)indent + 1;
             length = (int64_t)strlen(source + indent);
         }
-        snprintf(head, sizeof head, "%*s |\n%s | %s\n%*s | %*s", width, "", gutter, source, width, "",
-                 (int)(column - 1), "");
+        snprintf(head, sizeof head, "%*s %s|%s\n%s%s |%s %s\n%*s %s|%s %*s%s", width, "", BLUE, PLAIN, BLUE, gutter,
+                 PLAIN, source, width, "", BLUE, PLAIN, (int)(column - 1), "", RED);
         ray_buffer_str(&report, head);
         for (int64_t i = 0; i < length && i < 200; i++) ray_buffer_str(&report, "^");
+        ray_buffer_str(&report, PLAIN);
         ray_buffer_str(&report, "\n");
     }
     for (size_t at = 0; at < notes.len;) {
         const char *end = memchr(notes.data + at, '\n', notes.len - at);
         size_t n = end ? (size_t)(end - notes.data - at) + 1 : notes.len - at;
-        snprintf(head, sizeof head, "%*s ", width, "");
+        snprintf(head, sizeof head, "%*s %s=%s", width, "", BLUE, PLAIN);
         ray_buffer_str(&report, head);
-        ray_buffer_add(&report, notes.data + at, n);
+        ray_buffer_add(&report, notes.data + at + 1, n - 1); /* after its `=` */
         at += n;
     }
     notes.len = 0;
@@ -127,7 +142,11 @@ void ray_diagnose(const char *message, const char *path, int64_t line, int64_t c
 
 /* What holds for the whole failure, such as the generated case. */
 void ray_diagnose_footer(const char *line) {
-    ray_buffer_str(&report, "  = ");
+    ray_buffer_str(&report, "  ");
+    ray_buffer_str(&report, BLUE);
+    ray_buffer_str(&report, "=");
+    ray_buffer_str(&report, PLAIN);
+    ray_buffer_str(&report, " ");
     ray_buffer_str(&report, line);
     ray_buffer_str(&report, "\n");
 }

@@ -159,6 +159,7 @@ void ray_diagnose_footer(const char *line);
 bool ray_test_failed(void);
 /* What a failed test says (diagnose.c). */
 void ray_diagnose_reset(void);
+const char *ray_paint(const char *code);
 const char *ray_diagnose_text(size_t *length);
 Buffer ray_diagnose_take(void);
 void ray_diagnose_put(Buffer kept);

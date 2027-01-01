@@ -234,7 +234,10 @@ static void deadline(const char *name) {
     plain[n] = 0;
     const char *format = test_report_file()
         ? "{\"name\":\"%s\",\"status\":\"failed\",\"message\":\"error: the test ran for more than %u s\"}\n"
-        : "FAIL   %s\n       error: the test ran for more than %u s\n"
+        : ray_paint("x")[0]
+          ? "\x1b[1;31mFAIL\x1b[0m   %s\n       \x1b[1;31merror\x1b[0m\x1b[1m: the test ran for more than %u s\x1b[0m\n"
+          "         = the run stops here; `rayline test --timeout n` changes the limit\n"
+          : "FAIL   %s\n       error: the test ran for more than %u s\n"
           "         = the run stops here; `rayline test --timeout n` changes the limit\n";
     snprintf(deadline_message, sizeof deadline_message, format, plain, seconds);
     signal(SIGALRM, expired);
@@ -293,7 +296,7 @@ void ray_test_run(const char *name, int64_t (*run)(void)) {
 static void print_failure(void) {
     size_t length;
     const char *text = ray_diagnose_text(&length);
-    printf("FAIL   %s\n", current);
+    printf("%sFAIL%s   %s\n", ray_paint("\x1b[1;31m"), ray_paint("\x1b[0m"), current);
     for (size_t at = 0; at < length;) {
         const char *end = memchr(text + at, '\n', length - at);
         size_t n = end ? (size_t)(end - text - at) : length - at;
@@ -317,7 +320,7 @@ void ray_test_end(void) {
     } else if (current_failed) {
         print_failure();
     } else {
-        printf("ok     %s\n", current);
+        printf("%sok%s     %s\n", ray_paint("\x1b[32m"), ray_paint("\x1b[0m"), current);
     }
     const char *results = test_results_file();
     if (results && !(path && strcmp(results, path) == 0)) {

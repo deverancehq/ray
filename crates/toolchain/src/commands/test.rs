@@ -1,6 +1,7 @@
 use ray_compiler::{compile, open, Entry, Profile};
 use ray_project::test_cache::{self, TestInfo};
 use serde_json::{json, Value};
+use std::io::IsTerminal;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -152,6 +153,11 @@ fn cached_names(considered: &[&TestInfo], cached: &[bool]) -> Vec<String> {
 }
 
 /// Adds cached lines before the runtime summary without changing anything else.
+fn cached_line(name: &str) -> String {
+    let ok = if std::env::var_os("RAY_TEST_COLOR").is_some() { "\x1b[32mok\x1b[0m" } else { "ok" };
+    format!("{ok}     {name} (cached)\n")
+}
+
 fn merge_human(output: &str, cached: &[String]) -> String {
     if cached.is_empty() {
         return output.to_string();
@@ -160,7 +166,7 @@ fn merge_human(output: &str, cached: &[String]) -> String {
     let Some(at) = trimmed.rfind('\n') else {
         let mut merged = String::new();
         for name in cached {
-            merged.push_str(&format!("ok     {name} (cached)\n"));
+            merged.push_str(&cached_line(name));
         }
         merged.push('\n');
         merged.push_str(&format!("{trimmed}, {} cached\n", cached.len()));
@@ -175,7 +181,7 @@ fn merge_human(output: &str, cached: &[String]) -> String {
     let mut merged = String::new();
     merged.push_str(before);
     for name in cached {
-        merged.push_str(&format!("ok     {name} (cached)\n"));
+        merged.push_str(&cached_line(name));
     }
     merged.push('\n');
     merged.push_str(&summary);
@@ -191,6 +197,13 @@ fn selects(wanted: &str, name: &str) -> bool {
 pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let options = parse(args)?;
     let recipe = test_cache::recipe();
+    // Read by the test binary, and by the lines added for cached tests.
+    let colour = !options.json && std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    if colour {
+        std::env::set_var("RAY_TEST_COLOR", "1");
+    } else {
+        std::env::remove_var("RAY_TEST_COLOR");
+    }
     let no_cache = options.no_cache || std::env::var_os("RAYLINE_NO_CACHE").is_some();
     let mut prepared = None;
     if options.file.is_none() && options.only.is_empty() && !options.all && !no_cache {
