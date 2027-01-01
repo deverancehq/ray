@@ -269,17 +269,23 @@ static void *change_chunks(void *argument) {
     Group *outer = current;
     current = &c->group;
     void *code = (void *)(intptr_t)PTR(Record, c->closure)->fields[0];
-    jmp_buf back, *recovery = ray_recovery;
-    if (c->group.recovers) {
-        if (setjmp(back)) {
-            panicked(&c->group);
-            ray_recovery = recovery;
-            current = outer;
-            return 0;
-        }
-        ray_recovery = &back;
+    jmp_buf back, stop, *recovery = ray_recovery, *outer_stop = abandon_to;
+    RayFrame *mark = abandon_mark;
+    int shield = ray_shielded;
+    abandon_to = &stop;
+    abandon_mark = ray_frames;
+    ray_shielded = c->group.shield;
+    /* Volatile: read after a `longjmp` back here. */
+    volatile Val chunk = 0;
+    if (c->group.recovers && setjmp(back)) {
+        panicked(&c->group);
+        goto done;
     }
-    Val chunk = 0;
+    if (setjmp(stop)) {
+        __atomic_store_n(&c->group.abandoned, 1, __ATOMIC_RELAXED);
+        goto done;
+    }
+    if (c->group.recovers) ray_recovery = &back;
     while (!__atomic_load_n(&c->group.cancelled, __ATOMIC_RELAXED)) {
         int64_t i = __atomic_fetch_add(&c->next, 1, __ATOMIC_RELAXED);
         if (i >= c->count) break;
@@ -296,8 +302,12 @@ static void *change_chunks(void *argument) {
         if (PTR(Text, chunk)->len != n) ray_panic("a chunk cannot change its length", c->at);
         memcpy(from, PTR(Text, chunk)->data, (size_t)n);
     }
+done:
     if (chunk) ray_release(chunk, &ray_type_text);
     ray_recovery = recovery;
+    abandon_to = outer_stop;
+    abandon_mark = mark;
+    ray_shielded = shield;
     current = outer;
     return 0;
 }
@@ -309,7 +319,7 @@ Val ray_bytes_parallelChunks(Val slot, int64_t size, Val closure, const char *at
     int64_t len = PTR(Text, *variable)->len;
     if (!len) return 0;
     ray_unique(variable, &type);
-    Chunks chunks = { { .parent = current, .first_failure = -1, .recovers = ray_recovery != 0 },
+    Chunks chunks = { { .parent = current, .first_failure = -1, .recovers = ray_recovery != 0, .shield = ray_shielded },
                       PTR(Text, *variable)->data, len, size, len / size + (len % size != 0), 0, closure, at };
     ray_start_threads();
     int64_t limit = parallel_limit(WORKERS);
@@ -320,6 +330,8 @@ Val ray_bytes_parallelChunks(Val slot, int64_t size, Val closure, const char *at
     if (!started) change_chunks(&chunks); /* out of threads: do it here */
     for (int64_t i = 0; i < started; i++) pthread_join(threads[i], 0);
     __atomic_sub_fetch(&ray_running, (int)wanted - 1, __ATOMIC_SEQ_CST);
+    finished(&chunks.group);
     if (chunks.group.panicked) ray_panic("a task of this buffer panicked", at);
+    if (chunks.group.abandoned) ray_checkpoint(); /* does not return: this task is cancelled too */
     return 0;
 }
