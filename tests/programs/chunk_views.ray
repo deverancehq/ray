@@ -1,0 +1,56 @@
+// A chunk is a view of the buffer: everything that reads `Bytes` must read
+// through it, and what keeps it must get a copy.
+import bytes
+import channels
+import console
+import crypto
+import json
+
+function reads(chunk: Bytes): Text {
+  owned = bytes.of(chunk.toText() or "?")
+  same = chunk == owned and crypto.equal(chunk, owned)
+  joined = bytes.join(chunk, chunk.slice(0, 2))
+  return "{same} {chunk.toHex()} {chunk.at(0) or 0} {joined.toHex()} {chunk} {json.encode(chunk)} {crypto.sha256(chunk) == crypto.sha256(owned)}"
+}
+
+function main() uses console {
+  mutable data = bytes.of("abcdefghij")
+  seen = channels.channel<Text>(8)
+  data.parallelChunks(4, (chunk, i) => {
+    seen.send("{i} {reads(chunk)}")
+  })
+  lines = [(seen.receive() or ""), (seen.receive() or ""), (seen.receive() or "")]
+  for line in lines.sort() {
+    console.write(line)
+  }
+
+  // Sent, then changed: the receiver keeps what was sent.
+  kept = channels.channel<Bytes>(8)
+  data.parallelChunks(5, (chunk, i) => {
+    kept.send(chunk)
+    chunk.fill(from: 0, to: 1, value: 65 + i)
+  })
+  first = kept.receive() or bytes.of("")
+  second = kept.receive() or bytes.of("")
+  console.write("{first.length() + second.length()} {data.toText() or "?"}")
+  console.write(
+    "{(first.toText() or "?").toLowerCase() == (first.toText() or "!")} {(second.toText() or "?").toLowerCase() == (second.toText() or "!")}",
+  )
+
+  // A copy made by the task, and a buffer of the chunk changed in parallel.
+  data.parallelChunks(5, (chunk, i) => {
+    mutable before = chunk
+    chunk.fill(from: 1, to: 2, value: 48 + i)
+    before.fill(from: 2, to: 3, value: 33)
+    chunk.copyFrom(before, from: 2, to: 3, offset: 2)
+  })
+  console.write(data.toText() or "?")
+
+  data.parallelChunks(5, (chunk, i) => {
+    chunk.parallelChunks(2, (inner, j) => {
+      inner.fill(from: 0, to: 1, value: 48 + j)
+    })
+    chunk.fill(from: 4, to: 5, value: 46)
+  })
+  console.write(data.toText() or "?")
+}

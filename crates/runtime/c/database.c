@@ -18,7 +18,7 @@ static bool cell_of(Val v, const RayType *t, Cell *cell) {
     case K_TEXT:
     case K_BYTES:
         cell->kind = t->kind == K_TEXT ? CELL_TEXT : CELL_BYTES;
-        cell->data = PTR(Text, v)->data;
+        cell->data = ray_data(PTR(Text, v));
         cell->length = (size_t)PTR(Text, v)->len;
         return true;
     case K_OPTIONAL:

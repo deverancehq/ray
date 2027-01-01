@@ -263,6 +263,31 @@ typedef struct {
     const char *at;
 } Chunks;
 
+/* The view the running task of this thread was handed, while nothing else can see it. */
+static _Thread_local Text *viewing;
+
+void ray_chunk_keep(void) {
+    Text *t = viewing;
+    if (!t) return;
+    viewing = 0;
+    const char *from = ray_data(t);
+    memcpy(t->data, from, (size_t)t->len);
+    t->data[t->len] = 0;
+    t->cursor = 0;
+}
+
+void ray_chunk_gone(const Text *t) {
+    if (viewing == t) viewing = 0;
+}
+
+/* A view of `n` bytes, with room to become a copy of them. */
+static Val view_of(int64_t n) {
+    size_t room = (size_t)n < sizeof(char *) ? sizeof(char *) : (size_t)n;
+    Text *t = ray_alloc(sizeof(Text) + room + 1);
+    *t = (Text){ .rc = 1, .len = n, .cursor = RAY_VIEW };
+    return (Val)(intptr_t)t;
+}
+
 static void *change_chunks(void *argument) {
     Chunks *c = argument;
     ray_guard_stack();
@@ -291,16 +316,21 @@ static void *change_chunks(void *argument) {
         if (i >= c->count) break;
         char *from = c->data + i * c->size;
         int64_t n = c->len - i * c->size < c->size ? c->len - i * c->size : c->size;
-        /* Not the last one if the task kept it, or put other bytes in its place. */
-        if (chunk && PTR(Text, chunk)->len == n && __atomic_load_n(PTR(int64_t, chunk), __ATOMIC_ACQUIRE) == 1) {
-            memcpy(PTR(Text, chunk)->data, from, (size_t)n);
-        } else {
+        /* The chunk is a view, used again unless the task kept or replaced it. */
+        if (!chunk || PTR(Text, chunk)->cursor != RAY_VIEW || PTR(Text, chunk)->len != n ||
+            __atomic_load_n(PTR(int64_t, chunk), __ATOMIC_ACQUIRE) != 1) {
             if (chunk) ray_release(chunk, &ray_type_text);
-            chunk = ray_text(from, n);
+            chunk = view_of(n);
         }
+        memcpy(PTR(Text, chunk)->data, &from, sizeof from);
+        viewing = PTR(Text, chunk);
         ((Val (*)(Val, Val, Val))code)(c->closure, (Val)(intptr_t)&chunk, i);
+        if (__atomic_load_n(PTR(int64_t, chunk), __ATOMIC_ACQUIRE) != 1) ray_chunk_keep();
+        viewing = 0;
         if (PTR(Text, chunk)->len != n) ray_panic("a chunk cannot change its length", c->at);
-        memcpy(from, PTR(Text, chunk)->data, (size_t)n);
+        /* Only when the task was given a copy of its own, or other bytes. */
+        char *result = ray_data(PTR(Text, chunk));
+        if (result != from) memmove(from, result, (size_t)n);
     }
 done:
     if (chunk) ray_release(chunk, &ray_type_text);
@@ -319,9 +349,9 @@ Val ray_bytes_parallelChunks(Val slot, int64_t size, Val closure, const char *at
     int64_t len = PTR(Text, *variable)->len;
     if (!len) return 0;
     ray_unique(variable, &type);
-    Chunks chunks = { { .parent = current, .first_failure = -1, .recovers = ray_recovery != 0, .shield = ray_shielded },
-                      PTR(Text, *variable)->data, len, size, len / size + (len % size != 0), 0, closure, at };
     ray_start_threads();
+    Chunks chunks = { { .parent = current, .first_failure = -1, .recovers = ray_recovery != 0, .shield = ray_shielded },
+                      ray_data(PTR(Text, *variable)), len, size, len / size + (len % size != 0), 0, closure, at };
     int64_t limit = parallel_limit(WORKERS);
     pthread_t threads[WORKERS];
     int64_t wanted = chunks.count < limit ? chunks.count : limit, started = 0;

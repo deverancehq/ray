@@ -49,7 +49,7 @@ Val ray_bytes_fromHex(Val text) {
 
 Val ray_bytes_toHex(Val data) {
     Buffer b = {0};
-    ray_buffer_hex(&b, B(data)->data, (size_t)B(data)->len);
+    ray_buffer_hex(&b, ray_data(B(data)), (size_t)B(data)->len);
     return ray_buffer_text(&b);
 }
 
@@ -77,28 +77,28 @@ bool ray_utf8(const char *bytes, int64_t n) {
 }
 
 Val ray_bytes_toText(Val data) {
-    if (!ray_utf8(B(data)->data, B(data)->len)) return 0;
-    return ray_box(ray_text(B(data)->data, B(data)->len));
+    if (!ray_utf8(ray_data(B(data)), B(data)->len)) return 0;
+    return ray_box(ray_text(ray_data(B(data)), B(data)->len));
 }
 
 int64_t ray_bytes_length(Val data) { return B(data)->len; }
 
 Val ray_bytes_at(Val data, int64_t position) {
     if (position < 0 || position >= B(data)->len) return 0;
-    return ray_box((unsigned char)B(data)->data[position]);
+    return ray_box((unsigned char)ray_data(B(data))[position]);
 }
 
 Val ray_bytes_slice(Val data, int64_t from, int64_t to) {
     if (from < 0) from = 0;
     if (to > B(data)->len) to = B(data)->len;
     if (to <= from) return ray_text("", 0);
-    return ray_text(B(data)->data + from, to - from);
+    return ray_text(ray_data(B(data)) + from, to - from);
 }
 
 Val ray_bytes_join(Val first, Val second) {
     Buffer b = {0};
-    ray_buffer_add(&b, B(first)->data, (size_t)B(first)->len);
-    ray_buffer_add(&b, B(second)->data, (size_t)B(second)->len);
+    ray_buffer_add(&b, ray_data(B(first)), (size_t)B(first)->len);
+    ray_buffer_add(&b, ray_data(B(second)), (size_t)B(second)->len);
     return ray_buffer_text(&b);
 }
 
@@ -116,7 +116,7 @@ Val ray_bytes_zeroed(int64_t size, const char *at) {
 
 static const char *reading(Val data, int64_t offset, int64_t width, const char *at) {
     if (offset < 0 || offset > B(data)->len - width) ray_panic("offset out of range", at);
-    return B(data)->data + offset;
+    return ray_data(B(data)) + offset;
 }
 
 /* `slot` is the caller's variable: it gets its own copy if the bytes are shared. */
@@ -125,7 +125,7 @@ static char *writing(Val slot, int64_t from, int64_t to, const char *at) {
     Val *variable = (Val *)(intptr_t)slot;
     if (from < 0 || to < from || to > B(*variable)->len) ray_panic("offset out of range", at);
     ray_unique(variable, &type);
-    return B(*variable)->data + from;
+    return ray_data(B(*variable)) + from;
 }
 
 static void put(Val slot, int64_t offset, const void *value, int64_t width, const char *at) {
@@ -217,6 +217,6 @@ Val ray_bytes_copyFrom(Val slot, Val source, int64_t from, int64_t to, int64_t o
     if (from < 0 || to < from || to > B(source)->len) ray_panic("offset out of range", at);
     if (offset > INT64_MAX - (to - from)) ray_panic("offset out of range", at);
     char *out = writing(slot, offset, offset + (to - from), at);
-    memmove(out, B(source)->data + from, (size_t)(to - from));
+    memmove(out, ray_data(B(source)) + from, (size_t)(to - from));
     return 0;
 }

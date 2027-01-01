@@ -274,7 +274,7 @@ static Val send_message(Val socket, int kind, Val message, Val *error) {
     Socket *s = PTR(Socket, socket);
     Text *text = PTR(Text, message);
     if (__atomic_load_n(&s->closed, __ATOMIC_SEQ_CST)) return ray_error("the socket is closed", error);
-    if (!send_frame(s, kind, text->data, (size_t)text->len)) return ray_error("could not send", error);
+    if (!send_frame(s, kind, ray_data(text), (size_t)text->len)) return ray_error("could not send", error);
     return 0;
 }
 

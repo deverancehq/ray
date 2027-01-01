@@ -23,7 +23,7 @@ static void encode(Buffer *b, Val v, const RayType *t) {
     case K_FUNCTION: ray_buffer_str(b, "null"); break;
     case K_BYTES:
         ray_buffer_str(b, "\"");
-        ray_buffer_hex(b, PTR(Text, v)->data, (size_t)PTR(Text, v)->len);
+        ray_buffer_hex(b, ray_data(PTR(Text, v)), (size_t)PTR(Text, v)->len);
         ray_buffer_str(b, "\"");
         break;
     case K_TEXT: ray_buffer_quoted(b, PTR(Text, v)->data, (size_t)PTR(Text, v)->len); break;

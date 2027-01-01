@@ -354,7 +354,7 @@ static const char *await(Connection *c) {
 Val ray_net_send(Val connection, Val data, Val *error) {
     Connection *c = PTR(Connection, connection);
     if (closed(c)) return ray_error("the connection is closed", error);
-    const char *at = PTR(Text, data)->data;
+    const char *at = ray_data(PTR(Text, data));
     size_t left = (size_t)PTR(Text, data)->len;
     while (left) {
         if (ray_cancelled()) return ray_error("cancelled: another task failed", error);
@@ -605,9 +605,9 @@ Val ray_net_sendTo(Val socket, Val data, Val host, int64_t port, const char *con
         struct sockaddr_in6 to = { .sin6_family = AF_INET6, .sin6_port = from->sin_port };
         to.sin6_addr.s6_addr[10] = to.sin6_addr.s6_addr[11] = 0xFF;
         memcpy(&to.sin6_addr.s6_addr[12], &from->sin_addr, 4);
-        sent = sendto(fd, PTR(Text, data)->data, (size_t)PTR(Text, data)->len, MSG_NOSIGNAL, (struct sockaddr *)&to, sizeof to);
+        sent = sendto(fd, ray_data(PTR(Text, data)), (size_t)PTR(Text, data)->len, MSG_NOSIGNAL, (struct sockaddr *)&to, sizeof to);
     } else if (chosen) {
-        sent = sendto(fd, PTR(Text, data)->data, (size_t)PTR(Text, data)->len, MSG_NOSIGNAL, chosen->ai_addr, chosen->ai_addrlen);
+        sent = sendto(fd, ray_data(PTR(Text, data)), (size_t)PTR(Text, data)->len, MSG_NOSIGNAL, chosen->ai_addr, chosen->ai_addrlen);
     }
     int failed = errno;
     freeaddrinfo(found);

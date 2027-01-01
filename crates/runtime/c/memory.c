@@ -132,6 +132,7 @@ __attribute__((destructor)) static void report_costs(void) { ray_cost_report(); 
 
 /* Written only by the first thread creator: later ones must not race readers. */
 void ray_start_threads(void) {
+    ray_chunk_keep(); /* a new thread may be handed it */
     if (!ray_threaded) ray_threaded = true;
 }
 
@@ -171,6 +172,7 @@ static void release_fields(Val *fields, const RayVariant *variant) {
 static void destroy(Val v, const RayType *t) {
     switch (t->kind) {
     case K_HANDLE: PTR(Handle, v)->close(PTR(Handle, v)); break;
+    case K_BYTES:
     case K_TEXT: ray_text_forget(PTR(Text, v)); break;
     case K_LIST: {
         List *l = PTR(List, v);
@@ -273,7 +275,7 @@ static Val duplicate(Val v, const RayType *t) {
         }
         return out;
     }
-    case K_BYTES: return ray_text(PTR(Text, v)->data, PTR(Text, v)->len);
+    case K_BYTES: return ray_text(ray_data(PTR(Text, v)), PTR(Text, v)->len);
     default: ray_panic("this value cannot be copied", "");
     }
 }

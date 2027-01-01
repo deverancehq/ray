@@ -22,7 +22,7 @@ int64_t ray_equals(Val a, Val b, const RayType *t) {
     case K_FLOAT: { double x, y; memcpy(&x, &a, 8); memcpy(&y, &b, 8); return x == y; }
     case K_DECIMAL: return ray_decimal_value(a) == ray_decimal_value(b);
     case K_BYTES:
-    case K_TEXT: return PTR(Text, a)->len == PTR(Text, b)->len && !memcmp(PTR(Text, a)->data, PTR(Text, b)->data, (size_t)PTR(Text, a)->len);
+    case K_TEXT: return PTR(Text, a)->len == PTR(Text, b)->len && !memcmp(ray_data(PTR(Text, a)), ray_data(PTR(Text, b)), (size_t)PTR(Text, a)->len);
     case K_LIST: {
         List *x = PTR(List, a), *y = PTR(List, b);
         if (x->len != y->len) return 0;
@@ -105,7 +105,7 @@ static void show(Buffer *b, Val v, const RayType *t, bool nested) {
     case K_HANDLE: ray_buffer_str(b, t->name); break;
     case K_BYTES: {
         ray_buffer_str(b, "Bytes(");
-        ray_buffer_hex(b, PTR(Text, v)->data, (size_t)PTR(Text, v)->len);
+        ray_buffer_hex(b, ray_data(PTR(Text, v)), (size_t)PTR(Text, v)->len);
         ray_buffer_str(b, ")");
         break;
     }
