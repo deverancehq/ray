@@ -3,7 +3,7 @@ use super::context::FnContext;
 use super::expr::{node, unknown};
 use super::stmt::grouped;
 use crate::types::{self, repr};
-use ray_hir::{Builtin, Expr, ExprKind, Field, Place, Stmt, Type, TypeKind};
+use ray_hir::{Builtin, CType, Expr, ExprKind, Field, Place, Stmt, Type, TypeKind};
 use ray_source::{Diagnostic, Span};
 use ray_syntax::ast;
 
@@ -18,6 +18,17 @@ fn signature(receiver: &Type, name: &str) -> Option<Method> {
     use Type::{Boolean, Integer, Text};
     let optional = |t: Type| Type::Optional(Box::new(t));
     Some(match (receiver, name) {
+        (Type::Pointer(to), _) => match (&**to, name) {
+            (CType::Function(_), "release") => (B::Release, vec![], Type::Unit),
+            (CType::Function(_), _) => return None,
+            (_, "free") => (B::PointerFree, vec![], Type::Unit),
+            // Nothing says how large these are, or what is in them.
+            (CType::Unit | CType::Opaque(_), _) => return None,
+            (to, "read") => (B::PointerRead, vec![], to.ray()),
+            (to, "write") => (B::PointerWrite, vec![("value", to.ray())], Type::Unit),
+            (_, "at") => (B::PointerAt, vec![("index", Integer)], receiver.clone()),
+            _ => return None,
+        },
         (Integer | Type::Decimal | Type::Float | Boolean, "toString") => (B::ToText, vec![], Text),
         (Text, "contains") => (B::TextContains, vec![("part", Text)], Boolean),
         (Text, "startsWith") => (B::TextStartsWith, vec![("prefix", Text)], Boolean),
@@ -66,6 +77,11 @@ impl FnContext<'_, '_> {
             "toFloat",
             "repeat",
             "indexOf",
+            "read",
+            "write",
+            "at",
+            "free",
+            "release",
             "get",
             "join",
             "sort",
@@ -317,6 +333,9 @@ impl FnContext<'_, '_> {
             self.env.report(d);
             return unknown(span);
         };
+        if matches!(base, Type::Pointer(_)) {
+            self.require(crate::env::Perm { name: "ffi".into(), host: None }, span);
+        }
         let params: Vec<(String, Type)> = params.into_iter().map(|(n, t)| (n.to_string(), t)).collect();
         if self.env.index.is_some() {
             let shown: Vec<String> = params.iter().map(|(n, t)| format!("{n}: {}", self.env.type_name(t))).collect();

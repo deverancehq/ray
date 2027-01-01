@@ -268,13 +268,111 @@ fn foreign_functions_call_c_and_need_the_ffi_permission() {
     assert!(!denied.status.success());
     assert!(text(&denied).contains("missing permission `ffi`"), "{}", text(&denied));
 
-    sandbox.write(
-        "badtype.ray",
-        "foreign function bad(value: List<Integer>): Integer from \"c\"\n\nfunction main() {\n}\n",
-    );
+    sandbox.write("badtype.ray", "foreign function bad(value: Decimal): Integer from \"c\"\n\nfunction main() {\n}\n");
     let bad = sandbox.rayline(".", &["check", "badtype.ray"]);
     assert!(!bad.status.success());
     assert!(text(&bad).contains("cannot cross the foreign boundary"), "{}", text(&bad));
+}
+
+/// What cannot cross, and a callback C must not make, stop the program.
+#[test]
+fn the_c_boundary_stops_the_program_instead_of_corrupting_it() {
+    let sandbox = Sandbox::new("workflow-ffi-stops");
+    sandbox.write(
+        "stops.c",
+        r#"
+#include <pthread.h>
+#include <stdint.h>
+typedef void (*listener)(uint32_t, void *);
+static listener stored;
+static void *stored_data;
+void listen_for(listener f, void *data) { stored = f; stored_data = data; }
+void emit(uint32_t value) { stored(value, stored_data); }
+static void *run(void *value) { emit(*(uint32_t *)value); return 0; }
+void emit_elsewhere(uint32_t value) {
+    pthread_t thread;
+    pthread_create(&thread, 0, run, &value);
+    pthread_join(thread, 0);
+}
+int8_t same(int8_t v) { return v; }
+uint64_t huge(void) { return UINT64_MAX; }
+const char *nothing(void) { return 0; }
+"#,
+    );
+    let library = sandbox.path.join("libstops.so");
+    let built = std::process::Command::new("clang")
+        .args(["-shared", "-fPIC", "-pthread", "-o"])
+        .arg(&library)
+        .arg(sandbox.path.join("stops.c"))
+        .status()
+        .expect("run clang");
+    assert!(built.success());
+    sandbox.write(
+        "stops.ray",
+        r#"import console
+import ffi
+import process
+
+foreign function same(value: Signed8): Signed8 from "./libstops.so"
+
+foreign function huge(): Unsigned64 from "./libstops.so"
+
+foreign function nothing(): Text from "./libstops.so"
+
+foreign function listen(listener: Retained<(Unsigned32, UserData) => Unit>, data: UserData)
+  from "./libstops.so" as "listen_for"
+
+foreign function emit(value: Unsigned32) from "./libstops.so"
+
+foreign function emitElsewhere(value: Unsigned32) from "./libstops.so" as "emit_elsewhere"
+
+function main() uses console, ffi, process {
+  case = process.arguments().get(0) or ""
+  registration = ffi.retain((value: Integer) => {
+    items = [1]
+    console.write(items[value])
+  })
+  listen(registration)
+  console.write("ready")
+  if case == "range" {
+    console.write(same(128))
+  }
+  if case == "unsigned" {
+    console.write(huge())
+  }
+  if case == "null" {
+    console.write(nothing())
+  }
+  if case == "panic" {
+    emit(7)
+  }
+  if case == "thread" {
+    emitElsewhere(0)
+  }
+  registration.release()
+  if case == "released" {
+    emit(0)
+  }
+  if case == "twice" {
+    registration.release()
+  }
+}
+"#,
+    );
+    for (case, message) in [
+        ("range", "does not fit the C integer"),
+        ("unsigned", "does not fit Integer"),
+        ("null", "null Text"),
+        ("panic", "index out of range"),
+        ("thread", "a thread other than the one that registered it"),
+        ("released", "after its release"),
+        ("twice", "after its release"),
+    ] {
+        let ran = sandbox.rayline(".", &["run", "stops.ray", "--", case]);
+        assert_eq!(ran.status.code(), Some(101), "{case}: {}", text(&ran));
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "ready\n", "{case}");
+        assert!(text(&ran).contains(message), "{case}: {}", text(&ran));
+    }
 }
 
 #[test]

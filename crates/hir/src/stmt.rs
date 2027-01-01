@@ -157,6 +157,8 @@ pub struct Program {
     pub defaults: std::collections::HashMap<(usize, usize, usize), usize>,
     /// C libraries named by `foreign function` declarations.
     pub links: Vec<String>,
+    /// The C types of the fields of each `foreign type` with a layout.
+    pub layouts: std::collections::BTreeMap<usize, Vec<super::types::CType>>,
     /// Refined type to the function that says whether a value holds it.
     pub refined: std::collections::HashMap<usize, usize>,
     /// Unions written in JSON as the value alone, without `kind`.

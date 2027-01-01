@@ -7,6 +7,7 @@ pub struct Module {
     globals: String,
     functions: String,
     declarations: BTreeSet<String>,
+    foreign: BTreeSet<String>,
     texts: HashMap<String, String>,
     cstrings: HashMap<String, String>,
     next_global: usize,
@@ -99,6 +100,13 @@ impl Module {
 
     pub fn declare(&mut self, declaration: String) {
         self.declarations.insert(declaration);
+    }
+
+    /// One declaration per C symbol: every call says its own types.
+    pub fn declare_foreign(&mut self, symbol: &str, declaration: String) {
+        if self.foreign.insert(symbol.to_string()) {
+            self.declare(declaration);
+        }
     }
 
     /// The numbers of the `@ray.N` functions named so far. A literal text may

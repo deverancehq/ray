@@ -1,0 +1,45 @@
+import ffi
+
+foreign type Handle
+
+foreign type Node { next: Node, name: Text }
+
+foreign function byValue(): Node from "c"
+
+foreign function opaque(handle: Handle) from "c"
+
+foreign function narrow(value: Signed32?) from "c"
+
+foreign function text(mutable value: Text) from "c"
+
+foreign function unknown(value: Decimal) from "c"
+
+foreign function twice(
+  first: (UserData) => Unit,
+  second: (UserData) => Unit,
+  data: UserData,
+) from "c"
+
+foreign function lost(visit: (Signed32) => Unit) from "c"
+
+foreign function failing(visit: (UserData) => Unit fails Text, data: UserData) from "c"
+
+foreign function length(count: Float = other.length) from "c"
+
+foreign function call(value: Integer) from address
+
+function count(value: Signed32): Integer {
+  return 0
+}
+
+function missing() {
+  _ = ffi.allocate<Integer>()
+}
+
+function main() uses ffi {
+  _ = ffi.allocate()
+  _ = ffi.allocate<Handle>()
+  _ = ffi.retain(3)
+  pointer = ffi.allocate<Pointer<Handle>>()
+  pointer.read().read()
+}
