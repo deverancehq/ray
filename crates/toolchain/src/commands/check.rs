@@ -63,7 +63,8 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
             Some(_) => Vec::new(),
             None => check_tasks(&target, &diagnostics, strict)?,
         };
-        if let Some(cache) = &cache {
+        // Syntax errors stop the checker before any module has passed.
+        if let Some(cache) = cache.as_ref().filter(|_| target.loaded.diagnostics.is_empty()) {
             cache.save(&failed_modules(&target, &diagnostics));
         }
         let input = &target.loaded.input;
@@ -124,11 +125,10 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
 
 /// Changes with any task file, and is empty without tasks.
 fn tasks_stamp(root: &std::path::Path) -> String {
-    let mut files = super::task::files(root);
+    let files = super::task::all_files(root);
     if files.is_empty() {
         return String::new();
     }
-    files.sort();
     let mut hasher = DefaultHasher::new();
     for file in files {
         (&file, std::fs::read(&file).ok()).hash(&mut hasher);
@@ -143,16 +143,14 @@ fn check_tasks(
     known: &[Diagnostic],
     strict: bool,
 ) -> Result<Vec<(SourceMap, Vec<Diagnostic>)>, String> {
-    let mut files = super::task::files(&target.root);
-    if files.is_empty() {
-        return Ok(Vec::new());
-    }
-    files.sort();
+    let files = super::task::all_files(&target.root);
     let place = |map: &SourceMap, d: &Diagnostic| (map.file(d.span.file).path.clone(), d.span.start, d.message.clone());
     let mut seen: HashSet<_> = known.iter().map(|d| place(&target.loaded.map, d)).collect();
-    let mut graph = ray_project::resolve(&target.root)?;
     let mut found = Vec::new();
     for file in files {
+        // The package that has the task, which need not be the one checked.
+        let package = file.parent().and_then(std::path::Path::parent).unwrap_or(&target.root);
+        let mut graph = ray_project::resolve(package)?;
         graph.entry = Some(file.clone());
         let loaded = ray_project::load(&graph)?;
         let mut diagnostics = compiler::diagnose(&loaded, strict);

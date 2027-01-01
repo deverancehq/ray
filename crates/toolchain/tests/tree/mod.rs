@@ -103,6 +103,11 @@ impl Dump<'_> {
             ExprKind::Map(entries) => {
                 format!("map {}", all(entries, |(k, v)| format!("{}:{}", self.expr(k), self.expr(v)), " "))
             }
+            ExprKind::Set(items) => format!("set {}", all(items, |i| self.expr(i), " ")),
+            ExprKind::Recover { call, binding, body, braced, tried } => {
+                let binding = self.maybe_named(&Some(binding.clone()));
+                format!("recover {} {binding} {braced} {tried} {}", self.expr(call), self.block(body))
+            }
             ExprKind::Unary { op: UnaryOp::Not, value } => format!("not {}", self.expr(value)),
             ExprKind::Unary { op: UnaryOp::Negate, value } => format!("neg {}", self.expr(value)),
             ExprKind::Binary { op, left, right } => {

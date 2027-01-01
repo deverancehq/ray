@@ -107,14 +107,13 @@ fn format_all(files: &[PathBuf]) -> Result<Vec<Formatted>, String> {
 fn project_files() -> Result<Vec<PathBuf>, String> {
     let root = compiler::project()?;
     let manifest = ray_project::manifest::Manifest::read(&root.join(ray_project::MANIFEST))?;
-    let mut directories = vec![root.join("source")];
-    let members = ray_project::workspace::members(&root.canonicalize().map_err(|e| e.to_string())?, &manifest)?;
-    directories.extend(members.into_iter().map(|m| m.join("source")));
+    let mut directories = vec![root.clone()];
+    directories.extend(ray_project::workspace::members(&root.canonicalize().map_err(|e| e.to_string())?, &manifest)?);
     let mut files = Vec::new();
     for directory in directories {
-        walk(&directory, &mut files)?;
+        walk(&directory.join("source"), &mut files)?;
     }
-    files.extend(super::task::files(&root));
+    files.extend(super::task::all_files(&root));
     files.sort();
     Ok(files)
 }

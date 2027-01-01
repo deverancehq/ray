@@ -19,7 +19,7 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         let package = &input.packages[module.package].name;
         let name = module.path.join(".");
         // Only what others can use, except inside the package being worked on.
-        let own = module.package == 0;
+        let own = input.packages[module.package].tests;
         for item in &module.ast.items {
             let (item_name, signature) = match &item.kind {
                 ItemKind::Type(decl) => {
