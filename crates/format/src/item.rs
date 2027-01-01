@@ -289,16 +289,38 @@ impl Printer<'_> {
             );
             self.push(" ");
         }
-        let provided = f.body.stmts.iter().map_while(|s| match &s.kind {
-            StmtKind::With(value) => Some(value),
-            _ => None,
-        });
-        for (index, value) in provided.enumerate() {
-            self.push(if index == 0 { "with " } else { ", " });
+        let provided: Vec<&Expr> = f
+            .body
+            .stmts
+            .iter()
+            .map_while(|s| match &s.kind {
+                StmtKind::With(value) => Some(value),
+                _ => None,
+            })
+            .collect();
+        // A comment among the substitutes needs one line for each.
+        let commented = !provided.is_empty() && self.has_comments_before(f.body.span.start);
+        self.indent += usize::from(commented);
+        for (index, value) in provided.iter().enumerate() {
+            if index == 0 {
+                self.push("with ");
+            } else if commented {
+                self.push(",");
+                self.end_line(provided[index - 1].span.end);
+                self.start_line(value.span.start);
+            } else {
+                self.push(", ");
+            }
             self.expr(value);
         }
-        if matches!(f.body.stmts.first(), Some(Stmt { kind: StmtKind::With(_), .. })) {
-            self.push(" ");
+        if let Some(last) = provided.last() {
+            if commented {
+                self.end_line(last.span.end);
+                self.indent -= 1;
+                self.start_line(f.body.span.start);
+            } else {
+                self.push(" ");
+            }
         }
         if !f.uses.is_empty() {
             self.uses(&f.uses);
