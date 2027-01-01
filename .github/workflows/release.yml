@@ -1,7 +1,5 @@
-# Runs on every push to main.
-# - The version in Cargo.toml has no release: build it, tag it and publish it.
-# - It has one and there are new features or fixes: open or update the release
-#   pull request. Merging that pull request publishes the next version.
+# Runs on every push to main. The version in Cargo.toml has no release yet:
+# build it, tag it and publish it. `scripts/release.sh` is what raises it.
 name: Release
 
 on:
@@ -37,63 +35,9 @@ jobs:
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
-  propose:
-    needs: plan
-    if: needs.plan.outputs.publish == 'false'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: write
-      pull-requests: write
-      actions: write
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
-      - name: Open or update the release pull request
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CURRENT: ${{ needs.plan.outputs.tag }}
-        run: |
-          if ! git log --format=%s "$CURRENT..HEAD" | grep -qE '^(feat|fix|perf)(\(.*\))?!?:|^[a-z]+(\(.*\))?!:'; then
-            echo "Nothing to release since $CURRENT"
-            exit 0
-          fi
-          pipx install git-cliff==2.14.2
-          tag=$(git cliff --bumped-version)
-          version=${tag#v}
-
-          git switch -C release/next
-          sed -i "s/^version = \".*\"$/version = \"$version\"/" Cargo.toml
-          cargo update --workspace
-          # Only the version lines: `npm version` would reformat the whole file.
-          sed -i "0,/\"version\": \".*\"/s//\"version\": \"$version\"/" editors/vscode/package.json
-          sed -i "1,12s/\"version\": \".*\"/\"version\": \"$version\"/" editors/vscode/package-lock.json
-          git cliff --tag "$tag" -o CHANGELOG.md
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore(release): $tag"
-          git push --force origin release/next
-
-          title="Release $version"
-          body="Merging this publishes $tag. The changes are in CHANGELOG.md."
-          if [ -z "$(gh pr list --head release/next --state open --json number --jq '.[].number')" ]; then
-            gh pr create --base main --head release/next --title "$title" --body "$body"
-          else
-            gh pr edit release/next --title "$title" --body "$body"
-          fi
-          # A push made with the workflow token starts no workflow by itself.
-          gh workflow run ci.yml --ref release/next
-
-  checks:
+  publish:
     needs: plan
     if: needs.plan.outputs.publish == 'true'
-    uses: ./.github/workflows/ci.yml
-
-  publish:
-    needs: [plan, checks]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
