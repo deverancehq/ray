@@ -116,6 +116,7 @@ pub fn emit_with_cost(
         Entry::Main => emitter.main(),
         Entry::Tests => emitter.test_main(),
     }
+    module.debug_script();
     module.finish()
 }
 
@@ -158,6 +159,7 @@ pub fn emit_glue(
         Entry::Main => emitter.main(),
         Entry::Tests => emitter.test_main(),
     }
+    glue.debug_script();
     declare_others(&mut glue, program, entry, reachable, &HashSet::new());
     glue.finish()
 }

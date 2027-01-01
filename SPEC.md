@@ -601,7 +601,7 @@ Test verdicts live in `build/test-cache`. A test is cacheable only when it decla
 
 `RAY_PARALLEL_LIMIT` bounds concurrent workers (32 by default).
 
-`run` and `test` build with debug information: `gdb` and `lldb` stop at lines of `.ray` files, step through them, show the call stack and print locals (numbers, booleans and texts; other values as addresses). `build` leaves it out.
+`run` and `test` build with debug information: `gdb` and `lldb` stop at lines of `.ray` files, step through them, show the call stack and print locals. Numbers, booleans and texts are read as they are; records, variants, lists, maps, sets, optionals, decimals and bytes are shown as `console.write` writes them, by a script kept in Ray's source as `crates/codegen/src/ray_debug.py`. The binary carries it for `gdb`, which loads it once the project is trusted (`add-auto-load-safe-path <project>` in `~/.config/gdb/gdbinit`; `gdb` says so when it declines). In `lldb`, load it with `command script import <that file>`. A value moved elsewhere or not yet set shows as `<unset>`. `build` leaves all of it out.
 
 `check` does not use LLVM and accepts `--json`, `--fix`, `--full` and `--strict`. There is no separate linter.
 

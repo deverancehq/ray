@@ -587,3 +587,68 @@ fn audit_includes_the_tasks_of_the_workspace() {
     let declared = report["packages"][0]["declared"].to_string();
     assert!(declared.contains("console"), "{report}");
 }
+
+#[test]
+fn gdb_shows_values_as_the_program_writes_them() {
+    if std::process::Command::new("gdb").arg("--version").output().is_err() {
+        eprintln!("skipped: gdb is not installed");
+        return;
+    }
+    let sandbox = Sandbox::new("debugger");
+    sandbox.write("rayline.toml", "[package]\nname = \"shown\"\n");
+    sandbox.write(
+        "source/main.ray",
+        r#"type Item { name: Text, price: Decimal = 0 }
+
+type Shape = Circle(radius: Integer) | Point
+
+type Percent = Integer where self <= 100
+
+function stop(items: List<Item>, circle: Shape, point: Shape, prices: Map<Text, Decimal>, seen: Set<Integer>, deep: List<Integer?>, share: Percent?): Integer {
+  return items.length
+}
+
+function main() {
+  circle: Shape = Circle(radius: 2)
+  point: Shape = Point
+  prices: Map<Text, Decimal> = {"one": 1.5}
+  seen: Set<Integer> = {1, 2}
+  deep: List<Integer?> = [1, none]
+  _ = stop(items: [Item(name: "a \"b\"", price: -0.25)], circle: circle, point: point, prices: prices, seen: seen, deep: deep, share: Percent(7))
+}
+"#,
+    );
+    // No sanitizer: its leak check cannot run under a debugger. One function a
+    // shard, so descriptors are defined once per object.
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_rayline"))
+        .arg("run")
+        .current_dir(&sandbox.path)
+        .env("RAYLINE_CACHE", sandbox.path.join("cache"))
+        .env("RAYLINE_SHARD_SIZE", "1")
+        .output()
+        .expect("run rayline");
+    assert!(run.status.success(), "{}", text(&run));
+
+    let gdb = std::process::Command::new("gdb")
+        .args(["-nx", "-batch", "-iex", "set auto-load safe-path /", "-iex", "set debuginfod enabled off"])
+        .args(["-ex", "break main.ray:8", "-ex", "run", "-ex", "info locals", "build/debug/shown"])
+        .current_dir(&sandbox.path)
+        .output()
+        .expect("run gdb");
+    let shown = text(&gdb);
+    if shown.contains("Python scripting is not supported") || shown.contains("ptrace: Operation not permitted") {
+        eprintln!("skipped: {shown}");
+        return;
+    }
+    for value in [
+        r#"items = [Item(name: "a \"b\"", price: -0.25)]"#,
+        "circle = Circle(radius: 2)",
+        "point = Point",
+        r#"prices = {"one": 1.5}"#,
+        "seen = {1, 2}",
+        "deep = [1, none]",
+        "share = 7",
+    ] {
+        assert!(shown.contains(value), "no `{value}` in:\n{shown}");
+    }
+}

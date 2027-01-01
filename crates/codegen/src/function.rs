@@ -2,7 +2,9 @@
 use crate::ir::{Body, Module};
 use ray_hir::{Function, LocalId, Program, Type};
 use ray_source::Span;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 pub struct Emitter<'a> {
     pub program: &'a Program,
@@ -258,8 +260,15 @@ impl<'e, 'a> Lowering<'e, 'a> {
                 continue;
             }
             let ty = self.emitter.repr(&local.ty);
+            let described = (!matches!(ty, Type::Integer | Type::Float | Type::Boolean | Type::Text)).then(|| {
+                let shown = ray_hir::type_name(self.emitter.program, &local.ty);
+                let mut hasher = DefaultHasher::new();
+                local.ty.hash(&mut hasher);
+                (shown, format!("{:016x}", hasher.finish()), self.emitter.descriptor(&local.ty))
+            });
             let Some(debug) = self.emitter.module.debug.as_mut() else { break };
-            let variable = debug.variable(&local.name, &ty, scope, &path, line);
+            let described = described.map(|(shown, key, descriptor)| debug.described(&shown, &key, &descriptor));
+            let variable = debug.variable(&local.name, &ty, described, scope, &path, line);
             // A text is shown from its bytes, past the count and the length.
             let expression =
                 if ty == Type::Text { "DW_OP_deref, DW_OP_plus_uconst, 32, DW_OP_stack_value" } else { "" };
