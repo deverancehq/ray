@@ -400,27 +400,30 @@ struct Writer {
     bool chunked, failed;
 };
 
-/* What `http.stream` left for the server to run. */
-static _Thread_local Val pending_write;
-static _Thread_local int64_t pending_status;
 static const RayType closure_type = { K_FUNCTION, "function", 0, 0, 0, 0 };
 
-static void forget_stream(void) {
-    if (pending_write) ray_release(pending_write, &closure_type);
-    pending_write = 0;
-}
-
+/* The function that writes the body travels inside it: an empty text, so the
+ * reply stays an ordinary one wherever the program takes it. */
 Val ray_http_stream(int64_t status, Val headers, Val write) {
-    forget_stream();
     ray_retain(write);
     ray_retain(headers);
-    pending_write = write;
-    pending_status = status;
+    Text *body = ray_alloc(sizeof(Text) + 8 + sizeof write);
+    *body = (Text){ .rc = 1, .cursor = RAY_PARKED };
+    body->data[0] = 0;
+    memcpy(body->data + 8, &write, sizeof write);
     Val reply = ray_record(3);
     PTR(Record, reply)->fields[0] = status;
     PTR(Record, reply)->fields[1] = headers;
-    PTR(Record, reply)->fields[2] = ray_text("", 0);
+    PTR(Record, reply)->fields[2] = VAL(body);
     return reply;
+}
+
+/* The function `http.stream` put in the body of `reply`, or 0. */
+static Val writer_of(Val reply) {
+    const Text *body = PTR(Text, PTR(Record, reply)->fields[2]);
+    Val write = 0;
+    if (!body->len && body->cursor == RAY_PARKED) memcpy(&write, body->data + 8, sizeof write);
+    return write;
 }
 
 static void close_writer(Handle *h) { pthread_mutex_destroy(&((Writer *)h)->lock); }
@@ -470,8 +473,7 @@ typedef void (*Write)(Val closure, Val writer);
 /* Sends the head and runs the function that writes the body. False when the
  * connection cannot be used again. */
 static bool send_stream(Connection *c, Val reply, bool keep, bool head_only) {
-    Val write = pending_write;
-    pending_write = 0;
+    Val write = writer_of(reply); /* the reply keeps it */
     int64_t status = PTR(Record, reply)->fields[0];
     bool empty = head_only || status == 204 || status == 304 || status < 200;
     /* A 304 and a HEAD announce chunks they never send: close rather than guess. */
@@ -483,10 +485,7 @@ static bool send_stream(Connection *c, Val reply, bool keep, bool head_only) {
     /* The writer may receive the body: nothing may follow the head but chunks. */
     bool sent = (empty || proceed(c)) && send_all(c, out.data, out.len);
     ray_free(out.data);
-    if (!sent || empty) {
-        ray_release(write, &closure_type);
-        return sent && keep;
-    }
+    if (!sent || empty) return sent && keep;
 
     Writer *w = ray_alloc(sizeof *w);
     *w = (Writer){ .handle = { 1, close_writer, -1 }, .connection = c, .chunked = c->modern };
@@ -511,7 +510,6 @@ static bool send_stream(Connection *c, Val reply, bool keep, bool head_only) {
     pthread_mutex_unlock(&w->lock);
     c->writer = 0;
     ray_release(VAL(w), &writer_type);
-    ray_release(write, &closure_type);
     /* Without the last chunk the client knows the reply was cut short. */
     if (complete && c->modern) complete = send_all(c, "0\r\n\r\n", 5);
     return complete && keep;
@@ -562,7 +560,6 @@ static void *serve(void *argument) {
             break;
         }
         ray_websocket_forget();
-        forget_stream();
         current = c;
         const Text *method = PTR(Text, PTR(Record, request)->fields[0]);
         bool head_only = !strcmp(method->data, "HEAD");
@@ -575,7 +572,6 @@ static void *serve(void *argument) {
             ray_release(reply, &reply_type);
             /* The connection is the socket's from here on. */
             current = 0;
-            forget_stream();
             ray_websocket_run(c->socket, c->tls, c->input.data, c->input.len);
             ray_free(c->input.data);
             sem_post(&server->slots);
@@ -591,19 +587,12 @@ static void *serve(void *argument) {
         }
         /* What is left of a body nobody received cannot be told from a request. */
         keep = keep && c->body.done && served + 1 < REQUESTS_PER_CONNECTION && !__atomic_load_n(&server->stopping, __ATOMIC_RELAXED);
-        const Val *f = PTR(Record, reply)->fields;
-        bool again;
-        if (pending_write && f[0] == pending_status && !PTR(Text, f[2])->len) {
-            again = send_stream(c, reply, keep, head_only);
-        } else {
-            forget_stream();
-            again = send_reply(c, reply, keep, head_only) && keep;
-        }
+        bool again = writer_of(reply) ? send_stream(c, reply, keep, head_only)
+                                      : send_reply(c, reply, keep, head_only) && keep;
         ray_release(reply, &reply_type);
         if (!again) break;
     }
     current = 0;
-    forget_stream();
     ray_free(c->input.data);
     if (c->tls) ray_tls_close(c->tls);
     /* Read what the client still has to say, so it gets the answer. */

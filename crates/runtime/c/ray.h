@@ -31,6 +31,10 @@ struct RayType {
     int64_t (*valid)(Val);
 };
 
+/* The `cursor` of an empty text that holds a function after its bytes, for
+ * `http.stream`; forgetting the text releases it. */
+#define RAY_PARKED INT64_MAX
+
 /* `len` counts bytes. `characters` is -1 until asked for; `cursor` remembers a
  * place of a text that is not ASCII, as `character << 32 | byte`; in a long one
  * it is instead the negated address of an index of byte positions. `Bytes` have

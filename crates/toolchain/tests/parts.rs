@@ -665,3 +665,49 @@ function main() uses listen {{
     stream.read_to_string(&mut reply).expect("receive");
     assert!(reply.starts_with("HTTP/1.1 200") && reply.ends_with("\r\n\r\n3\r\nabc\r\n0\r\n\r\n"), "{reply:?}");
 }
+
+#[test]
+fn a_streamed_reply_carries_its_writer() {
+    let sandbox = Sandbox::new("stream_carried");
+    let port = free_port();
+    sandbox.write(
+        "s.ray",
+        &format!(
+            r#"import http
+
+function streamed(text: Text): http.Reply {{
+  return http.stream(status: 200, headers: {{}}, write: writer => {{
+    http.write(writer, text.toBytes()) or _error => return
+  }})
+}}
+
+function handle(request: http.Request): http.Reply {{
+  parallel {{
+    one = streamed("one {{request.path}}")
+    _two = streamed("two {{request.path}}")
+  }}
+  return one
+}}
+
+test "a handler called outside a server releases the writer" {{
+  reply = handle(http.Request(method: "GET", path: "/", query: "", headers: {{}}, body: ""))
+  expect reply.status == 200
+  expect reply.body == ""
+}}
+
+function main() uses listen {{
+  http.serve(address: "127.0.0.1", port: {port}, handler: handle) or _error => return
+}}
+"#
+        ),
+    );
+    run(&sandbox, &["test", "s.ray"]);
+    run(&sandbox, &["build", "s.ray", "-o", "server"]);
+    let _server = Running(Command::new(sandbox.path.join("server")).spawn().expect("server"));
+    let mut stream = connect(port);
+    stream.set_read_timeout(Some(Duration::from_secs(30))).expect("timeout");
+    stream.write_all(b"GET /x HTTP/1.1\r\nConnection: close\r\n\r\n").expect("send");
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).expect("receive");
+    assert!(reply.ends_with("\r\n\r\n6\r\none /x\r\n0\r\n\r\n"), "{reply:?}");
+}

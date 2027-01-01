@@ -116,6 +116,12 @@ static const int64_t *index_of_positions(Text *t, int64_t total) {
 
 void ray_text_forget(Text *t) {
     if (t->cursor < 0) free((void *)(intptr_t)-t->cursor);
+    if (!t->len && t->cursor == RAY_PARKED) {
+        static const RayType closure = { K_FUNCTION, "function", 0, 0, 0, 0 };
+        Val held;
+        memcpy(&held, t->data + 8, sizeof held);
+        ray_release(held, &closure);
+    }
     t->cursor = 0;
 }
 
