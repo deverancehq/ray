@@ -138,7 +138,7 @@ function main() uses network("127.0.0.1"), console {{
     let output = ok(&sandbox, ".", &["run", "h.ray"]);
     assert_eq!(
         output,
-        "Person(name: \"Ana ñ\", age: 30, shape: Circle(r: 2), nick: none)\nexpected a number\nhost not allowed by `uses network(...)`\n"
+        "Person(name: \"Ana ñ\", age: 30, shape: Circle(r: 2), nick: none)\nfield `name`: expected a number\nhost not allowed by `uses network(...)`\n"
     );
 }
 
