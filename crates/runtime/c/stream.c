@@ -452,7 +452,8 @@ static Val child_read(Val handle, int which, bool by_line, int64_t limit, Val ti
         if (!done) {
             pump(child);
             Stream *stream = &child->streams[which];
-            char *from = stream->data.data + stream->taken;
+            /* Nothing was read yet: no buffer to point into. */
+            char *from = stream->data.data ? stream->data.data + stream->taken : "";
             size_t ready = stream->data.len - stream->taken;
             if (!by_line) {
                 if (ready) {
