@@ -1,5 +1,5 @@
 use ray_compiler as compiler;
-use ray_project::{add, manifest::Manifest, resolve};
+use ray_project::{add, catalog::Catalog, manifest::Manifest, resolve};
 use std::collections::BTreeSet;
 use std::process::ExitCode;
 
@@ -15,14 +15,26 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let [spec] = specs.as_slice() else {
-        return Err("usage: rayline add repo@version | member [--allow permission]".into());
+        return Err("usage: rayline add name[@version] | repo@version | member [--allow permission]".into());
     };
     let directory = compiler::project()?;
-    // Without a version it names something of the workspace.
-    if !spec.contains('@') {
-        return add_shared(&directory, spec, &allow);
-    }
-    let spec = add::parse_spec(spec)?;
+    // A repository is written as a path; a bare name is of the workspace or the catalog.
+    let spec = if spec.contains('/') {
+        if !spec.contains('@') {
+            return add_shared(&directory, spec, &allow);
+        }
+        add::parse_spec(spec)?
+    } else {
+        let (name, version) = spec.split_once('@').map_or((spec.as_str(), None), |(n, v)| (n, Some(v)));
+        if version.is_none() && is_shared(&directory, name)? {
+            return add_shared(&directory, name, &allow);
+        }
+        let found = Catalog::load()?.find(name, version)?;
+        if let Some(mark) = &found.package.deprecated {
+            eprintln!("warning: `{name}` is deprecated: {}", super::printable(mark));
+        }
+        found.spec
+    };
     let manifest = Manifest::read(&directory.join(ray_project::MANIFEST))?;
     if manifest.dependencies.contains_key(&spec.name) {
         return Err(format!("`{}` is already a dependency", spec.name));
@@ -50,11 +62,16 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// `name = { workspace = true }`, for a member or a shared dependency.
-fn add_shared(directory: &std::path::Path, name: &str, allow: &[String]) -> Result<ExitCode, String> {
+/// Whether the workspace has a member or a shared dependency of that name.
+fn is_shared(directory: &std::path::Path, name: &str) -> Result<bool, String> {
     let shared = ray_project::workspace::shared(directory)?;
     let offered = shared.manifest.workspace.as_ref().is_some_and(|w| w.dependencies.contains_key(name));
-    if !offered && !shared.members.iter().any(|(member, _)| member == name) {
+    Ok(offered || shared.members.iter().any(|(member, _)| member == name))
+}
+
+/// `name = { workspace = true }`, for a member or a shared dependency.
+fn add_shared(directory: &std::path::Path, name: &str, allow: &[String]) -> Result<ExitCode, String> {
+    if !is_shared(directory, name)? {
         return Err(format!("`{name}` is not in the workspace; a repository is written `repo@version`"));
     }
     let manifest = Manifest::read(&directory.join(ray_project::MANIFEST))?;

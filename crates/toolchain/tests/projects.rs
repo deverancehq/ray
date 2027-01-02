@@ -83,6 +83,52 @@ fn a_package_from_a_monorepo_is_locked_and_limited() {
     assert!(lock.contains("#billing") && lock.contains("hash = "), "{lock}");
 }
 
+#[test]
+fn a_package_is_found_and_added_by_its_catalog_name() {
+    let sandbox = Sandbox::new("catalog");
+    sandbox.write(
+        "clips/rayline.toml",
+        "[package]\nname = \"clips\"\nversion = \"1.2.0\"\ndescription = \"Plays short films.\"\nlicense = \"MIT\"\nauthors = [\"Someone\"]\nrepository = \"https://example.com/clips\"\n",
+    );
+    sandbox.write("clips/source/index.ray", "public function title(): Text {\n  return \"clip\"\n}\n");
+    git(&sandbox, "clips", &["init", "-q"]);
+    git(&sandbox, "clips", &["add", "-A"]);
+    git(&sandbox, "clips", &["commit", "-qm", "first"]);
+    git(&sandbox, "clips", &["tag", "v1.2.0"]);
+
+    let package = sandbox.path.join("clips").display().to_string();
+    sandbox.write("catalog/catalog.toml", &format!("[packages]\nmedia = \"{package}\"\n"));
+    git(&sandbox, "catalog", &["init", "-q"]);
+    git(&sandbox, "catalog", &["add", "-A"]);
+    git(&sandbox, "catalog", &["commit", "-qm", "first"]);
+    let catalog = sandbox.path.join("catalog").display().to_string();
+    let run = |directory: &str, args: &[&str]| {
+        let output = sandbox.rayline_with(directory, args, &[("RAYLINE_CATALOG", &catalog)]);
+        assert!(output.status.success(), "{args:?}: {}", text(&output));
+        text(&output)
+    };
+
+    assert!(run(".", &["search", "FILMS"]).contains("media 1.2.0  Plays short films."));
+    assert!(run(".", &["search", "nothing-like-it"]).contains("nothing in the catalog matches"));
+    assert!(run(".", &["search", "--json"]).contains("\"description\": \"Plays short films.\""));
+
+    ok(&sandbox, ".", &["new", "shop"]);
+    assert!(run("shop", &["add", "media"]).contains("added media 1.2.0"));
+    let manifest = std::fs::read_to_string(sandbox.path.join("shop/rayline.toml")).expect("manifest");
+    assert!(manifest.contains(&package) && manifest.contains("version = \"1.2.0\""), "{manifest}");
+
+    sandbox.write(
+        "catalog/catalog.toml",
+        &format!("[packages]\nmedia = \"{package}\"\n\n[deprecated]\nmedia = \"use another\"\n"),
+    );
+    git(&sandbox, "catalog", &["commit", "-qam", "mark"]);
+    assert!(run(".", &["search"]).contains("[deprecated: use another]"));
+    ok(&sandbox, ".", &["new", "other"]);
+    assert!(run("other", &["add", "media@1.2.0"]).contains("warning: `media` is deprecated: use another"));
+    let missing = sandbox.rayline_with("other", &["add", "absent"], &[("RAYLINE_CATALOG", &catalog)]);
+    assert!(text(&missing).contains("the catalog has no package `absent`"), "{}", text(&missing));
+}
+
 /// Answers every request with the same JSON body.
 fn serve(body: &'static str) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");

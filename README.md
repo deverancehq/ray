@@ -108,7 +108,8 @@ The same report comes as JSON, and `rayline check --fix` applies it.
 | `rayline run` | builds and runs |
 | `rayline build` | optimised native binary |
 | `rayline format` | one style, no options |
-| `rayline add` | adds a dependency from a Git repository |
+| `rayline add` | adds a dependency, by repository or catalog name |
+| `rayline search` | finds packages in the catalog |
 | `rayline lsp` | language server for your editor |
 
 ## Learn more

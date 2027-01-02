@@ -1,6 +1,7 @@
 //! Manifests, workspaces, dependencies and source loading.
 pub mod add;
 mod cache;
+pub mod catalog;
 pub mod edit;
 mod fetch;
 pub mod fingerprint;

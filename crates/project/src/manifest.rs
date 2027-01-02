@@ -23,6 +23,13 @@ pub struct PackageSection {
     pub name: String,
     #[serde(default)]
     pub version: String,
+    pub description: Option<String>,
+    pub license: Option<String>,
+    #[serde(default)]
+    pub authors: Vec<String>,
+    pub repository: Option<String>,
+    /// Why it should no longer be used, or what replaces it.
+    pub deprecated: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
