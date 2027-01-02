@@ -416,6 +416,8 @@ fn define_type<'a>(env: &mut Env<'a>, module: usize, id: usize, public: bool, de
         ast::TypeDef::Interface(_) => TypeKind::Union(Vec::new()),
         ast::TypeDef::Record(list) => TypeKind::Record(fields(env, list)),
         ast::TypeDef::Union(list) => {
+            // The members of a C union speak of C types, which only its layout reads.
+            let mut members = decl.foreign.then(|| crate::foreign::union_members(env, module, id, list).into_iter());
             let mut variants = Vec::new();
             for (index, v) in list.iter().enumerate() {
                 let symbol = Symbol { item: (id, index), public };
@@ -424,6 +426,18 @@ fn define_type<'a>(env: &mut Env<'a>, module: usize, id: usize, public: bool, de
                 {
                     env.report(duplicate(v.span, &v.name));
                 }
+                // `Float(...)` would be read as the conversion, never as this variant.
+                if !v.fields.is_empty() && matches!(v.name.as_str(), "Text" | "Integer" | "Decimal" | "Float" | "Map") {
+                    env.report(
+                        Diagnostic::error(
+                            "name",
+                            v.span,
+                            format!("a variant with fields cannot be called `{}`", v.name),
+                        )
+                        .note(format!("`{}(...)` already means the type of that name", v.name))
+                        .help("give it another name"),
+                    );
+                }
                 if let Some(taken) = v.fields.iter().find(|f| f.name == "kind") {
                     env.report(
                         Diagnostic::error("name", taken.span, "a field of a variant cannot be called `kind`")
@@ -431,7 +445,11 @@ fn define_type<'a>(env: &mut Env<'a>, module: usize, id: usize, public: bool, de
                             .help("give it another name"),
                     );
                 }
-                variants.push(Variant { name: v.name.clone(), fields: fields(env, &v.fields) });
+                let fields = match &mut members {
+                    Some(members) => members.next().unwrap_or_default(),
+                    None => fields(env, &v.fields),
+                };
+                variants.push(Variant { name: v.name.clone(), fields });
             }
             TypeKind::Union(variants)
         }
@@ -573,7 +591,9 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         if let Some(library) = spec.library.as_ref().filter(|l| !env.program.links.contains(l)) {
             env.program.links.push(library.clone());
         }
-        Foreign { symbol, address: spec.library.is_none(), params: boundary.params, result: boundary.result }
+        let address = spec.library.is_none();
+        let (params, result, variadic, shim) = (boundary.params, boundary.result, boundary.variadic, boundary.shim);
+        Foreign { symbol, address, params, result, variadic, shim }
     });
     let native = f.native.then(|| {
         let path = env.input.modules[module].path.join("_");

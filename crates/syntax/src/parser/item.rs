@@ -93,7 +93,19 @@ impl Parser<'_> {
     /// keeps what is inside to itself.
     fn foreign_type(&mut self) -> Result<TypeDecl> {
         let (name, name_span) = self.ident("the type name")?;
-        let def = if self.eat("{") { TypeDef::Record(self.list("}", Self::field)?) } else { TypeDef::Native };
+        let def = if self.eat("{") {
+            TypeDef::Record(self.list("}", Self::field)?)
+        } else if self.eat("=") {
+            // A C union: one variant for each of its members.
+            self.eat("|");
+            let mut members = vec![self.variant()?];
+            while self.eat("|") {
+                members.push(self.variant()?);
+            }
+            TypeDef::Union(members)
+        } else {
+            TypeDef::Native
+        };
         Ok(TypeDecl {
             name,
             name_span,
@@ -302,6 +314,21 @@ impl Parser<'_> {
         let open = self.previous_span();
         let mut params = Vec::new();
         while !self.eat(")") {
+            // Where C takes a variable number of arguments: kept as a parameter
+            // of that name, which only a foreign function may have.
+            if self.is("...") {
+                self.advance();
+                let span = self.previous_span();
+                let path = vec!["Unit".into()];
+                let ty = TypeExpr { path, args: Vec::new(), fails: None, optional: false, span };
+                params.push(Param { doc: None, name: "...".into(), ty, span, mutable: false, default: None });
+                if !self.eat(",") {
+                    let closed = self.expect(")").map_err(|d| d.secondary(open, "opened here"));
+                    self.soft(closed);
+                    break;
+                }
+                continue;
+            }
             let mutable = self.eat("mutable");
             let name = self.ident("the parameter name");
             let Some((name, span)) = self.soft(name) else { break };
@@ -396,6 +423,10 @@ impl Parser<'_> {
         } else {
             None
         };
+        if let Some(dots) = params.iter().find(|p| p.name == "...").filter(|_| foreign.is_none()) {
+            let help = "only a `foreign function` takes `...`: take a `List<T>` instead";
+            self.errors.push(Diagnostic::error("syntax", dots.span, "Ray has no variadic functions").help(help));
+        }
         let empty = Block { stmts: Vec::new(), span: self.previous_span() };
         let body = if native || foreign.is_some() {
             empty

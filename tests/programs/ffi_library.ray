@@ -1,6 +1,8 @@
 import bytes
 import console
 import ffi
+import memory
+import net
 
 foreign type Point { x: Signed16, y: Signed16 }
 
@@ -13,6 +15,18 @@ foreign type Shape {
 }
 
 foreign type Counter
+
+foreign type Info { name: Text, detail: Text?, extra: Signed32 }
+
+foreign type Clear =
+  | Color(channels: Array<Float32, 4>)
+  | Depth(values: Array<Signed32, 2>)
+
+foreign type Pass { depth: Signed32, clear: Clear }
+
+foreign function infoLength(info: Info): Integer from "./libffi_library.so" as "info_length"
+
+foreign function passSum(pass: Pass): Float from "./libffi_library.so" as "pass_sum"
 
 foreign function shapeSize(): Integer from "./libffi_library.so" as "shape_size"
 
@@ -55,6 +69,25 @@ foreign function counterFree(counter: Pointer<Counter>) from "./libffi_library.s
 
 foreign function greeting(which: Integer): Text? from "./libffi_library.so"
 
+foreign function memfdCreate(name: Text, flags: Unsigned32): Signed32 from "c" as "memfd_create"
+
+foreign function writeTo(
+  descriptor: Signed32,
+  data: Bytes,
+  count: Unsigned64 = data.length,
+): Integer from "c" as "write"
+
+foreign function closeNumber(descriptor: Signed32): Signed32 from "c" as "close"
+
+function copiedMemory(): Text uses ffi {
+  number = memfdCreate(name: "keymap", flags: 0)
+  _ = writeTo(descriptor: number, data: bytes.of("layout"))
+  descriptor = ffi.descriptor(number) or error => return error.message
+  _ = closeNumber(number)
+  copied = memory.copy(descriptor, limit: 64) or error => return error.message
+  return copied.toText() or "?"
+}
+
 foreign function each(
   n: Signed32,
   visit: (Signed32, Text, UserData) => Signed32,
@@ -65,6 +98,40 @@ foreign function listen(listener: Retained<(Unsigned32, UserData) => Unit>, data
   from "./libffi_library.so"
 
 foreign function emit(value: Unsigned32) from "./libffi_library.so"
+
+foreign type Vector { x: Float32, y: Float32 }
+
+foreign function vectorAdd(a: Value<Vector>, b: Value<Vector>): Vector
+  from "./libffi_library.so" as "vector_add"
+
+foreign function clearFirst(clear: Value<Clear>, scale: Signed32): Float
+  from "./libffi_library.so" as "clear_first"
+
+foreign function formatted(
+  mutable to: Bytes,
+  size: Unsigned64 = to.length,
+  format: Text,
+  ...,
+  a: Signed32,
+  b: Float,
+  c: Text,
+): Signed32 from "c" as "snprintf"
+
+foreign type Hooks { onValue: Address, data: Address, twice: Address }
+
+foreign function runHooks(hooks: Hooks, value: Signed32): Signed32
+  from "./libffi_library.so" as "run_hooks"
+
+foreign function both(
+  first: (Signed32, UserData) => Unit,
+  second: (Signed32, UserData) => Unit,
+  one: UserData,
+  two: UserData,
+) from "./libffi_library.so"
+
+function double(value: Integer): Integer {
+  return value * 2
+}
 
 // libc and libm, with nothing built.
 foreign function cosine(value: Float): Float from "m" as "cos"
@@ -88,11 +155,11 @@ function main() uses console, ffi {
   grow(mutable grown)
   console.write("{grown.kind} {grown.corners} {shape.kind}")
 
-  memory = ffi.allocate<Shape>(2)
-  memory.at(1).write(grown)
-  growAt(memory.at(1))
-  console.write("{memory.at(1).read().kind} {memory.read().kind}")
-  memory.free()
+  cells = ffi.allocate<Shape>(2)
+  cells.at(1).write(grown)
+  growAt(cells.at(1))
+  console.write("{cells.at(1).read().kind} {cells.read().kind}")
+  cells.free()
 
   console.write(
     "{narrowSigned(a: 100, b: 27)} {narrowSigned(a: -100, b: -28)} {narrowUnsigned(a: 255, b: 65000)}",
@@ -153,4 +220,52 @@ function main() uses console, ffi {
     }
     error: ffi.Error => console.write(error.message)
   }
+
+  console.write(infoLength(Info(name: "ray", detail: "light", extra: 1)))
+  console.write(infoLength(Info(name: "ray", detail: none, extra: 0)))
+  color = Pass(depth: 0, clear: Color(channels: [1.5, 0.0, 0.0, 2.0]))
+  depth = Pass(depth: 1, clear: Depth(values: [40, 2]))
+  console.write("{passSum(color)} {passSum(depth)}")
+
+  raw = ffi.allocate<Unsigned32>(2)
+  raw.cast<Unsigned8>().at(1).write(1)
+  console.write("{raw.read()} {raw.address().cast<Unsigned16>().read()}")
+  raw.free()
+
+  sum = vectorAdd(a: Vector(x: 1.5, y: 2.0), b: Vector(x: 3.0, y: 4.0))
+  console.write(
+    "{sum.x} {sum.y} {clearFirst(clear: Color(channels: [1.5, 0.0, 0.0, 0.0]), scale: 4)}",
+  )
+
+  mutable line = bytes.zeroed(32)
+  written = formatted(to: mutable line, format: "%d %.1f %s", a: -7, b: 2.5, c: "ok")
+  console.write("{written} {line.slice(0, written).toText() or "?"}")
+
+  offset = 100
+  adder = ffi.retain((value: Integer) => value + offset)
+  hooks = Hooks(
+    onValue: ffi.callback<(Signed32, UserData) => Signed32>(),
+    data: adder.address(),
+    twice: ffi.callback<(Signed32) => Signed32>(double),
+  )
+  console.write("{runHooks(hooks, value: 1)} {runHooks(hooks, value: 2)}")
+  adder.release()
+
+  got = ffi.allocate<Integer>(2)
+  both(
+    first: value => {
+      got.write(value + offset)
+    },
+    second: value => {
+      got.at(1).write(value + offset)
+    },
+  )
+  console.write("{got.read()} {got.at(1).read()}")
+  got.free()
+
+  console.write(copiedMemory())
+  console.write(match ffi.descriptor(-1) {
+    _: net.Descriptor => "?"
+    error: ffi.Error => error.message
+  })
 }

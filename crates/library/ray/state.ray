@@ -1,0 +1,14 @@
+/// A value that changes while several parts of a program hold it, such as what a
+/// click updates. Copies of a state are the same state. It belongs to the task
+/// that made it.
+public native type State<T>
+
+/// A state that starts as `value`, which holds data only: no function, and no
+/// `State`, channel or other resource, so that nothing can hold itself.
+public native function of<T>(value: T): State<T>
+
+/// The value it has now.
+public native function get<T>(state: State<T>): T
+
+/// Replaces the value, for everyone who holds the state.
+public native function set<T>(state: State<T>, value: T)

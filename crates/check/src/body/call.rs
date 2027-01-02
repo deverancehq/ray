@@ -40,7 +40,7 @@ impl<'a> FnContext<'_, 'a> {
         }
         // `json<T>` reads them itself; a generic function takes them when no
         // parameter says what they are.
-        let json = matches!(&callee.kind, ast::ExprKind::Field { name, .. } if name == "json");
+        let json = matches!(&callee.kind, ast::ExprKind::Field { name, .. } if name == "json" || name == "cast");
         let outer = std::mem::replace(&mut self.written, (!json && !type_args.is_empty()).then(|| type_args.to_vec()));
         let call = self.dispatch(callee, type_args, args, expected, span);
         // Nothing took them: they were written where they mean nothing.
@@ -555,6 +555,7 @@ impl<'a> FnContext<'_, 'a> {
         match signature.native.as_ref().map(|n| n.symbol.as_str()) {
             Some("ray_ffi_allocate") => return self.ffi_allocate(&signature, args, span),
             Some("ray_ffi_retain") => return self.ffi_retain(args, span),
+            Some("ray_ffi_callback") => return self.ffi_callback(args, span),
             _ => {}
         }
         let mut bound = Bindings::new();
@@ -582,6 +583,13 @@ impl<'a> FnContext<'_, 'a> {
         self.lending = signature.mutable[skipped..].to_vec();
         self.defaults = self.parameter_defaults(function, skipped);
         let mut args = self.inferred(name, &params, &generic.params, &mut bound, args, span, false);
+        if signature.native.as_ref().is_some_and(|n| n.symbol == "ray_state_of") {
+            if let Some(held) = args.first().filter(|held| !crate::types::is_data(self.env, &held.ty)) {
+                let message = format!("a `State` holds data only, not `{}`", self.env.type_name(&held.ty));
+                let help = "keep functions, channels and other states outside it";
+                self.env.report(Diagnostic::error("type", held.span, message).help(help));
+            }
+        }
         args.splice(0..0, receiver);
         let types: Vec<Type> = generic.params.iter().map(|p| bound.get(p).cloned().unwrap_or(Type::Unknown)).collect();
         if types.contains(&Type::Unknown) {
@@ -826,6 +834,44 @@ impl<'a> FnContext<'_, 'a> {
         let ty = Type::Pointer(Box::new(CType::Function(Box::new(function.ty.clone()))));
         let kind = ExprKind::Builtin { builtin: Builtin::Retain, args: vec![function] };
         node(kind, ty, span)
+    }
+
+    /// `ffi.callback<F>()` and `ffi.callback<F>(function)`: the address C calls.
+    fn ffi_callback(&mut self, args: &[ast::Arg], span: Span) -> Expr {
+        let written = self.written.take().unwrap_or_default();
+        let [written] = written.as_slice() else {
+            self.error("ffi", span, "write the C signature, as in `ffi.callback<(Signed32, UserData) => Unit>()`");
+            return unknown(span);
+        };
+        if !written.path.is_empty() {
+            self.error("ffi", written.span, "a C signature is written as `(Signed32) => Unit`");
+            return unknown(span);
+        }
+        let Some((params, result)) = crate::foreign::callback(self.env, self.module, written) else {
+            return unknown(span);
+        };
+        let data = params.iter().filter(|p| **p == CType::UserData).count();
+        if data > 1 || args.len() != 1 - data.min(1) {
+            let message = "give a function when the signature has no `UserData`, and none when it has one";
+            self.error("ffi", span, message);
+            return unknown(span);
+        }
+        let signature = CType::Callback(params, result);
+        let marker = node(ExprKind::Integer(0), Type::Pointer(Box::new(signature.clone())), span);
+        let mut values = vec![marker];
+        if let [arg] = args {
+            let expected = signature.ray();
+            let function = self.expr(&arg.value, Some(&expected));
+            let lone = matches!(&function.kind, ExprKind::Closure { captures, .. } if captures.is_empty());
+            if !lone || !matches!(function.ty, Type::Function(_, _, None)) {
+                let message = "give a function that captures nothing and cannot fail: use `ffi.retain` otherwise";
+                self.error("ffi", function.span, message);
+                return unknown(span);
+            }
+            values.push(self.coerce(function, &expected));
+        }
+        let kind = ExprKind::Builtin { builtin: Builtin::CCallback, args: values };
+        node(kind, Type::Pointer(Box::new(CType::Unit)), span)
     }
 
     fn parameter_defaults(&self, function: usize, skipped: usize) -> Vec<Option<(usize, &'a ast::Expr)>> {

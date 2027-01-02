@@ -1,9 +1,10 @@
 /* The `memory` library and descriptor passing of `net`, both Linux only.
  *
  * No permission guards them, so neither may reach anything else: a program can
- * get a descriptor only from `create` or from a peer it may talk to, and can
- * only map it, send it on or close it. Only files with seals can be mapped, and
- * Linux gives removable seals to `memfd` alone, so a mapping is never a file. */
+ * get a descriptor only from `create`, from a peer it may talk to or from C with
+ * `ffi`, and can only map it, copy it, send it on or close it. Linux gives
+ * removable seals to `memfd` alone, and only files without a name are copied, so
+ * neither reads a file of the system. */
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -154,6 +155,43 @@ Val ray_memory_descriptor(Val memory, Val *error) {
     return why ? ray_error(why, error) : wrap_descriptor(fd);
 }
 
+/* A descriptor the program opened through C, which `ffi` already lets it use. */
+Val ray_ffi_descriptor(int64_t number, Val *error) {
+    int fd = number >= 0 && number <= INT32_MAX ? fcntl((int)number, F_DUPFD_CLOEXEC, 3) : -1;
+    return fd < 0 ? ray_error("not an open descriptor", error) : wrap_descriptor(fd);
+}
+
+/* For what cannot be mapped because its size cannot be sealed: a copy never
+ * faults. Only memory without a name qualifies, so this reads no file. */
+Val ray_memory_copy(Val descriptor, int64_t limit, Val *error) {
+    int fd = duplicate(descriptor);
+    if (fd < 0) return ray_error("the descriptor is closed", error);
+    struct stat info;
+    struct statfs system;
+    const char *why = 0;
+    if (fstat(fd, &info) || fstatfs(fd, &system)) why = "could not read its size";
+    else if (!S_ISREG(info.st_mode) || system.f_type != TMPFS_MAGIC || info.st_nlink)
+        why = "not memory without a name: only a `memfd` or an unlinked file can be copied";
+    else if (limit < 0 || info.st_size > limit) why = "it is larger than the limit";
+    Text *out = 0;
+    if (!why) {
+        out = ray_alloc(sizeof(Text) + (size_t)info.st_size + 1);
+        *out = (Text){ 1, info.st_size, -1, 0 };
+        out->data[info.st_size] = 0;
+        for (int64_t done = 0; done < info.st_size && !why;) {
+            ssize_t got = pread(fd, out->data + done, (size_t)(info.st_size - done), done);
+            if (got > 0) done += got;
+            else if (got == 0 || errno != EINTR) why = "it changed while it was read";
+        }
+    }
+    close(fd);
+    if (why) {
+        ray_free(out);
+        return ray_error(why, error);
+    }
+    return VAL(out);
+}
+
 /* The size and the access do not change after `region`, also once closed. */
 int64_t ray_memory_size(Val memory) { return PTR(Region, memory)->size; }
 int64_t ray_memory_writable(Val memory) { return PTR(Region, memory)->writable; }
@@ -293,6 +331,8 @@ Val ray_net_receiveWithDescriptors(Val connection, int64_t limit, Val *error) {
 bool ray_descriptor_close(Val handle) { return (void)handle, false; }
 Val ray_memory_create(int64_t size, Val *error) { return (void)size, ray_error(UNSUPPORTED, error); }
 Val ray_memory_map(Val d, Val *error) { return (void)d, ray_error(UNSUPPORTED, error); }
+Val ray_ffi_descriptor(int64_t n, Val *error) { return (void)n, ray_error(UNSUPPORTED, error); }
+Val ray_memory_copy(Val d, int64_t limit, Val *error) { return ray_error(UNSUPPORTED, error); }
 /* Nothing makes a `SharedMemory` here, so these are never called. */
 Val ray_memory_descriptor(Val m, Val *error) { return (void)m, ray_error(UNSUPPORTED, error); }
 int64_t ray_memory_size(Val m) { return (void)m, 0; }

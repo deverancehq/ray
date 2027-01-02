@@ -984,9 +984,11 @@ pub fn try_incremental(target: &Target, request: &Request) -> Result<bool, Strin
 
 fn add_links(clang: &mut Command, links: &[String]) {
     for library in links {
-        if library.contains('/') || library.ends_with(".a") || library.ends_with(".so") {
+        if library.contains('/') || library.ends_with(".a") || library.ends_with(".so") || library.ends_with(".c") {
             clang.arg(library);
-            if let Some(parent) = Path::new(library).parent().filter(|path| !path.as_os_str().is_empty()) {
+            if let Some(parent) =
+                Path::new(library).parent().filter(|path| !path.as_os_str().is_empty() && !library.ends_with(".c"))
+            {
                 clang.arg(format!("-Wl,-rpath,{}", parent.display()));
             }
         } else {

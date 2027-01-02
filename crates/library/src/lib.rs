@@ -24,6 +24,7 @@ pub const LIBRARIES: &[(&str, &str)] = &[
     ("net", include_str!("../ray/net.ray")),
     ("memory", include_str!("../ray/memory.ray")),
     ("channels", include_str!("../ray/channels.ray")),
+    ("state", include_str!("../ray/state.ray")),
     ("websockets", include_str!("../ray/websockets.ray")),
     ("sqlite", include_str!("../ray/sqlite.ray")),
     ("postgres", include_str!("../ray/postgres.ray")),

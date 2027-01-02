@@ -1,0 +1,639 @@
+// Asks the GPU to paint an image one color through Vulkan, then reads the pixels
+// back. No window and no shaders: `rayline run examples/vulkan.ray`.
+import bytes
+import console
+import ffi
+import process
+
+// Handles are pointer sized, so they are passed as numbers. Structs are named
+// after their Vulkan counterparts without the `Vk` prefix.
+foreign type InstanceCreateInfo {
+  sType: Unsigned32,
+  next: Address?,
+  flags: Unsigned32,
+  application: Address?,
+  layerCount: Unsigned32,
+  layers: Address?,
+  extensionCount: Unsigned32,
+  extensions: Address?,
+}
+
+foreign type QueueCreateInfo {
+  sType: Unsigned32,
+  next: Address?,
+  flags: Unsigned32,
+  family: Unsigned32,
+  count: Unsigned32,
+  priorities: Address?,
+}
+
+foreign type DeviceCreateInfo {
+  sType: Unsigned32,
+  next: Address?,
+  flags: Unsigned32,
+  queueCount: Unsigned32,
+  queues: Address?,
+  layerCount: Unsigned32,
+  layers: Address?,
+  extensionCount: Unsigned32,
+  extensions: Address?,
+  features: Address?,
+}
+
+foreign type ImageCreateInfo {
+  sType: Unsigned32,
+  next: Address?,
+  flags: Unsigned32,
+  imageType: Unsigned32,
+  format: Unsigned32,
+  width: Unsigned32,
+  height: Unsigned32,
+  depth: Unsigned32,
+  mipLevels: Unsigned32,
+  layers: Unsigned32,
+  samples: Unsigned32,
+  tiling: Unsigned32,
+  usage: Unsigned32,
+  sharing: Unsigned32,
+  familyCount: Unsigned32,
+  families: Address?,
+  initialLayout: Unsigned32,
+}
+
+foreign type MemoryRequirements { size: Unsigned64, alignment: Unsigned64, types: Unsigned32 }
+
+foreign type MemoryAllocateInfo {
+  sType: Unsigned32,
+  next: Address?,
+  size: Unsigned64,
+  memoryType: Unsigned32,
+}
+
+foreign type CommandPoolCreateInfo {
+  sType: Unsigned32,
+  next: Address?,
+  flags: Unsigned32,
+  family: Unsigned32,
+}
+
+foreign type CommandBufferAllocateInfo {
+  sType: Unsigned32,
+  next: Address?,
+  pool: Unsigned64,
+  level: Unsigned32,
+  count: Unsigned32,
+}
+
+foreign type BeginInfo {
+  sType: Unsigned32,
+  next: Address?,
+  flags: Unsigned32,
+  inheritance: Address?,
+}
+
+foreign type Range {
+  aspect: Unsigned32,
+  baseLevel: Unsigned32,
+  levels: Unsigned32,
+  baseLayer: Unsigned32,
+  layers: Unsigned32,
+}
+
+foreign type ImageBarrier {
+  sType: Unsigned32,
+  next: Address?,
+  sourceAccess: Unsigned32,
+  targetAccess: Unsigned32,
+  oldLayout: Unsigned32,
+  newLayout: Unsigned32,
+  sourceFamily: Unsigned32,
+  targetFamily: Unsigned32,
+  image: Unsigned64,
+  range: Range,
+}
+
+foreign type ClearColor =
+  | Floats(channels: Array<Float32, 4>)
+  | Unsigned(values: Array<Unsigned32, 4>)
+
+foreign type SubmitInfo {
+  sType: Unsigned32,
+  next: Address?,
+  waitCount: Unsigned32,
+  waits: Address?,
+  waitStages: Address?,
+  bufferCount: Unsigned32,
+  buffers: Address?,
+  signalCount: Unsigned32,
+  signals: Address?,
+}
+
+foreign type Subresource { aspect: Unsigned32, level: Unsigned32, layer: Unsigned32 }
+
+foreign type SubresourceLayout {
+  offset: Unsigned64,
+  size: Unsigned64,
+  rowPitch: Unsigned64,
+  arrayPitch: Unsigned64,
+  depthPitch: Unsigned64,
+}
+
+foreign function createInstance(
+  info: InstanceCreateInfo,
+  allocator: Address?,
+  mutable instance: Unsigned64,
+): Signed32 from "vulkan" as "vkCreateInstance"
+
+foreign function enumerateDevices(
+  instance: Unsigned64,
+  mutable count: Unsigned32,
+  mutable devices: List<Unsigned64>,
+): Signed32 from "vulkan" as "vkEnumeratePhysicalDevices"
+
+foreign function deviceProperties(device: Unsigned64, mutable properties: Bytes)
+  from "vulkan" as "vkGetPhysicalDeviceProperties"
+
+foreign function queueFamilies(
+  device: Unsigned64,
+  mutable count: Unsigned32,
+  mutable families: Bytes,
+) from "vulkan" as "vkGetPhysicalDeviceQueueFamilyProperties"
+
+foreign function memoryProperties(device: Unsigned64, mutable properties: Bytes)
+  from "vulkan" as "vkGetPhysicalDeviceMemoryProperties"
+
+foreign function createDevice(
+  physical: Unsigned64,
+  info: DeviceCreateInfo,
+  allocator: Address?,
+  mutable device: Unsigned64,
+): Signed32 from "vulkan" as "vkCreateDevice"
+
+foreign function deviceQueue(
+  device: Unsigned64,
+  family: Unsigned32,
+  index: Unsigned32,
+  mutable queue: Unsigned64,
+) from "vulkan" as "vkGetDeviceQueue"
+
+foreign function createImage(
+  device: Unsigned64,
+  info: ImageCreateInfo,
+  allocator: Address?,
+  mutable image: Unsigned64,
+): Signed32 from "vulkan" as "vkCreateImage"
+
+foreign function imageRequirements(
+  device: Unsigned64,
+  image: Unsigned64,
+  mutable requirements: MemoryRequirements,
+) from "vulkan" as "vkGetImageMemoryRequirements"
+
+foreign function allocateMemory(
+  device: Unsigned64,
+  info: MemoryAllocateInfo,
+  allocator: Address?,
+  mutable memory: Unsigned64,
+): Signed32 from "vulkan" as "vkAllocateMemory"
+
+foreign function bindImage(
+  device: Unsigned64,
+  image: Unsigned64,
+  memory: Unsigned64,
+  offset: Unsigned64,
+): Signed32 from "vulkan" as "vkBindImageMemory"
+
+foreign function createPool(
+  device: Unsigned64,
+  info: CommandPoolCreateInfo,
+  allocator: Address?,
+  mutable pool: Unsigned64,
+): Signed32 from "vulkan" as "vkCreateCommandPool"
+
+foreign function allocateCommands(
+  device: Unsigned64,
+  info: CommandBufferAllocateInfo,
+  mutable commands: Unsigned64,
+): Signed32 from "vulkan" as "vkAllocateCommandBuffers"
+
+foreign function beginCommands(commands: Unsigned64, info: BeginInfo): Signed32
+  from "vulkan" as "vkBeginCommandBuffer"
+
+foreign function barrier(
+  commands: Unsigned64,
+  sourceStage: Unsigned32,
+  targetStage: Unsigned32,
+  dependencies: Unsigned32,
+  memoryCount: Unsigned32,
+  memories: Address?,
+  bufferCount: Unsigned32,
+  buffers: Address?,
+  imageCount: Unsigned32,
+  image: ImageBarrier,
+) from "vulkan" as "vkCmdPipelineBarrier"
+
+foreign function clearImage(
+  commands: Unsigned64,
+  image: Unsigned64,
+  layout: Unsigned32,
+  color: ClearColor,
+  rangeCount: Unsigned32,
+  range: Range,
+) from "vulkan" as "vkCmdClearColorImage"
+
+foreign function endCommands(commands: Unsigned64): Signed32 from "vulkan" as "vkEndCommandBuffer"
+
+foreign function submit(
+  queue: Unsigned64,
+  count: Unsigned32,
+  info: SubmitInfo,
+  fence: Unsigned64,
+): Signed32 from "vulkan" as "vkQueueSubmit"
+
+foreign function waitIdle(queue: Unsigned64): Signed32 from "vulkan" as "vkQueueWaitIdle"
+
+foreign function subresourceLayout(
+  device: Unsigned64,
+  image: Unsigned64,
+  subresource: Subresource,
+  mutable layout: SubresourceLayout,
+) from "vulkan" as "vkGetImageSubresourceLayout"
+
+foreign function mapMemory(
+  device: Unsigned64,
+  memory: Unsigned64,
+  offset: Unsigned64,
+  size: Unsigned64,
+  flags: Unsigned32,
+  mutable data: Address?,
+): Signed32 from "vulkan" as "vkMapMemory"
+
+foreign function freeMemory(device: Unsigned64, memory: Unsigned64, allocator: Address?)
+  from "vulkan" as "vkFreeMemory"
+
+foreign function destroyImage(device: Unsigned64, image: Unsigned64, allocator: Address?)
+  from "vulkan" as "vkDestroyImage"
+
+foreign function destroyPool(device: Unsigned64, pool: Unsigned64, allocator: Address?)
+  from "vulkan" as "vkDestroyCommandPool"
+
+foreign function destroyDevice(device: Unsigned64, allocator: Address?)
+  from "vulkan" as "vkDestroyDevice"
+
+foreign function destroyInstance(instance: Unsigned64, allocator: Address?)
+  from "vulkan" as "vkDestroyInstance"
+
+function main() uses console, ffi, process {
+  width = 256
+  height = 256
+
+  mutable instance = 0
+  check(
+    createInstance(
+      InstanceCreateInfo(
+        sType: 1,
+        next: none,
+        flags: 0,
+        application: none,
+        layerCount: 0,
+        layers: none,
+        extensionCount: 0,
+        extensions: none,
+      ),
+      allocator: none,
+      instance: mutable instance,
+    ),
+    step: "vkCreateInstance",
+  )
+
+  physical = pickDevice(instance)
+  family = graphicsFamily(physical)
+
+  priority = ffi.allocate<Float32>()
+  priority.write(1.0)
+  queueInfo = ffi.allocate<QueueCreateInfo>()
+  queueInfo.write(
+    QueueCreateInfo(
+      sType: 2,
+      next: none,
+      flags: 0,
+      family: family,
+      count: 1,
+      priorities: priority.address(),
+    ),
+  )
+  mutable device = 0
+  check(
+    createDevice(
+      physical: physical,
+      info: DeviceCreateInfo(
+        sType: 3,
+        next: none,
+        flags: 0,
+        queueCount: 1,
+        queues: queueInfo.address(),
+        layerCount: 0,
+        layers: none,
+        extensionCount: 0,
+        extensions: none,
+        features: none,
+      ),
+      allocator: none,
+      device: mutable device,
+    ),
+    step: "vkCreateDevice",
+  )
+  queueInfo.free()
+  priority.free()
+  mutable queue = 0
+  deviceQueue(device: device, family: family, index: 0, queue: mutable queue)
+
+  // A linear RGBA image in memory the processor can read.
+  mutable image = 0
+  check(
+    createImage(
+      device: device,
+      info: ImageCreateInfo(
+        sType: 14,
+        next: none,
+        flags: 0,
+        imageType: 1,
+        format: 37,
+        width: width,
+        height: height,
+        depth: 1,
+        mipLevels: 1,
+        layers: 1,
+        samples: 1,
+        tiling: 1,
+        usage: 2,
+        sharing: 0,
+        familyCount: 0,
+        families: none,
+        initialLayout: 0,
+      ),
+      allocator: none,
+      image: mutable image,
+    ),
+    step: "vkCreateImage",
+  )
+  mutable needs = MemoryRequirements(size: 0, alignment: 0, types: 0)
+  imageRequirements(device: device, image: image, requirements: mutable needs)
+  mutable memory = 0
+  check(
+    allocateMemory(
+      device: device,
+      info: MemoryAllocateInfo(
+        sType: 5,
+        next: none,
+        size: needs.size,
+        memoryType: visibleMemory(device: physical, allowed: needs.types),
+      ),
+      allocator: none,
+      memory: mutable memory,
+    ),
+    step: "vkAllocateMemory",
+  )
+  check(
+    bindImage(device: device, image: image, memory: memory, offset: 0),
+    step: "vkBindImageMemory",
+  )
+
+  mutable pool = 0
+  check(
+    createPool(
+      device: device,
+      info: CommandPoolCreateInfo(sType: 39, next: none, flags: 0, family: family),
+      allocator: none,
+      pool: mutable pool,
+    ),
+    step: "vkCreateCommandPool",
+  )
+  mutable commands = 0
+  check(
+    allocateCommands(
+      device: device,
+      info: CommandBufferAllocateInfo(sType: 40, next: none, pool: pool, level: 0, count: 1),
+      commands: mutable commands,
+    ),
+    step: "vkAllocateCommandBuffers",
+  )
+
+  whole = Range(aspect: 1, baseLevel: 0, levels: 1, baseLayer: 0, layers: 1)
+  check(
+    beginCommands(commands, info: BeginInfo(sType: 42, next: none, flags: 0, inheritance: none)),
+    step: "vkBeginCommandBuffer",
+  )
+  // Makes the image writable by the clear: top of pipe to transfer.
+  barrier(
+    commands: commands,
+    sourceStage: 1,
+    targetStage: 4096,
+    dependencies: 0,
+    memoryCount: 0,
+    memories: none,
+    bufferCount: 0,
+    buffers: none,
+    imageCount: 1,
+    image: change(image: image, range: whole, from: 0, to: 1, sourceAccess: 0, targetAccess: 4096),
+  )
+  clearImage(
+    commands: commands,
+    image: image,
+    layout: 1,
+    color: Floats(channels: [0.2, 0.4, 1.0, 1.0]),
+    rangeCount: 1,
+    range: whole,
+  )
+  // Makes what was written visible to the processor: transfer to host.
+  barrier(
+    commands: commands,
+    sourceStage: 4096,
+    targetStage: 16384,
+    dependencies: 0,
+    memoryCount: 0,
+    memories: none,
+    bufferCount: 0,
+    buffers: none,
+    imageCount: 1,
+    image: change(
+      image: image,
+      range: whole,
+      from: 1,
+      to: 1,
+      sourceAccess: 4096,
+      targetAccess: 8192,
+    ),
+  )
+  check(endCommands(commands), step: "vkEndCommandBuffer")
+
+  list = ffi.allocate<Unsigned64>()
+  list.write(commands)
+  check(
+    submit(
+      queue: queue,
+      count: 1,
+      info: SubmitInfo(
+        sType: 4,
+        next: none,
+        waitCount: 0,
+        waits: none,
+        waitStages: none,
+        bufferCount: 1,
+        buffers: list.address(),
+        signalCount: 0,
+        signals: none,
+      ),
+      fence: 0,
+    ),
+    step: "vkQueueSubmit",
+  )
+  check(waitIdle(queue), step: "vkQueueWaitIdle")
+  list.free()
+
+  mutable layout = SubresourceLayout(
+    offset: 0,
+    size: 0,
+    rowPitch: 0,
+    arrayPitch: 0,
+    depthPitch: 0,
+  )
+  subresourceLayout(
+    device: device,
+    image: image,
+    subresource: Subresource(aspect: 1, level: 0, layer: 0),
+    layout: mutable layout,
+  )
+  mutable mapped: Address? = none
+  check(
+    mapMemory(
+      device: device,
+      memory: memory,
+      offset: 0,
+      size: needs.size,
+      flags: 0,
+      data: mutable mapped,
+    ),
+    step: "vkMapMemory",
+  )
+  pixels = match mapped {
+    address: Address => address.cast<Unsigned32>()
+    none => {
+      console.write("vkMapMemory gave no memory")
+      process.exit(1)
+    }
+  }
+
+  // Red is the lowest byte: 0.2, 0.4, 1.0, 1.0 is 0xFFFF6633.
+  expected = 4294927923
+  mutable wrong = 0
+  for row in range(0, height) {
+    start = (layout.offset + row * layout.rowPitch) / 4
+    for column in range(0, width) {
+      if pixels.at(start + column).read() != expected {
+        wrong = wrong + 1
+      }
+    }
+  }
+  first = pixels.at(layout.offset / 4).read()
+  console.write("first pixel: {first}, wrong pixels: {wrong} of {width * height}")
+
+  destroyPool(device: device, pool: pool, allocator: none)
+  destroyImage(device: device, image: image, allocator: none)
+  freeMemory(device: device, memory: memory, allocator: none)
+  destroyDevice(device, allocator: none)
+  destroyInstance(instance, allocator: none)
+  if wrong > 0 {
+    process.exit(1)
+  }
+}
+
+function check(result: Integer, step: Text) uses console, process {
+  if result != 0 {
+    console.write("{step} failed with VkResult {result}")
+    process.exit(1)
+  }
+}
+
+// The first device that is not the processor rendering in software.
+function pickDevice(instance: Integer): Integer uses console, ffi, process {
+  mutable count = 8
+  mutable devices = [0, 0, 0, 0, 0, 0, 0, 0]
+  result = enumerateDevices(instance: instance, count: mutable count, devices: mutable devices)
+  if result != 0 {
+    check(result, step: "vkEnumeratePhysicalDevices")
+  }
+  for index in range(0, count) {
+    device = devices[index]
+    mutable properties = bytes.zeroed(1024)
+    deviceProperties(device, properties: mutable properties)
+    // Type 4 is a processor. The name starts at byte 20 and ends with a zero.
+    if bytes.readUnsigned32(properties, offset: 16) != 4 {
+      console.write("device: {name(properties, start: 20)}")
+      return device
+    }
+  }
+  console.write("no GPU found")
+  process.exit(1)
+}
+
+function name(properties: Bytes, start: Integer): Text {
+  mutable end = start
+  while (bytes.at(properties, position: end) or 0) != 0 {
+    end = end + 1
+  }
+  return bytes.slice(properties, from: start, to: end).toText() or "?"
+}
+
+// A family is 24 bytes and starts with its flags; bit 0 means graphics.
+function graphicsFamily(device: Integer): Integer uses console, ffi, process {
+  mutable count = 16
+  mutable families = bytes.zeroed(16 * 24)
+  queueFamilies(device: device, count: mutable count, families: mutable families)
+  for index in range(0, count) {
+    if bytes.readUnsigned32(families, offset: index * 24) % 2 == 1 {
+      return index
+    }
+  }
+  console.write("no graphics queue")
+  process.exit(1)
+}
+
+// A memory type the processor can map (flag 2) without flushing (flag 4). The
+// count is followed by 32 pairs of flags and heap.
+function visibleMemory(device: Integer, allowed: Integer): Integer uses console, ffi, process {
+  mutable properties = bytes.zeroed(520)
+  memoryProperties(device, properties: mutable properties)
+  mutable bit = 1
+  for index in range(0, bytes.readUnsigned32(properties, offset: 0)) {
+    flags = bytes.readUnsigned32(properties, offset: 4 + index * 8)
+    if allowed / bit % 2 == 1 and flags / 2 % 4 == 3 {
+      return index
+    }
+    bit = bit * 2
+  }
+  console.write("no memory the processor can read")
+  process.exit(1)
+}
+
+function change(
+  image: Integer,
+  range: Range,
+  from: Integer,
+  to: Integer,
+  sourceAccess: Integer,
+  targetAccess: Integer,
+): ImageBarrier {
+  return ImageBarrier(
+    sType: 45,
+    next: none,
+    sourceAccess: sourceAccess,
+    targetAccess: targetAccess,
+    oldLayout: from,
+    newLayout: to,
+    sourceFamily: 4294967295,
+    targetFamily: 4294967295,
+    image: image,
+    range: range,
+  )
+}

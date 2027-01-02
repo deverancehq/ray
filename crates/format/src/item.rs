@@ -301,6 +301,9 @@ impl Printer<'_> {
             multiline,
             |p| p.span.to(p.default.as_ref().map_or(p.ty.span, |d| d.span)),
             |printer, p| {
+                if p.name == "..." {
+                    return printer.push("...");
+                }
                 let lent = if p.mutable { "mutable " } else { "" };
                 printer.push(&format!("{lent}{}: ", p.name));
                 printer.type_expr(&p.ty);

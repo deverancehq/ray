@@ -9,7 +9,7 @@
 #include <string.h>
 
 /* The descriptors the compiler writes. */
-enum { C_SIGNED, C_UNSIGNED, C_FLOAT, C_BOOLEAN, C_TEXT, C_POINTER, C_NULLABLE, C_STRUCT, C_ARRAY };
+enum { C_SIGNED, C_UNSIGNED, C_FLOAT, C_BOOLEAN, C_TEXT, C_POINTER, C_NULLABLE, C_STRUCT, C_ARRAY, C_UNION };
 typedef struct RayC RayC;
 typedef struct { int64_t offset; const RayC *type; } RayCField;
 struct RayC {
@@ -24,6 +24,25 @@ static void *zeroed(int64_t count, int64_t size) {
     void *out = calloc(count > 0 ? (size_t)count : 1, size > 0 ? (size_t)size : 1);
     if (!out) ray_panic("out of memory", "");
     return out;
+}
+
+/* Where the next text of the struct being built goes, so that one `free` takes
+ * the struct and its strings. Null: each text is allocated on its own. */
+static _Thread_local char *texts;
+
+static int64_t text_bytes(const RayC *type, Val v) {
+    int64_t total = 0;
+    switch (type->kind) {
+    case C_TEXT: return PTR(Text, v)->len + 1;
+    case C_NULLABLE: return v ? text_bytes(type->item, PTR(Box, v)->value) : 0;
+    case C_STRUCT:
+        for (int64_t i = 0; i < type->count; i++) total += text_bytes(type->fields[i].type, PTR(Record, v)->fields[i]);
+        return total;
+    case C_ARRAY:
+        for (int64_t i = 0; i < PTR(List, v)->len; i++) total += text_bytes(type->item, PTR(List, v)->items[i]);
+        return total;
+    default: return 0;
+    }
 }
 
 void ray_c_store(const RayC *type, void *to, Val v, const char *at) {
@@ -58,7 +77,8 @@ void ray_c_store(const RayC *type, void *to, Val v, const char *at) {
     case C_TEXT: {
         const Text *text = PTR(Text, v);
         if (memchr(text->data, 0, (size_t)text->len)) ray_panic("a Text with a zero byte would be cut short in C", at);
-        char *copy = zeroed(text->len + 1, 1);
+        char *copy = texts ? texts : zeroed(text->len + 1, 1);
+        if (texts) texts += text->len + 1;
         memcpy(copy, text->data, (size_t)text->len);
         memcpy(to, &copy, sizeof copy);
         break;
@@ -71,6 +91,13 @@ void ray_c_store(const RayC *type, void *to, Val v, const char *at) {
         for (int64_t i = 0; i < type->count; i++)
             ray_c_store(type->fields[i].type, (char *)to + type->fields[i].offset, PTR(Record, v)->fields[i], at);
         break;
+    case C_UNION: {
+        const Union *value = PTR(Union, v);
+        const RayC *member = type->fields[value->tag].type;
+        memset(to, 0, (size_t)type->size);
+        ray_c_store(member, to, value->fields[0], at);
+        break;
+    }
     case C_ARRAY: {
         const List *list = PTR(List, v);
         if (list->len != type->count) ray_panic("a C array takes exactly as many items as it has", at);
@@ -146,11 +173,19 @@ void ray_c_drop(const RayC *type, void *slot) {
     if (type->kind == C_TEXT) free(*(char **)slot);
 }
 
-void *ray_c_new(const RayC *type, Val v, const char *at) {
-    void *out = zeroed(1, type->size);
-    ray_c_store(type, out, v, at);
+/* `count` values in one block, followed by the texts their structs hold. */
+static char *build(const RayC *type, const Val *values, int64_t count, const char *at) {
+    bool owns = type->kind == C_STRUCT;
+    int64_t extra = 0;
+    for (int64_t i = 0; owns && i < count; i++) extra += text_bytes(type, values[i]);
+    char *out = zeroed(count * type->size + extra, 1);
+    if (extra) texts = out + count * type->size;
+    for (int64_t i = 0; i < count; i++) ray_c_store(type, out + i * type->size, values[i], at);
+    texts = 0;
     return out;
 }
+
+void *ray_c_new(const RayC *type, Val v, const char *at) { return build(type, &v, 1, at); }
 
 void *ray_c_new_optional(const RayC *type, Val v, const char *at) {
     return v ? ray_c_new(type, PTR(Box, v)->value, at) : 0;
@@ -164,9 +199,7 @@ void ray_c_free(const RayC *type, void *memory) {
 
 void *ray_c_array(const RayC *item, Val v, const char *at) {
     const List *list = PTR(List, v);
-    char *out = zeroed(list->len, item->size);
-    for (int64_t i = 0; i < list->len; i++) ray_c_store(item, out + i * item->size, list->items[i], at);
-    return out;
+    return build(item, list->items, list->len, at);
 }
 
 Val ray_c_array_load(const RayC *item, const void *from, Val old, const char *at) {

@@ -51,9 +51,13 @@ pub enum Builtin {
     PointerFree,
     /// `ffi.allocate<T>(count)`.
     PointerAllocate,
+    /// `cast<T>()` and `address()`: the same number, seen as another type.
+    PointerCast,
     /// `ffi.retain(function)` and `registration.release()`.
     Retain,
     Release,
+    /// `ffi.callback<F>(f)`: the first argument only carries `F` in its type.
+    CCallback,
 }
 
 /// Where the value of a C parameter comes from.
@@ -135,6 +139,10 @@ pub enum ExprKind {
     },
     /// A C symbol called through `foreign function`.
     Foreign {
+        /// The C function that makes the call, for structs by value.
+        shim: Option<Box<str>>,
+        /// How many parameters come before C's `...`, when it has one.
+        variadic: Option<u32>,
         symbol: String,
         /// `from address`: the first argument is the function called.
         address: bool,

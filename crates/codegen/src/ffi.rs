@@ -52,12 +52,13 @@ impl Emitter<'_> {
     /// The offset of each field, then where they end and their alignment.
     fn c_fields(&self, id: usize) -> (Vec<u64>, (u64, u64)) {
         let (mut end, mut widest) = (0, 1);
+        let union = self.program.unions.contains(&id);
         let offsets = self.program.layouts[&id]
             .iter()
             .map(|field| {
                 let (size, align) = self.c_layout(field);
-                let at = round(end, align);
-                end = at + size;
+                let at = if union { 0 } else { round(end, align) };
+                end = end.max(at + size);
                 widest = widest.max(align);
                 at
             })
@@ -95,7 +96,11 @@ impl Emitter<'_> {
                 fields = self.module.global("cfields");
                 let body = format!("[{count} x {{ i64, ptr }}] [{}]", list.join(", "));
                 self.module.define_global(&fields, &body);
-                7
+                if self.program.unions.contains(id) {
+                    9
+                } else {
+                    7
+                }
             }
             CType::Array(of, n) => {
                 item = self.c_descriptor(of);
@@ -139,6 +144,7 @@ impl Lowering<'_, '_> {
         (loaded, slot)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn foreign(
         &mut self,
         symbol: &str,
@@ -146,26 +152,29 @@ impl Lowering<'_, '_> {
         args: &[Expr],
         params: &[CParam],
         result: &CType,
+        variadic: Option<u32>,
+        shim: Option<&str>,
         span: Span,
     ) -> String {
         let values = self.arguments(args);
         let at = self.location(span);
         // The number C keeps as user data, and hands back to the trampoline.
-        let mut registration = None;
-        let mut scoped = false;
+        let mut registrations = Vec::new();
+        let mut scoped = Vec::new();
         for p in params {
             let CSource::Value(i) = p.source else { continue };
             match &p.ty {
                 CType::Callback(..) => {
                     let id = self.runtime("i64", "ray_c_retain", &[("i64", &values[i])]);
-                    registration = Some(id);
-                    scoped = true;
+                    scoped.push(id.clone());
+                    registrations.push(id);
                 }
-                CType::Retained(..) => registration = Some(values[i].clone()),
+                CType::Retained(..) => registrations.push(values[i].clone()),
                 _ => {}
             }
         }
         let mut callee = format!("@{symbol}");
+        let mut data = registrations.into_iter();
         let mut passed: Vec<(&str, String)> = Vec::new();
         let mut types = Vec::new();
         // What to free or write back after the call, in order.
@@ -182,7 +191,8 @@ impl Lowering<'_, '_> {
                     continue;
                 }
                 (CSource::UserData, _) => {
-                    let id = registration.clone().unwrap_or_else(|| "0".into());
+                    // Callbacks and their data pair up in the order they are written.
+                    let id = data.next().unwrap_or_else(|| "0".into());
                     self.pointer(&id)
                 }
                 (CSource::Value(_), CType::Callback(taken, given)) => self.trampoline(taken, given, span),
@@ -227,6 +237,13 @@ impl Lowering<'_, '_> {
                     after.push((p.ty.clone(), p.source, buffer.clone()));
                     buffer
                 }
+                (CSource::Value(i), CType::ByValue(of)) => {
+                    let descriptor = self.emitter.c_descriptor(of);
+                    let buffer =
+                        self.runtime("ptr", "ray_c_new", &[("ptr", &descriptor), ("i64", &values[i]), ("ptr", &at)]);
+                    after.push(((**of).clone(), p.source, buffer.clone()));
+                    buffer
+                }
                 (CSource::Value(i), CType::Struct(_)) => {
                     let descriptor = self.emitter.c_descriptor(&p.ty);
                     let buffer =
@@ -250,35 +267,62 @@ impl Lowering<'_, '_> {
                     loaded
                 }
             };
+            if shim.is_some() {
+                // The shim takes the address of each value; a struct already is one.
+                let slot = match p.ty {
+                    CType::ByValue(_) => value,
+                    _ => {
+                        let slot = self.body.alloca();
+                        self.body.line(format!("store {kind} {value}, ptr {slot}"));
+                        slot
+                    }
+                };
+                passed.push(("ptr", slot));
+                continue;
+            }
             types.push(kind);
             passed.push((kind, format!("{extension}{value}")));
         }
-        let (kind, extension) = llvm(result);
-        if !address {
-            self.emitter
-                .module
-                .declare_foreign(symbol, format!("declare {extension}{kind} @{symbol}({})", types.join(", ")));
-        }
-        let list = passed.iter().map(|(t, v)| format!("{t} {v}")).collect::<Vec<_>>().join(", ");
-        let call = format!("call {extension}{kind} {callee}({list})");
-        let returned = if kind == "void" {
-            self.body.line(call);
-            None
-        } else {
-            let value = self.body.value(call);
-            let slot = self.body.alloca();
-            self.body.line(format!("store {kind} {value}, ptr {slot}"));
-            Some(slot)
+        let returned = match shim {
+            Some(shim) => self.through_shim(shim, symbol, &callee, address, &passed, result, &at),
+            None => {
+                let (kind, extension) = llvm(result);
+                // C's `...` is part of the type, both declared and called.
+                if let Some(fixed) = variadic {
+                    types.truncate(fixed as usize - usize::from(address));
+                    types.push("...");
+                }
+                let types = types.join(", ");
+                if !address {
+                    let declaration = format!("declare {extension}{kind} @{symbol}({types})");
+                    self.emitter.module.declare_foreign(symbol, declaration);
+                }
+                let list = passed.iter().map(|(t, v)| format!("{t} {v}")).collect::<Vec<_>>().join(", ");
+                let called = if variadic.is_some() { format!("{kind} ({types})") } else { kind.to_string() };
+                let call = format!("call {extension}{called} {callee}({list})");
+                if kind == "void" {
+                    self.body.line(call);
+                    None
+                } else {
+                    let value = self.body.value(call);
+                    let slot = self.body.alloca();
+                    self.body.line(format!("store {kind} {value}, ptr {slot}"));
+                    Some(slot)
+                }
+            }
         };
-        if scoped {
-            let id = registration.unwrap_or_default();
+        for id in scoped {
             self.runtime("void", "ray_c_release", &[("i64", &id), ("ptr", &at)]);
         }
         // Read before anything is freed: a result may point into a parameter.
         let out = match returned {
             Some(slot) => {
                 let descriptor = self.emitter.c_descriptor(result);
-                self.runtime("i64", "ray_c_load", &[("ptr", &descriptor), ("ptr", &slot), ("ptr", &at)])
+                let value = self.runtime("i64", "ray_c_load", &[("ptr", &descriptor), ("ptr", &slot), ("ptr", &at)]);
+                if matches!(result, CType::Struct(_)) {
+                    self.runtime("void", "ray_c_free", &[("ptr", &descriptor), ("ptr", &slot)]);
+                }
+                value
             }
             None => "0".into(),
         };
@@ -323,6 +367,38 @@ impl Lowering<'_, '_> {
         out
     }
 
+    /// Calls through the C function `clang` builds for structs by value, and
+    /// gives where it left the result.
+    #[allow(clippy::too_many_arguments)]
+    fn through_shim(
+        &mut self,
+        shim: &str,
+        symbol: &str,
+        callee: &str,
+        address: bool,
+        passed: &[(&str, String)],
+        result: &CType,
+        at: &str,
+    ) -> Option<String> {
+        if !address {
+            self.emitter.module.declare_foreign(symbol, format!("declare void @{symbol}()"));
+        }
+        let out = match result {
+            CType::Unit => None,
+            CType::Struct(_) => {
+                let descriptor = self.emitter.c_descriptor(result);
+                let args = [("ptr", descriptor.as_str()), ("i64", "1"), ("ptr", at)];
+                let address = self.runtime("i64", "ray_c_allocate", &args);
+                Some(self.pointer(&address))
+            }
+            _ => Some(self.body.alloca()),
+        };
+        let mut full = vec![("ptr", callee), ("ptr", out.as_deref().unwrap_or("null"))];
+        full.extend(passed.iter().map(|(t, v)| (*t, v.as_str())));
+        self.runtime("void", shim, &full);
+        out
+    }
+
     /// A function with the C signature that calls the Ray function its user
     /// data names.
     fn trampoline(&mut self, params: &[CType], result: &CType, span: Span) -> String {
@@ -331,8 +407,17 @@ impl Lowering<'_, '_> {
         let mut header = Vec::new();
         let mut code = String::new();
         let mut args = vec!["i64 %closure".to_string()];
-        let data = params.iter().position(|p| *p == CType::UserData).unwrap_or_default();
-        let _ = writeln!(code, "  %outer = alloca ptr\n  %data = ptrtoint ptr %a{data} to i64");
+        let _ = writeln!(code, "  %outer = alloca ptr");
+        match params.iter().position(|p| *p == CType::UserData) {
+            Some(at) => {
+                let _ = writeln!(code, "  %data = ptrtoint ptr %a{at} to i64");
+            }
+            // Per thread, so that C on another one finds no registration.
+            None => {
+                let _ = writeln!(code, "  %data = load i64, ptr {name}.data");
+                self.emitter.module.add_function(&format!("{name}.data = internal thread_local global i64 0\n"));
+            }
+        }
         let _ = writeln!(code, "  %closure = call i64 @ray_c_enter(i64 %data, ptr %outer)");
         for (i, p) in params.iter().enumerate() {
             let (kind, extension) = llvm(p);
@@ -370,6 +455,27 @@ impl Lowering<'_, '_> {
         name
     }
 
+    /// The trampoline of the signature `marker` carries, as an address. One
+    /// without `UserData` runs `function`, registered the first time here.
+    fn callback_address(&mut self, marker: &Type, function: Option<&String>) -> String {
+        let Type::Pointer(to) = marker else { return "0".into() };
+        let CType::Callback(params, result) = &**to else { return "0".into() };
+        let name = self.trampoline(params, result, Span::default());
+        if let Some(function) = function {
+            let registered = format!("{name}.data");
+            let current = self.load(&registered);
+            let missing = self.body.value(format!("icmp eq i64 {current}, 0"));
+            let (register, done) = (self.body.label("register"), self.body.label("registered"));
+            self.body.branch(&missing, &register, &done);
+            self.body.start(&register);
+            let id = self.runtime("i64", "ray_c_retain", &[("i64", function)]);
+            self.body.line(format!("store i64 {id}, ptr {registered}"));
+            self.body.jump(&done);
+            self.body.start(&done);
+        }
+        self.body.value(format!("ptrtoint ptr {name} to i64"))
+    }
+
     /// `pointer.read()` and the other operations on addresses.
     pub fn pointer_builtin(&mut self, e: &Expr, builtin: Builtin, args: &[Expr], values: &[String]) -> String {
         let at = self.location(e.span);
@@ -378,6 +484,8 @@ impl Lowering<'_, '_> {
             _ => CType::Unit,
         };
         match builtin {
+            Builtin::PointerCast => values[0].clone(),
+            Builtin::CCallback => self.callback_address(&args[0].ty, values.get(1)),
             Builtin::Retain => self.runtime("i64", "ray_c_retain", &[("i64", &values[0])]),
             Builtin::Release => self.runtime("void", "ray_c_release", &[("i64", &values[0]), ("ptr", &at)]),
             Builtin::PointerFree => {

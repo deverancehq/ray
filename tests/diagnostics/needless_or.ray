@@ -1,0 +1,5 @@
+import console
+function main() uses console {
+  devices = [1, 2]
+  console.write(devices[0] or 0)
+}

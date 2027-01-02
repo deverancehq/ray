@@ -63,3 +63,23 @@ static listener stored;
 static void *stored_data;
 void listen(listener f, void *data) { stored = f; stored_data = data; }
 void emit(uint32_t value) { stored(value, stored_data); }
+
+struct Info { const char *name; const char *detail; int32_t extra; };
+int64_t info_length(const struct Info *info) {
+    return (int64_t)strlen(info->name) + (info->detail ? (int64_t)strlen(info->detail) : 0) + info->extra;
+}
+
+union Clear { float color[4]; int32_t depth[2]; };
+struct Pass { int32_t depth; union Clear clear; };
+double pass_sum(const struct Pass *pass) {
+    if (pass->depth) return pass->clear.depth[0] + pass->clear.depth[1];
+    return pass->clear.color[0] + pass->clear.color[3];
+}
+
+struct Vector { float x, y; };
+struct Vector vector_add(struct Vector a, struct Vector b) { return (struct Vector){a.x + b.x, a.y + b.y}; }
+double clear_first(union Clear clear, int32_t scale) { return clear.color[0] * scale; }
+
+struct Hooks { int32_t (*on_value)(int32_t, void *); void *data; int32_t (*twice)(int32_t); };
+int32_t run_hooks(const struct Hooks *hooks, int32_t value) { return hooks->twice(hooks->on_value(value, hooks->data)); }
+void both(void (*first)(int32_t, void *), void (*second)(int32_t, void *), void *one, void *two) { first(1, one); second(2, two); }

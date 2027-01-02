@@ -20,6 +20,8 @@ fn signature(receiver: &Type, name: &str) -> Option<Method> {
     Some(match (receiver, name) {
         (Type::Pointer(to), _) => match (&**to, name) {
             (CType::Function(_), "release") => (B::Release, vec![], Type::Unit),
+            // The number C hands back as user data.
+            (CType::Function(_), "address") => (B::PointerCast, vec![], Type::Pointer(Box::new(CType::Unit))),
             (CType::Function(_), _) => return None,
             (_, "free") => (B::PointerFree, vec![], Type::Unit),
             // Nothing says how large these are, or what is in them.
@@ -201,6 +203,24 @@ impl FnContext<'_, '_> {
         call
     }
 
+    /// `pointer.cast<T>()` and `pointer.address()`, unchecked as C casts are.
+    fn cast(&mut self, receiver: Expr, name: &str, type_args: &[ast::TypeExpr], args: &[ast::Arg], span: Span) -> Expr {
+        if !args.is_empty() {
+            self.error("type", span, "a cast takes no arguments");
+        }
+        let to = match (name, type_args) {
+            ("address", []) => Some(CType::Unit),
+            ("cast", [target]) => crate::foreign::pointee(self.env, self.module, target),
+            _ => {
+                self.error("type", span, "write `.cast<Type>()` or `.address()`");
+                None
+            }
+        };
+        let Some(to) = to else { return unknown(span) };
+        let kind = ExprKind::Builtin { builtin: Builtin::PointerCast, args: vec![receiver] };
+        node(kind, Type::Pointer(Box::new(to)), span)
+    }
+
     pub fn method(
         &mut self,
         receiver: Expr,
@@ -228,6 +248,18 @@ impl FnContext<'_, '_> {
             };
             if let Some(body) = body {
                 return self.parse_json(body, type_args, args, span);
+            }
+        }
+        if matches!(receiver.ty, Type::Pointer(ref to) if !matches!(**to, CType::Function(_)))
+            && matches!(name, "cast" | "address")
+        {
+            return self.cast(receiver, name, type_args, args, span);
+        }
+        if let (Type::Pointer(to), "read") = (&receiver.ty, name) {
+            if crate::foreign::holds_union(self.env, to) {
+                let help = "C cannot say which member it holds: `cast` the pointer to the member's type";
+                self.env.report(Diagnostic::error("ffi", span, "a C union cannot be read").help(help));
+                return unknown(span);
             }
         }
         self.callee = Some(name_span);

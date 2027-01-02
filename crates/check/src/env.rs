@@ -60,6 +60,8 @@ pub struct Native {
 /// A C symbol a `foreign function` wraps.
 #[derive(Clone)]
 pub struct Foreign {
+    pub shim: Option<Box<str>>,
+    pub variadic: Option<u32>,
     pub symbol: String,
     /// `from address`: the first parameter is what gets called.
     pub address: bool,

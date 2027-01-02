@@ -71,6 +71,7 @@ type LoadError = NotFound(id: UserId) | Network(status: Integer)
 - Types are nominal.
 - There are no classes, `struct`, `null` or macros, and no overloading but by the type a method works on.
 - A union with a single variant without fields is written `type E = | Only`.
+- A variant with fields cannot be called `Text`, `Integer`, `Decimal`, `Float` or `Map`.
 - Overflow of `Integer` or `Decimal` and division by zero stop the program, naming the file and line.
 - Polymorphism is unions with `match`.
 
@@ -422,7 +423,11 @@ foreign type Shape { kind: Unsigned8, corners: Array<Point, 3>, next: Address? }
 foreign type Display
 ```
 
-- A `foreign type` with fields is laid out as C lays it out (System V, x86-64 and AArch64), with its alignment and padding. Fields are numbers, `Boolean`, pointers, other `foreign type`s and `Array<T, count>`, which Ray sees as a `List<T>` that must have exactly `count` items.
+- A `foreign type` parameter passes a pointer. `Value<Vector>` passes the struct itself, and a `foreign type` result returns one by value. `clang` builds the calls, so the ABI is the target's.
+- `...` marks where C takes a variable number of arguments: `foreign function formatted(mutable to: Bytes, size: Unsigned64, format: Text, ..., value: Signed32): Signed32 from "c" as "snprintf"`. Declare one function for each list of types. After `...`, numbers are at least 32 bits and floats are `Float`. It does not mix with structs by value.
+- A `foreign type` written as variants is a C union, one variant with one field for each member: `foreign type Clear = Color(channels: Array<Float32, 4>) | Depth(values: Array<Signed32, 2>)`. Ray writes the variant it holds. C memory cannot say which member it has, so a union is never read: `cast` the pointer to the member's type.
+- A `Text` field is a `const char *`. Passed to C, it lives as long as the call. Written with `pointer.write`, the copy belongs to C memory and Ray does not free it.
+- A `foreign type` with fields is laid out as C lays it out (System V, x86-64 and AArch64), with its alignment and padding. Fields are numbers, `Boolean`, `Text`, pointers, other `foreign type`s and `Array<T, count>`, which Ray sees as a `List<T>` that must have exactly `count` items.
 - In Ray it is an ordinary record: built, read and copied with `.with`. It is copied to C memory and back at the boundary.
 - One without fields is opaque: only `Pointer<Display>` can be written.
 
@@ -439,12 +444,13 @@ foreign type Display
 `Pointer<T>` leads to a number, `Boolean`, a pointer or a `foreign type`. `ffi.allocate<T>(count)` gives zeroed memory for `count` values (1 when left out).
 
 - `read()` copies the value out, `write(value)` copies one in, `at(index)` is the pointer `index` values further on, and `free()` gives memory back to C's `free`. All need `ffi`.
-- `Address` and pointers to opaque types have only `free()`.
+- `pointer.cast<T>()` is the same address as a `Pointer<T>`, and `address()` gives it as an `Address`. As in C, nothing checks what is there.
+- `Address` and pointers to opaque types have only `free()`, `cast` and `address`.
 - Nothing tracks what a pointer leads to: using it after `free()`, freeing it twice or reaching past its end is as unsafe as in C.
 
 ### Callbacks
 
-A parameter written as a function type is a C function pointer. It takes exactly one `UserData`, where C passes the caller's pointer back, and the foreign function takes that pointer as a `UserData` parameter. Ray fills both and passes a function without it:
+A parameter written as a function type is a C function pointer. It takes exactly one `UserData`, where C passes the caller's pointer back, and the foreign function takes that pointer as a `UserData` parameter; several callbacks pair with several `UserData` parameters in order. Ray fills both and passes a function without it:
 
 ```ray
 foreign function each(count: Signed32, visit: (Signed32, UserData) => Signed32, data: UserData) from "./libeach.so"
@@ -455,6 +461,7 @@ each(3, index => index * 2)
 - Callback parameters are numbers, `Boolean`, `Text`, `Text?`, pointers and `UserData`; results are `Unit`, numbers, `Boolean` or a pointer that is never null.
 - A callback written this way lasts as long as the call. For one C keeps, write the parameter `Retained<(Unsigned32, UserData) => Unit>`, make a value with `registration = ffi.retain(function)`, pass it, and call `registration.release()` once C can no longer call it.
 - C may call it only on the thread that registered it. A call from any other thread, including one Ray did not create, stops the program before any Ray code runs; so does a call or a release after the release.
+- `ffi.callback<F>()` is the C function of a signature, as an `Address` for a struct field or a parameter. When `F` takes a `UserData`, it runs the registration whose `registration.address()` C passes there. Without one, give it the function to run, as in `ffi.callback<(Signed32) => Signed32>(double)`: it captures nothing and stays registered.
 - A panic inside a callback ends the program: it cannot unwind through C. A task is not cancelled while a callback runs.
 
 ### Loading at run time
@@ -464,10 +471,6 @@ each(3, index => index * 2)
 ```ray
 foreign function absolute(address: Address, value: Signed32): Signed32 from address
 ```
-
-### Not supported
-
-By-value structs, variadic functions, function pointers as struct fields (use the library's user-data or dispatcher entry point), callbacks without user data, more than one callback per function, pointer casts and `Text` fields.
 
 ## Memory
 
@@ -500,9 +503,22 @@ parallel {
 
 `jobs.receive(timeout: 500)` waits at most that many milliseconds and gives `none` when nothing arrived; `jobs.closed()` is true once the channel is closed and empty, which tells the two apart.
 
-There is no `poll` or `select`: to wait on several connections, one task reads each and sends what arrives into a shared channel.
+`net.wait(connections, timeout: 16)` waits on several connections and a timer at once. It does not wait on channels: a task reads each source and sends what arrives into a shared channel.
 
 A task waiting on a channel is woken when another task of its group fails. Sending on a closed channel, or every task waiting at once, stops the program. A value cannot hold a channel that could receive it: that cycle would never be freed.
+
+## State
+
+Anonymous functions capture by value. What several of them change lives in a `State<T>`:
+
+```ray
+import state
+
+count = state.of(0)
+button(onClick: () => count.set(count.get() + 1))
+```
+
+Copies of a state are the same state. `T` is data only: no function, and no state, channel or other resource, so nothing can hold itself. A state belongs to the task that made it; using it from another stops the program.
 
 ## Functions that fail, and running at once
 
@@ -840,6 +856,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `net` | `listen(address:, port:)`, `udpBind(address:, port:)`; `accept`, `port`, `close` | `listen` to open |
 | `net` | `listenUnix(path)` | `listen`, `network` |
 | `net` | `udp()`; `sendTo(data, host:, port:)`, `receiveFrom(limit:)` | `network` to send |
+| `net` | `wait(connections, timeout = 30000)`: the indices of those with something to receive, empty when the time runs out | |
 | `net` | on a Unix connection `sendWithDescriptors(data, descriptors)`, `receiveWithDescriptors(limit)`; see [Shared memory](#shared-memory) | |
 | `memory` | `create(size)`, `map(descriptor)`; `read`, `write`, `size`, `writable`, `descriptor`, `close` | |
 | `compression` | `compress(data, level:)`, `decompress(data, limit:)` (gzip) | |
@@ -857,6 +874,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `crypto` | `sign(data:, privateKey:)`, `verify(data:, signature:, publicKey:)` (Ed25519); `sharedSecret(privateKey:, publicKey:)` (X25519) | |
 | `crypto` | `signWithPem(data:, privateKey:)`, `verifyWithPem(data:, signature:, publicKey:)`: RSA or ECDSA with SHA-256 | |
 | `channels` | `channel(capacity)`; `send`, `receive(timeout:)`, `close`, `closed` | |
+| `state` | `of(value)`; `get`, `set`; see [State](#state) | |
 | `websockets` | `connect(url, timeout:)`; on a socket `send`, `sendBytes`, `receive`, `close` | `network` to open |
 | `websockets` | `accept(request, handler)`, the reply of an `http.serve` handler | |
 | `sqlite` | `open(path)`; `execute`, `executeWith`, `query`, `queryWith` | `files` to open |
@@ -1105,11 +1123,11 @@ No permission is needed, and no `ffi`: every `read(from, to)` and `write(offset,
 
 Nothing orders what two sides do. A `read` while the other one writes may give a mix of old and new bytes, so take turns over the socket. Tasks may share a `SharedMemory` too, with the same rule.
 
-Reading past the end of a mapped file kills a process (`SIGBUS`), and whoever holds the descriptor could shorten it at any time. So the size is sealed against shrinking, by `create` and, if the sender did not, by `map`, which the sender then cannot undo. What cannot be sealed is refused: ordinary files, sockets, pipes, a `memfd` made without `MFD_ALLOW_SEALING`, and POSIX `shm_open` objects. Huge pages are refused too.
+Reading past the end of a mapped file kills a process (`SIGBUS`), and whoever holds the descriptor could shorten it at any time. So the size is sealed against shrinking, by `create` and, if the sender did not, by `map`, which the sender then cannot undo. `map` refuses what cannot be sealed: ordinary files, sockets, pipes, a `memfd` made without `MFD_ALLOW_SEALING`, and POSIX `shm_open` objects. `memory.copy(descriptor, limit)` gives the `Bytes` of the last two and of any other file in memory that has no name, such as a Wayland keymap. Huge pages are refused too.
 
 `sendWithDescriptors` passes copies of at most 253 descriptors, and needs at least one byte of data, which they travel with. `receiveWithDescriptors` gives a `net.Message { data, descriptors }`: as on any stream, data may arrive in pieces, and the descriptors come with the piece they were sent with. `receive` closes the ones it meets. Descriptors are closed on `process.run`.
 
-A `net.Descriptor` opens nothing by itself: it can only be mapped, sent on a Unix socket or closed. A program cannot make one from a file or a socket, and cannot read, write or connect through one it receives, so a peer cannot hand it what its permissions deny.
+A `net.Descriptor` opens nothing by itself: it can only be mapped, copied, sent on a Unix socket or closed. A program cannot make one from a file or a socket without `ffi`, whose `ffi.descriptor(number)` gives a copy of a descriptor that C holds, and cannot read, write or connect through one it receives, so a peer cannot hand it what its permissions deny.
 
 ## Files by parts
 

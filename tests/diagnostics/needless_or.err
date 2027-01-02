@@ -1,0 +1,11 @@
+error[type]: `or` has nothing to stand in for: `Integer` is never `none`
+ --> needless_or.ray:4:17
+  |
+4 |   console.write(devices[0] or 0)
+  |                 ^^^^^^^^^^^^^^^
+  = help: remove `or` and what follows it
+  |
+4 |   console.write(devices[0])
+
+1 error; `rayline check --fix` solves 1
+for more about an error: `rayline explain type`

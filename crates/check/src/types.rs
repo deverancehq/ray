@@ -156,6 +156,33 @@ pub fn holds_itself(env: &Env, start: usize) -> bool {
     false
 }
 
+/// Whether a value is data only: nothing in it runs or can change, so it
+/// cannot come to hold itself.
+pub(crate) fn is_data(env: &Env, ty: &Type) -> bool {
+    let mut stack = vec![ty.clone()];
+    let mut seen = Vec::new();
+    while let Some(ty) = stack.pop() {
+        match ty {
+            Type::Function(..) => return false,
+            Type::Named(id) if !seen.contains(&id) => {
+                seen.push(id);
+                match &env.program.types[id].kind {
+                    TypeKind::Handle => return false,
+                    TypeKind::Newtype(inner) => stack.push(inner.clone()),
+                    TypeKind::Record(fields) => stack.extend(fields.iter().map(|f| f.ty.clone())),
+                    TypeKind::Union(variants) => {
+                        stack.extend(variants.iter().flat_map(|v| &v.fields).map(|f| f.ty.clone()));
+                    }
+                }
+            }
+            Type::List(item) | Type::Optional(item) => stack.push(*item),
+            Type::Map(key, value) => stack.extend([*key, *value]),
+            _ => {}
+        }
+    }
+    true
+}
+
 /// The last name of a type expression, where its declaration is mentioned.
 pub(crate) fn written(expr: &TypeExpr) -> Span {
     let before: usize = expr.path[..expr.path.len() - 1].iter().map(|p| p.len() + 1).sum();

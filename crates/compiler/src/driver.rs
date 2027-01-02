@@ -164,12 +164,13 @@ pub fn compile_with(
         (map.file(span.file).path.display().to_string(), line as u32, column as u32)
     };
     let debugging = matches!(profile, Profile::Debug).then_some(&position as ray_codegen::Position);
+    let cache = ray_project::cache_directory()?;
+    add_shims(&mut program, &cache)?;
     let links = program.links.clone();
     let reachable = ray_codegen::reachable_functions(&program, entry);
     profile::metric("program_functions", program.functions.len() as i64);
     profile::metric("functions", reachable.len() as i64);
     let sharded = std::env::var_os("RAYLINE_NO_CACHE").is_none() && shard_size > 0 && reachable.len() > shard_size;
-    let cache = ray_project::cache_directory()?;
     let runtime = profile::time("runtime", || ray_runtime::objects(&cache, &[runtime_flags, sanitize].concat()))?;
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", output.display()))?;
@@ -414,11 +415,31 @@ pub fn compile_instrumented(
     Ok(Some(program.functions.iter().map(|f| (f.name.clone(), path(f.span))).collect()))
 }
 
+/// Writes the C functions the foreign boundary needs, for `clang` to build with
+/// the program, under a name that changes with them.
+fn add_shims(program: &mut ray_hir::Program, cache: &Path) -> Result<(), String> {
+    if program.shims.is_empty() {
+        return Ok(());
+    }
+    let mut source = String::from("#include <stdint.h>\n");
+    source.extend(program.shims.values().map(String::as_str));
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&source, &mut hash);
+    let path = cache.join(format!("shims-{:016x}.c", std::hash::Hasher::finish(&hash)));
+    std::fs::create_dir_all(cache)
+        .and_then(|()| std::fs::write(&path, source))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    program.links.push(path.to_string_lossy().into_owned());
+    Ok(())
+}
+
 fn add_links(clang: &mut Command, links: &[String]) {
     for library in links {
         if library.contains('/') || library.ends_with(".a") || library.ends_with(".so") {
             clang.arg(library);
-            if let Some(parent) = Path::new(library).parent().filter(|p| !p.as_os_str().is_empty()) {
+            if let Some(parent) =
+                Path::new(library).parent().filter(|p| !p.as_os_str().is_empty() && !library.ends_with(".c"))
+            {
                 clang.arg(format!("-Wl,-rpath,{}", parent.display()));
             }
         } else {

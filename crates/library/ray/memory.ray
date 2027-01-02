@@ -16,6 +16,11 @@ public native function create(size: Integer): SharedMemory fails Error
 /// if the other side allows no writing.
 public native function map(descriptor: net.Descriptor): SharedMemory fails Error
 
+/// The bytes behind a received descriptor that cannot be mapped because its size
+/// cannot be sealed, as of now. Only memory without a name is read: a `memfd` or
+/// an unlinked file in memory, of at most `limit` bytes.
+public native function copy(descriptor: net.Descriptor, limit: Integer): Bytes fails Error
+
 /// A descriptor of the same memory, to send to another process.
 public native function descriptor(memory: SharedMemory): net.Descriptor fails Error
 
