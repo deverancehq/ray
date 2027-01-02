@@ -2,7 +2,7 @@
 
 A language compiled to native binaries and designed for agents. Files end in `.ray`; the toolchain is **Rayline** (written in Rust, using LLVM).
 
-Status: implemented in Rayline 0.1.0. What does not exist yet is listed in [Not in this version](#not-in-this-version).
+Status: implemented in Rayline. What does not exist yet is listed in [Not in this version](#not-in-this-version).
 
 ## Principles
 
@@ -236,6 +236,8 @@ response = try http.get(url)
   or error => fail Network(status: error.status)         // convert
 data = try files.read(path) or fail Missing(path: path)  // convert, ignoring the error
 ```
+
+The name after `or` is the error. A plain value instead of a fallible call's result still names it, as `or _ => value`; `a or b` alone is for a value that may be `none`.
 
 ```ray
 match load("42") {
@@ -569,6 +571,10 @@ A provider name can replace its host: `github/someone/stripe-ray`. The same work
 Any other host or URL is written in full.
 
 `add` downloads the package, shows the permissions it asks for, records it in `rayline.toml` and pins its hash in `rayline.lock`. `check` and `build` download what is missing and verify the hash. Packages are stored once in `~/.cache/rayline/`, read-only; there is no `ray_modules`.
+
+A dependency may also be a folder, `{ path = "../shared" }`, instead of `git`. One inside a downloaded package cannot point outside it.
+
+A published version is a Git tag of the repository: `v1.2.0` or `1.2.0`, and `name@1.2.0` for a member of a monorepo.
 
 `remove name` takes a dependency out. `outdated` lists what has newer tags; `update [name]` moves to the newest version with the same first non-zero number, and `--latest` to the newest of all, saying which permissions a new version adds. `list` shows what each package uses and `why name` who brings it in.
 

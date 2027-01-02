@@ -958,11 +958,7 @@ pub fn try_incremental(target: &Target, request: &Request) -> Result<bool, Strin
     let result = profile::time("clang", || clang.arg("-o").arg(request.output).output())
         .map_err(|e| format!("could not run clang (is it installed?): {e}"))?;
     if !result.status.success() {
-        return Err(format!(
-            "clang rejected the generated code; this is a Rayline bug ({}):\n{}",
-            request.output.display(),
-            String::from_utf8_lossy(&result.stderr)
-        ));
+        return Err(crate::driver::link_failure(request.output, &result.stderr));
     }
     profile::metric("shards", (manifest.groups.len() + 1) as i64);
     profile::metric("shard_hits", shard_hits as i64);

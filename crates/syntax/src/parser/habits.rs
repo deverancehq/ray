@@ -10,7 +10,7 @@ impl Parser<'_> {
         let (message, help) = if next(".") {
             ("Ray has no `?.`", "open the `T?` first: `match value { found: Type => ... none => ... }`")
         } else if next("?") {
-            ("Ray has no `??`", "give the fallback in a `match`: `found: Type => found` and `none => fallback`")
+            ("Ray has no `??`", "write `value or fallback`, or `match` for more than one case")
         } else {
             ("Ray has no `condition ? a : b`", "`match` is a value: `match condition { true => a` / `_ => b }`")
         };

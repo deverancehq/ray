@@ -53,7 +53,38 @@ as one JSON line to standard error.";
 /// leaves room for it.
 const STACK: usize = 256 << 20;
 
+/// `rayline x | head` ends quietly: Rust ignores the signal and then panics.
+#[cfg(unix)]
+fn die_on_broken_pipe() {
+    extern "C" {
+        fn signal(number: i32, handler: usize) -> usize;
+    }
+    const PIPE: i32 = 13;
+    const DEFAULT: usize = 0;
+    // SAFETY: restores the default action before any other thread exists.
+    unsafe { signal(PIPE, DEFAULT) };
+}
+
+/// The lines of `HELP` about one command.
+fn help_of(command: &str) -> String {
+    let mut lines = HELP.lines().skip_while(|l| !starts_with_command(l, command));
+    let first = lines.next();
+    let continued = lines.take_while(|l| l.starts_with("       ") || starts_with_command(l, command));
+    let found: Vec<&str> = first.into_iter().chain(continued).collect();
+    if found.is_empty() {
+        HELP.to_string()
+    } else {
+        found.join("\n")
+    }
+}
+
+fn starts_with_command(line: &str, command: &str) -> bool {
+    line.strip_prefix("  ").and_then(|l| l.split(' ').next()) == Some(command)
+}
+
 fn main() -> ExitCode {
+    #[cfg(unix)]
+    die_on_broken_pipe();
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let profiling = raw.iter().any(|arg| arg == "--self-profile-json" || arg == "--self-profile")
         || std::env::var_os("RAYLINE_SELF_PROFILE").is_some();
@@ -88,6 +119,15 @@ fn command_line(args: Vec<String>) -> ExitCode {
             eprintln!("error: {message}");
             ExitCode::FAILURE
         });
+    }
+    // After `--`, or a task name, the flags belong to the program that runs.
+    let own = match command.as_str() {
+        "task" => &rest[..rest.len().min(1)],
+        _ => rest.split(|a| a == "--").next().unwrap_or_default(),
+    };
+    if own.iter().any(|a| a == "--help" || a == "-h") {
+        println!("{}", help_of(command));
+        return ExitCode::SUCCESS;
     }
     let result = match command.as_str() {
         "new" => commands::new::run(rest),
@@ -126,11 +166,6 @@ fn command_line(args: Vec<String>) -> ExitCode {
         other => Err(format!("unknown command `{other}`; try `rayline help`")),
     };
     result.unwrap_or_else(|message| {
-        // What follows `--`, or a task name, belongs to the program that runs.
-        let own = match command.as_str() {
-            "task" => &rest[..rest.len().min(1)],
-            _ => rest.split(|a| a == "--").next().unwrap_or_default(),
-        };
         if own.iter().any(|a| a == "--json") {
             commands::emit_failure(&message);
         } else {

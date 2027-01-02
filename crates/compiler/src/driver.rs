@@ -294,11 +294,7 @@ pub fn compile_with(
             );
         }
         if !result.status.success() {
-            return Err(format!(
-                "clang rejected the generated code; this is a Rayline bug ({}):\n{}",
-                output.display(),
-                String::from_utf8_lossy(&result.stderr)
-            ));
+            return Err(link_failure(output, &result.stderr));
         }
     } else {
         let ir = profile::time("codegen", || ray_codegen::emit_with_cost(&program, entry, &location, debugging, cost));
@@ -333,11 +329,7 @@ fn link_module(
     let result = profile::time("clang", || clang.arg("-o").arg(output).output())
         .map_err(|e| format!("could not run clang (is it installed?): {e}"))?;
     if !result.status.success() {
-        return Err(format!(
-            "clang rejected the generated code; this is a Rayline bug ({}):\n{}",
-            source.display(),
-            String::from_utf8_lossy(&result.stderr)
-        ));
+        return Err(link_failure(&source, &result.stderr));
     }
     Ok(())
 }
@@ -431,6 +423,23 @@ fn add_shims(program: &mut ray_hir::Program, cache: &Path) -> Result<(), String>
         .map_err(|e| format!("{}: {e}", path.display()))?;
     program.links.push(path.to_string_lossy().into_owned());
     Ok(())
+}
+
+/// A library the program asks for and the system lacks is not a bug of ours.
+pub(crate) fn link_failure(built: &Path, stderr: &[u8]) -> String {
+    let stderr = String::from_utf8_lossy(stderr);
+    // GNU ld, then lld.
+    let missing = ["cannot find -l", "unable to find library -l"].iter().find_map(|marker| {
+        let (_, rest) = stderr.split_once(marker)?;
+        rest.split([':', '\n', ' ']).next()
+    });
+    match missing {
+        Some(library) => format!(
+            "the C library `{library}` is not installed, or `from \"{library}\"` names it wrong: install its \
+             development package, or write its name without `lib` and `.so`"
+        ),
+        None => format!("clang rejected the generated code; this is a Rayline bug ({}):\n{stderr}", built.display()),
+    }
 }
 
 fn add_links(clang: &mut Command, links: &[String]) {

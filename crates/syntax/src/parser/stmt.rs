@@ -32,7 +32,10 @@ impl Parser<'_> {
                 Ok(stmt) => {
                     stmts.push(stmt);
                     if !self.is("}") && !self.newline_before() && !self.at_end() {
-                        let error = self.error("each statement goes on its own line");
+                        let mut error = self.error("each statement goes on its own line");
+                        if self.is("{") && self.previous_is("loop") {
+                            error = self.error("Ray has no `loop`").help("write `while true { ... }`");
+                        }
                         self.errors.push(error);
                         self.skip_line();
                     }

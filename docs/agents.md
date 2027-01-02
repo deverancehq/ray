@@ -120,9 +120,9 @@ foreign function strlen(text: Text): Integer from "c"
 foreign function strerror(code: Integer): Text from "c" as "strerror"
 ```
 
-Parameters are `Integer` (`int64_t`), `Float` (`double`), `Boolean` (`int64_t`)
-and `Text` (`const char *`); results may also be `Unit` or `Text?` (`NULL` is
-`none`). FFI bypasses Ray's memory safety: keep it behind small typed wrappers
+`Integer` is `int64_t`, `Float` is `double`, `Boolean` is `int64_t` and `Text`
+is `const char *`. Other sizes, structs, unions, pointers, callbacks, `Bytes`
+and `List` cross too: see "C types" in `SPEC.md` and `rayline explain ffi`. FFI bypasses Ray's memory safety: keep it behind small typed wrappers
 and review any foreign library you load.
 
 ## 6. Concurrency and permissions

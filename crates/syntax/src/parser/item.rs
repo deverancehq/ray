@@ -131,13 +131,13 @@ impl Parser<'_> {
                 "there are no global variables: `name = value` declares a constant"
             }
             TokenKind::Ident(w) if w == "export" => "it is written `public`",
-            TokenKind::Ident(w) if w == "fn" || w == "func" || w == "def" || w == "async" => {
-                "it is written `function`, without `async`"
-            }
+            TokenKind::Ident(w) if w == "fn" || w == "func" || w == "def" => "it is written `function`",
+            TokenKind::Ident(w) if w == "async" => "there is no `async`: write `function`",
             _ => "only `import`, `type`, `function` or `test` can go here",
         };
         self.error("invalid declaration").help(help)
     }
+
     /// A leading `///` block that no declaration touches documents the module.
     pub(super) fn module_doc(&self) -> Option<String> {
         let mut lines = Vec::new();
@@ -156,7 +156,6 @@ impl Parser<'_> {
         let blank = self.source[end..].split('\n').nth(1).is_some_and(|line| line.trim().is_empty());
         (!lines.is_empty() && blank).then(|| lines.join("\n"))
     }
-
 
     fn doc_before(&self, start: u32) -> Option<String> {
         let mut lines = Vec::new();

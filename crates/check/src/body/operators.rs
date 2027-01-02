@@ -94,7 +94,12 @@ impl FnContext<'_, '_> {
             // once it is an operand.
             let l = self.expr(left, hint.as_ref().filter(|_| !own(left)));
             let other = self.env.unrefined(l.ty.clone());
-            let r = self.expr(right, if own(right) { None } else { Some(&other) });
+            let mut r = self.expr(right, if own(right) { None } else { Some(&other) });
+            // Both sides are of one type: numbers never mix on their own.
+            if own(right) && l.ty != Type::Unknown {
+                r.ty = self.env.unrefined(r.ty);
+                r = self.coerce(r, &other);
+            }
             (l, r)
         };
         if l.ty == Type::Unknown || r.ty == Type::Unknown {

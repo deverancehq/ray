@@ -120,6 +120,11 @@ impl Parser<'_> {
         self.tokens[self.pos.saturating_sub(1)].span
     }
 
+    fn previous_is(&self, name: &str) -> bool {
+        let previous = &self.tokens[self.pos.saturating_sub(1)];
+        matches!(&previous.kind, TokenKind::Ident(found) if found == name)
+    }
+
     fn newline_before(&self) -> bool {
         self.tokens[self.pos].newline_before
     }
