@@ -269,10 +269,10 @@ fn a_tcp_connection_closes_when_it_is_dropped() {
     let source = format!(
         r#"import console
 import bytes
-import net
+import network
 
-function exchange(): Text fails net.Error uses network {{
-  connection = try net.connect(host: "127.0.0.1", port: {port}, timeout: 2000)
+function exchange(): Text fails network.Error uses network {{
+  connection = try network.connect(host: "127.0.0.1", port: {port}, timeout: 2000)
   try connection.send(bytes.of("ping"))
   reply = try connection.receive(64)
   return match reply.toText() {{
@@ -284,14 +284,14 @@ function exchange(): Text fails net.Error uses network {{
 function main() uses console, network, clock {{
   match exchange() {{
     reply: Text => console.write(reply)
-    error: net.Error => console.write(error.message)
+    error: network.Error => console.write(error.message)
   }}
   // The server must see the hang up before the program ends.
   time.sleep(300)
 }}
 "#
     );
-    sandbox.write("t.ray", &source.replace("import net\n", "import net\nimport time\n"));
+    sandbox.write("t.ray", &source.replace("import network\n", "import network\nimport time\n"));
     assert_eq!(ok(&sandbox, ".", &["run", "t.ray"]), "ping\n");
     assert_eq!(server.join().expect("server"), 0, "the client did not close");
 }
@@ -375,7 +375,7 @@ fn tls_is_served_and_checked_on_both_sides() {
     sandbox.write(
         "client.ray",
         &format!(
-            "import console\nimport net {{ Connection, Error, secure }}\nimport bytes\n\n\
+            "import console\nimport network {{ Connection, Error, secure }}\nimport bytes\n\n\
              function ask(connection: Connection) fails Error uses console {{\n  \
              try connection.send(bytes.of(\"GET /tls HTTP/1.1\\r\\nConnection: close\\r\\n\\r\\n\"))\n  \
              answer = try connection.receive(4096)\n  console.write(bytes.toText(answer))\n}}\n\n\

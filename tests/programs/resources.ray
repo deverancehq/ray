@@ -1,6 +1,6 @@
 import bytes
 import console
-import net
+import network
 
 function main() uses console, network {
   data = bytes.of("añ")
@@ -16,8 +16,8 @@ function main() uses console, network {
   console.write(bytes.fromList([256]))
   console.write(data == bytes.of("añ"))
 
-  match net.connect(host: "127.0.0.1", port: 1, timeout: 500) {
-    connection: net.Connection => console.write(connection)
-    error: net.Error => console.write(error.message)
+  match network.connect(host: "127.0.0.1", port: 1, timeout: 500) {
+    connection: network.Connection => console.write(connection)
+    error: network.Error => console.write(error.message)
   }
 }

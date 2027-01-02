@@ -21,7 +21,7 @@ pub const LIBRARIES: &[(&str, &str)] = &[
     ("log", include_str!("../ray/log.ray")),
     ("json", include_str!("../ray/json.ray")),
     ("http", include_str!("../ray/http.ray")),
-    ("net", include_str!("../ray/net.ray")),
+    ("network", include_str!("../ray/network.ray")),
     ("memory", include_str!("../ray/memory.ray")),
     ("channels", include_str!("../ray/channels.ray")),
     ("state", include_str!("../ray/state.ray")),

@@ -7,10 +7,10 @@ use std::process::Command;
 
 const SERVER: &str = r#"import console
 import memory
-import net
+import network
 
-function serve() fails net.Error uses console, listen, network("unix:peer.sock") {
-  listener = try net.listenUnix("peer.sock")
+function serve() fails network.Error uses console, listen, network("unix:peer.sock") {
+  listener = try network.listenUnix("peer.sock")
   console.write("ready")
   connection = try listener.accept()
   message = try connection.receiveWithDescriptors(16)
@@ -37,7 +37,7 @@ function serve() fails net.Error uses console, listen, network("unix:peer.sock")
 function main() uses console, listen, network("unix:peer.sock") {
   match serve() {
     _ => {}
-    error: net.Error => console.write(error.message)
+    error: network.Error => console.write(error.message)
   }
 }
 "#;

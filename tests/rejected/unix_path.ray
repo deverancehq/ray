@@ -1,9 +1,9 @@
 // expect: permission
-import net
+import network
 
 function main() uses network("unix:/run/app.sock") {
-  match net.connectUnix("/run/other.sock") {
-    _: net.Connection => {}
-    _: net.Error => {}
+  match network.connectUnix("/run/other.sock") {
+    _: network.Connection => {}
+    _: network.Error => {}
   }
 }

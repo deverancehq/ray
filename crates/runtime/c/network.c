@@ -1,4 +1,4 @@
-/* The `net` library: TCP and Unix domain sockets, UDP, and TLS through OpenSSL
+/* The `network` library: TCP and Unix domain sockets, UDP, and TLS through OpenSSL
  * when asked. */
 #include <arpa/inet.h>
 #include <dlfcn.h>
@@ -309,13 +309,13 @@ int ray_dial(Val host, int64_t port, int64_t timeout, const char *const *hosts, 
     return open_socket(host, port, timeout, hosts, count, error);
 }
 
-Val ray_net_connect(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
+Val ray_network_connect(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
     ray_refuse_unfaked(PTR(Text, host)->data);
     int s = open_socket(host, port, timeout, hosts, count, error);
     return s < 0 ? 0 : wrap(s, 0);
 }
 
-Val ray_net_secure(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
+Val ray_network_secure(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
     pthread_once(&once, load);
     if (!context) return ray_error("could not load libssl.so.3", error);
     int s = open_socket(host, port, timeout, hosts, count, error);
@@ -363,7 +363,7 @@ static bool buffered(Connection *c) {
 
 /* The indices of the connections with something to receive, which includes a
  * closed other side; none when the time ran out. */
-Val ray_net_wait(Val connections, int64_t timeout, Val *error) {
+Val ray_network_wait(Val connections, int64_t timeout, Val *error) {
     const List *list = PTR(List, connections);
     if (timeout < 0 || timeout > INT32_MAX) return ray_error("the timeout must be from 0 to 2147483647", error);
     struct pollfd *watched = malloc((size_t)(list->len ? list->len : 1) * sizeof *watched);
@@ -400,7 +400,7 @@ Val ray_net_wait(Val connections, int64_t timeout, Val *error) {
     return why ? ray_error(why, error) : found;
 }
 
-Val ray_net_send(Val connection, Val data, Val *error) {
+Val ray_network_send(Val connection, Val data, Val *error) {
     Connection *c = PTR(Connection, connection);
     if (closed(c)) return ray_error("the connection is closed", error);
     const char *at = ray_data(PTR(Text, data));
@@ -422,7 +422,7 @@ Val ray_net_send(Val connection, Val data, Val *error) {
     return 0;
 }
 
-Val ray_net_receive(Val connection, int64_t limit, Val *error) {
+Val ray_network_receive(Val connection, int64_t limit, Val *error) {
     Connection *c = PTR(Connection, connection);
     if (limit < 1 || limit > RECEIVE_LIMIT) return ray_error("the limit must be between 1 and 16 MiB", error);
     const char *why = await(c);
@@ -449,7 +449,7 @@ Val ray_net_receive(Val connection, int64_t limit, Val *error) {
 
 /* For descriptor passing (shared.c): the descriptor of an open Unix socket that
  * has something to read, if `reading`; -1 with `*why` set. */
-int ray_net_unix(Val connection, bool reading, const char **why) {
+int ray_network_unix(Val connection, bool reading, const char **why) {
     Connection *c = PTR(Connection, connection);
     int family = 0;
     socklen_t size = sizeof family;
@@ -460,8 +460,8 @@ int ray_net_unix(Val connection, bool reading, const char **why) {
     return -1;
 }
 
-Val ray_net_close(Val connection) {
-    /* `net.close` is one symbol for every type of `net`. */
+Val ray_network_close(Val connection) {
+    /* `network.close` is one symbol for every type of `network`. */
     if (ray_descriptor_close(connection)) return 0;
     Connection *c = PTR(Connection, connection);
     /* Wakes a task that is waiting to receive on it. */
@@ -511,7 +511,7 @@ static int bound(Val address, int64_t port, int64_t timeout, int type, Val *erro
     return s;
 }
 
-Val ray_net_listen(Val address, int64_t port, int64_t timeout, Val *error) {
+Val ray_network_listen(Val address, int64_t port, int64_t timeout, Val *error) {
     int s = bound(address, port, timeout, SOCK_STREAM, error);
     return s < 0 ? 0 : listening(s, timeout);
 }
@@ -540,7 +540,7 @@ static int connect_unix(struct sockaddr_un *to, int timeout) {
     return connect_within(&a, timeout);
 }
 
-Val ray_net_connectUnix(Val path, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
+Val ray_network_connectUnix(Val path, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
     ray_refuse_unfaked(PTR(Text, path)->data);
     struct sockaddr_un to;
     const char *why = unix_address(path, timeout, hosts, count, &to);
@@ -549,7 +549,7 @@ Val ray_net_connectUnix(Val path, int64_t timeout, const char *const *hosts, int
     return s < 0 ? ray_error(strerror(errno), error) : wrap(s, 0);
 }
 
-Val ray_net_listenUnix(Val path, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
+Val ray_network_listenUnix(Val path, int64_t timeout, const char *const *hosts, int64_t count, Val *error) {
     struct sockaddr_un to;
     const char *why = unix_address(path, timeout, hosts, count, &to);
     if (why) return ray_error(why, error);
@@ -577,7 +577,7 @@ Val ray_net_listenUnix(Val path, int64_t timeout, const char *const *hosts, int6
     return out;
 }
 
-Val ray_net_accept(Val listener, Val *error) {
+Val ray_network_accept(Val listener, Val *error) {
     Connection *c = PTR(Connection, listener);
     for (;;) {
         if (closed(c)) return ray_error("the listener is closed", error);
@@ -595,7 +595,7 @@ Val ray_net_accept(Val listener, Val *error) {
 }
 
 /* The local port of a listener or a datagram socket; 0 for a Unix one. */
-int64_t ray_net_port(Val socket) {
+int64_t ray_network_port(Val socket) {
     struct sockaddr_storage at = {0};
     socklen_t size = sizeof at;
     if (getsockname((int)PTR(Connection, socket)->handle.descriptor, (struct sockaddr *)&at, &size)) return 0;
@@ -605,7 +605,7 @@ int64_t ray_net_port(Val socket) {
 }
 
 /* One socket for both families, where the system has IPv6. */
-Val ray_net_udp(int64_t timeout, Val *error) {
+Val ray_network_udp(int64_t timeout, Val *error) {
     if (timeout < 1 || timeout > 3600000) return ray_error("the timeout must be between 1 and 3600000", error);
     int s = socket(AF_INET6, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     int no = 0;
@@ -616,14 +616,14 @@ Val ray_net_udp(int64_t timeout, Val *error) {
     return wrap(s, 0);
 }
 
-Val ray_net_udpBind(Val address, int64_t port, int64_t timeout, Val *error) {
+Val ray_network_udpBind(Val address, int64_t port, int64_t timeout, Val *error) {
     int s = bound(address, port, timeout, SOCK_DGRAM, error);
     if (s < 0) return 0;
     limit_waits(s, (int)timeout);
     return wrap(s, 0);
 }
 
-Val ray_net_sendTo(Val socket, Val data, Val host, int64_t port, const char *const *hosts, int64_t count, Val *error) {
+Val ray_network_sendTo(Val socket, Val data, Val host, int64_t port, const char *const *hosts, int64_t count, Val *error) {
     Connection *c = PTR(Connection, socket);
     ray_refuse_unfaked(PTR(Text, host)->data);
     if (closed(c)) return ray_error("the socket is closed", error);
@@ -664,7 +664,7 @@ Val ray_net_sendTo(Val socket, Val data, Val host, int64_t port, const char *con
 }
 
 /* `Datagram { data, host, port }` */
-Val ray_net_receiveFrom(Val socket, int64_t limit, Val *error) {
+Val ray_network_receiveFrom(Val socket, int64_t limit, Val *error) {
     Connection *c = PTR(Connection, socket);
     if (limit < 1 || limit > 65535) return ray_error("the limit must be between 1 and 65535", error);
     struct sockaddr_storage from;

@@ -4,7 +4,7 @@ import bytes
 import console
 import environment
 import memory
-import net
+import network
 
 WIDTH = 640
 HEIGHT = 400
@@ -110,10 +110,10 @@ function present(): Bytes {
 }
 
 function show(
-  connection: net.Connection,
+  connection: network.Connection,
   shared: memory.SharedMemory,
-  descriptor: net.Descriptor,
-) fails net.Error uses console {
+  descriptor: network.Descriptor,
+) fails network.Error uses console {
   try connection.send(request(object: DISPLAY, opcode: 1, body: words([REGISTRY])))
   try connection.send(request(object: DISPLAY, opcode: 0, body: words([SYNC])))
   mutable pending = bytes.zeroed(0)
@@ -223,7 +223,7 @@ function main() uses environment, network, console {
   shared = memory.create(WIDTH * HEIGHT * 4) or error => return console.write(error.message)
   shared.write(0, frame(x: (WIDTH - SQUARE) / 2, y: (HEIGHT - SQUARE) / 2))
   descriptor = shared.descriptor() or error => return console.write(error.message)
-  connection = net.connectUnix("{runtime}/{display}", timeout: 3600000)
+  connection = network.connectUnix("{runtime}/{display}", timeout: 3600000)
     or error => return console.write(error.message)
   show(connection, shared, descriptor) or error => console.write(error.message)
 }

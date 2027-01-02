@@ -1,22 +1,22 @@
 import console
 import files
 import memory
-import net
+import network
 
 function openDescriptors(): Integer fails files.Error uses files("/proc/self/fd") {
   return (try files.list("/proc/self/fd")).length
 }
 
-// `region.descriptor()` in a function that fails with `net.Error`.
-function shared(region: memory.SharedMemory): net.Descriptor fails net.Error {
+// `region.descriptor()` in a function that fails with `network.Error`.
+function shared(region: memory.SharedMemory): network.Descriptor fails network.Error {
   match region.descriptor() {
-    descriptor: net.Descriptor => return descriptor
-    error: memory.Error => fail net.Error(error.message)
+    descriptor: network.Descriptor => return descriptor
+    error: memory.Error => fail network.Error(error.message)
   }
 }
 
 // Maps what arrives, answers in the same memory and passes it back.
-function answer(listener: net.Listener) fails net.Error uses console {
+function answer(listener: network.Listener) fails network.Error uses console {
   connection = try listener.accept()
   message = try connection.receiveWithDescriptors(64)
   console.write("{message.data.toText()} with {message.descriptors.length}")
@@ -34,8 +34,8 @@ function answer(listener: net.Listener) fails net.Error uses console {
   connection.close()
 }
 
-function ask() fails net.Error uses console, network("unix:memory.sock") {
-  connection = try net.connectUnix("memory.sock", timeout: 5000)
+function ask() fails network.Error uses console, network("unix:memory.sock") {
+  connection = try network.connectUnix("memory.sock", timeout: 5000)
   match memory.create(100000) {
     region: memory.SharedMemory => {
       region.write(0, "hello".toBytes())
@@ -58,23 +58,23 @@ function ask() fails net.Error uses console, network("unix:memory.sock") {
       descriptor.close()
       match connection.sendWithDescriptors("x".toBytes(), [descriptor]) {
         _ => console.write("sent a closed descriptor")
-        error: net.Error => console.write(error.message)
+        error: network.Error => console.write(error.message)
       }
       match memory.map(descriptor) {
         _: memory.SharedMemory => console.write("mapped a closed descriptor")
         error: memory.Error => console.write(error.message)
       }
       match shared(region) {
-        _: net.Descriptor => console.write("took from closed memory")
-        error: net.Error => console.write(error.message)
+        _: network.Descriptor => console.write("took from closed memory")
+        error: network.Error => console.write(error.message)
       }
     }
     error: memory.Error => console.write(error.message)
   }
 }
 
-function exchange() fails net.Error uses console, listen, network("unix:memory.sock") {
-  listener = try net.listenUnix("memory.sock")
+function exchange() fails network.Error uses console, listen, network("unix:memory.sock") {
+  listener = try network.listenUnix("memory.sock")
   parallel {
     try answer(listener)
     try ask()
@@ -82,12 +82,12 @@ function exchange() fails net.Error uses console, listen, network("unix:memory.s
   listener.close()
 }
 
-function overTcp() fails net.Error uses console, listen, network("127.0.0.1") {
-  listener = try net.listen(address: "127.0.0.1", port: 0)
-  connection = try net.connect(host: "127.0.0.1", port: listener.port(), timeout: 2000)
+function overTcp() fails network.Error uses console, listen, network("127.0.0.1") {
+  listener = try network.listen(address: "127.0.0.1", port: 0)
+  connection = try network.connect(host: "127.0.0.1", port: listener.port(), timeout: 2000)
   match connection.sendWithDescriptors("x".toBytes(), []) {
     _ => console.write("sent over TCP")
-    error: net.Error => console.write(error.message)
+    error: network.Error => console.write(error.message)
   }
   // Nothing holds either after its last use, so both are closed here.
   connection.close()
@@ -105,7 +105,7 @@ function main()
     before: Integer => {
       match exchange() {
         _ => {}
-        error: net.Error => console.write(error.message)
+        error: network.Error => console.write(error.message)
       }
       match openDescriptors() {
         after: Integer => console.write("left open: {after - before}")
@@ -116,6 +116,6 @@ function main()
   }
   match overTcp() {
     _ => {}
-    error: net.Error => console.write(error.message)
+    error: network.Error => console.write(error.message)
   }
 }

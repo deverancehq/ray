@@ -79,9 +79,9 @@ typedef struct Handle { int64_t rc; void (*close)(struct Handle *); int64_t desc
 #define PTR(type, v) ((type *)(intptr_t)(v))
 #define VAL(p) ((Val)(intptr_t)(p))
 
-/* shared.c and net.c: closes `handle` if it is a `net.Descriptor`. */
+/* shared.c and network.c: closes `handle` if it is a `network.Descriptor`. */
 bool ray_descriptor_close(Val handle);
-int ray_net_unix(Val connection, bool reading, const char **why);
+int ray_network_unix(Val connection, bool reading, const char **why);
 
 /* memory.c */
 extern bool ray_threaded;
@@ -128,7 +128,7 @@ int64_t ray_text_equals(Val a, Val b);
 void ray_text_forget(Text *t);
 Val ray_show(Val v, const RayType *t);
 
-/* net.c */
+/* network.c */
 int ray_dial(Val host, int64_t port, int64_t timeout, const char *const *hosts, int64_t count, Val *error);
 void *ray_tls_client(int socket, const char *name);
 int ray_tls_read(void *session, void *to, int n);

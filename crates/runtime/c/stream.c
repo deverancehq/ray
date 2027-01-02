@@ -1,7 +1,7 @@
 /* Files by parts, live processes and the raw terminal. Linux only.
  *
  * Opening is what the permissions guard; what is open can be used by whoever
- * holds it, as a `net.Connection`. Whatever ends the program goes through
+ * holds it, as a `network.Connection`. Whatever ends the program goes through
  * `ray_leave_system`: the terminal is restored and no child is left running. */
 #include <errno.h>
 #include <fcntl.h>

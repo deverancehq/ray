@@ -503,7 +503,7 @@ parallel {
 
 `jobs.receive(timeout: 500)` waits at most that many milliseconds and gives `none` when nothing arrived; `jobs.closed()` is true once the channel is closed and empty, which tells the two apart.
 
-`net.wait(connections, timeout: 16)` waits on several connections and a timer at once. It does not wait on channels: a task reads each source and sends what arrives into a shared channel.
+`network.wait(connections, timeout: 16)` waits on several connections and a timer at once. It does not wait on channels: a task reads each source and sends what arrives into a shared channel.
 
 A task waiting on a channel is woken when another task of its group fails. Sending on a closed channel, or every task waiting at once, stops the program. A value cannot hold a channel that could receive it: that cycle would never be freed.
 
@@ -852,12 +852,12 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `http` | `serve(address:, port:, handler:)` | `listen` |
 | `http` | `serveSecure(address:, port:, certificate:, key:, handler:)` | `listen`, `files` |
 | `http` | `reply(status:, body:)`, `jsonReply(status:, value:)`, `stream(status:, headers:, write:)`, `events(write)`, `write`, `writeEvent`, `receivePart` | |
-| `net` | `connect(host:, port:, timeout:)`, `secure(...)` (TLS), `connectUnix(path)`; on a connection `send`, `receive`, `close` | `network` to open |
-| `net` | `listen(address:, port:)`, `udpBind(address:, port:)`; `accept`, `port`, `close` | `listen` to open |
-| `net` | `listenUnix(path)` | `listen`, `network` |
-| `net` | `udp()`; `sendTo(data, host:, port:)`, `receiveFrom(limit:)` | `network` to send |
-| `net` | `wait(connections, timeout = 30000)`: the indices of those with something to receive, empty when the time runs out | |
-| `net` | on a Unix connection `sendWithDescriptors(data, descriptors)`, `receiveWithDescriptors(limit)`; see [Shared memory](#shared-memory) | |
+| `network` | `connect(host:, port:, timeout:)`, `secure(...)` (TLS), `connectUnix(path)`; on a connection `send`, `receive`, `close` | `network` to open |
+| `network` | `listen(address:, port:)`, `udpBind(address:, port:)`; `accept`, `port`, `close` | `listen` to open |
+| `network` | `listenUnix(path)` | `listen`, `network` |
+| `network` | `udp()`; `sendTo(data, host:, port:)`, `receiveFrom(limit:)` | `network` to send |
+| `network` | `wait(connections, timeout = 30000)`: the indices of those with something to receive, empty when the time runs out | |
+| `network` | on a Unix connection `sendWithDescriptors(data, descriptors)`, `receiveWithDescriptors(limit)`; see [Shared memory](#shared-memory) | |
 | `memory` | `create(size)`, `map(descriptor)`; `read`, `write`, `size`, `writable`, `descriptor`, `close` | |
 | `compression` | `compress(data, level:)`, `decompress(data, limit:)` (gzip) | |
 | `json` | `encode(value)`; reading is `text.json<T>()`; `Value` for JSON of any shape | |
@@ -883,7 +883,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `environment` | `get(name)` | `environment` |
 | `log` | `info` on standard output; `warning` and `error` on standard error | `console` |
 
-A call that returns nothing and can fail is written `try files.write(...)` on its own line. Errors are records of their library (`files.Error { path, message }`, `http.Error { status, message }`, `net.Error`, `json.Error`, `process.Error`, `time.Error`); naming one needs its import. `crypto` and TLS use the system's OpenSSL; `http` uses libcurl; `compression` uses zlib.
+A call that returns nothing and can fail is written `try files.write(...)` on its own line. Errors are records of their library (`files.Error { path, message }`, `http.Error { status, message }`, `network.Error`, `json.Error`, `process.Error`, `time.Error`); naming one needs its import. `crypto` and TLS use the system's OpenSSL; `http` uses libcurl; `compression` uses zlib.
 
 ## JSON of unknown shape
 
@@ -1062,30 +1062,30 @@ Only a variable can be written: to change bytes held in a record or a list, take
 ## Bytes and TCP
 
 ```ray
-connection = try net.connect(host: "localhost", port: 6379, timeout: 1000)
+connection = try network.connect(host: "localhost", port: 6379, timeout: 1000)
 try connection.send(bytes.of("PING\r\n"))
 reply = try connection.receive(64)
 console.write(reply.toText())
 ```
 
-A `net.Connection` closes by itself when nothing holds it; `close()` closes it earlier. `net.secure` encrypts with TLS and checks the certificate. Opening a connection needs `network` for that host; whoever receives a connection can use it.
+A `network.Connection` closes by itself when nothing holds it; `close()` closes it earlier. `network.secure` encrypts with TLS and checks the certificate. Opening a connection needs `network` for that host; whoever receives a connection can use it.
 
 ### Listening and Unix sockets
 
 ```ray
-listener = try net.listen(address: "127.0.0.1", port: 6379)     // uses listen
+listener = try network.listen(address: "127.0.0.1", port: 6379)     // uses listen
 connection = try listener.accept()                              // waits without limit
-local = try net.listenUnix("/run/app.sock")                     // uses listen, network
-other = try net.connectUnix("/run/app.sock")                    // uses network
+local = try network.listenUnix("/run/app.sock")                     // uses listen, network
+other = try network.connectUnix("/run/app.sock")                    // uses network
 ```
 
-Both kinds give a `net.Connection`. A `net.Listener` closes when nothing holds it; `close()` wakes whoever waits in `accept`. Port 0 takes a free one, and `port()` says which. `timeout` on a listener bounds each send and receive of what it accepts. A Unix socket file is made with the permissions the process `umask` leaves, and removed when its listener closes; a file left by a server that ended is replaced, and any other file is kept. Paths have at most 107 bytes. There is no TLS server on raw connections.
+Both kinds give a `network.Connection`. A `network.Listener` closes when nothing holds it; `close()` wakes whoever waits in `accept`. Port 0 takes a free one, and `port()` says which. `timeout` on a listener bounds each send and receive of what it accepts. A Unix socket file is made with the permissions the process `umask` leaves, and removed when its listener closes; a file left by a server that ended is replaced, and any other file is kept. Paths have at most 107 bytes. There is no TLS server on raw connections.
 
 ### UDP
 
 ```ray
-server = try net.udpBind(address: "127.0.0.1", port: 9000)      // uses listen
-client = try net.udp(timeout: 1000)
+server = try network.udpBind(address: "127.0.0.1", port: 9000)      // uses listen
+client = try network.udp(timeout: 1000)
 try client.sendTo(bytes.of("ping"), host: "127.0.0.1", port: 9000)   // uses network
 datagram = try server.receiveFrom()                             // data, host, port
 ```
@@ -1103,7 +1103,7 @@ match memory.create(65536) {                // all zero; fails memory.Error
   frame: memory.SharedMemory => {
     frame.write(0, pixels)                  // copies a Bytes in
     match frame.descriptor() {
-      descriptor: net.Descriptor =>
+      descriptor: network.Descriptor =>
         try connection.sendWithDescriptors("frame".toBytes(), [descriptor])
       error: memory.Error => console.write(error.message)
     }
@@ -1125,9 +1125,9 @@ Nothing orders what two sides do. A `read` while the other one writes may give a
 
 Reading past the end of a mapped file kills a process (`SIGBUS`), and whoever holds the descriptor could shorten it at any time. So the size is sealed against shrinking, by `create` and, if the sender did not, by `map`, which the sender then cannot undo. `map` refuses what cannot be sealed: ordinary files, sockets, pipes, a `memfd` made without `MFD_ALLOW_SEALING`, and POSIX `shm_open` objects. `memory.copy(descriptor, limit)` gives the `Bytes` of the last two and of any other file in memory that has no name, such as a Wayland keymap. Huge pages are refused too.
 
-`sendWithDescriptors` passes copies of at most 253 descriptors, and needs at least one byte of data, which they travel with. `receiveWithDescriptors` gives a `net.Message { data, descriptors }`: as on any stream, data may arrive in pieces, and the descriptors come with the piece they were sent with. `receive` closes the ones it meets. Descriptors are closed on `process.run`.
+`sendWithDescriptors` passes copies of at most 253 descriptors, and needs at least one byte of data, which they travel with. `receiveWithDescriptors` gives a `network.Message { data, descriptors }`: as on any stream, data may arrive in pieces, and the descriptors come with the piece they were sent with. `receive` closes the ones it meets. Descriptors are closed on `process.run`.
 
-A `net.Descriptor` opens nothing by itself: it can only be mapped, copied, sent on a Unix socket or closed. A program cannot make one from a file or a socket without `ffi`, whose `ffi.descriptor(number)` gives a copy of a descriptor that C holds, and cannot read, write or connect through one it receives, so a peer cannot hand it what its permissions deny.
+A `network.Descriptor` opens nothing by itself: it can only be mapped, copied, sent on a Unix socket or closed. A program cannot make one from a file or a socket without `ffi`, whose `ffi.descriptor(number)` gives a copy of a descriptor that C holds, and cannot read, write or connect through one it receives, so a peer cannot hand it what its permissions deny.
 
 ## Files by parts
 
@@ -1147,7 +1147,7 @@ log.close()
 
 Only files and character devices open: not directories, named pipes or sockets. `close` closes at once, and otherwise the last holder does; using a closed file fails.
 
-Opening needs `files`, checked as for `files.read`, including a limit such as `files("data")`. An open `File` needs no permission, as an open `net.Connection`: whoever is handed one can use it, and only as it was opened.
+Opening needs `files`, checked as for `files.read`, including a limit such as `files("data")`. An open `File` needs no permission, as an open `network.Connection`: whoever is handed one can use it, and only as it was opened.
 
 ## Live processes
 
