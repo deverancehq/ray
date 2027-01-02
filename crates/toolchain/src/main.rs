@@ -29,7 +29,8 @@ const HELP: &str = "rayline: toolchain for Ray
   show name [--callers] [--json]\n                            a declaration with its body and who uses it
   explain <code>            why a kind of error exists, with an example
   lsp                       language server for editors, over standard input
-  add repo@version|member [--allow permission]
+  add name|repo@version|member [--allow permission]
+  search [--json] [term]    packages of the catalog
   remove name...            takes dependencies out
   update [name] [--latest]  newer versions; `--latest` also ones that may break
   outdated [--json] [name]  what has newer versions
@@ -104,6 +105,7 @@ fn command_line(args: Vec<String>) -> ExitCode {
         "explain" => commands::explain::run(rest),
         "lsp" => ray_lsp::run().map(|()| ExitCode::SUCCESS),
         "add" => commands::add::run(rest),
+        "search" => commands::search::run(rest),
         "remove" => commands::deps::remove(rest),
         "update" => commands::deps::update(rest),
         "outdated" => commands::deps::outdated(rest),

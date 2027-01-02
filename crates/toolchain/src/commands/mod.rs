@@ -15,6 +15,7 @@ pub mod hooks;
 pub mod new;
 pub mod profile;
 pub mod run;
+pub mod search;
 pub mod show;
 pub mod task;
 pub mod test;
@@ -30,6 +31,11 @@ fn file_argument(args: &[String]) -> Result<Option<PathBuf>, String> {
         [file] if file.ends_with(".ray") => Ok(Some(file.into())),
         _ => Err(format!("unknown arguments: {}", args.join(" "))),
     }
+}
+
+/// Text written by someone else, without what could drive the terminal.
+fn printable(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
 }
 
 /// `--json`, and the other arguments.

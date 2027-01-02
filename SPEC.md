@@ -599,6 +599,34 @@ Commands at the root take every member. Elsewhere, `-r` runs one in every member
 
 A member published by itself takes with it what the workspace gave it: its references are written out in the downloaded copy.
 
+### Metadata and the catalog
+
+A package describes itself. Beside `name` and `version`, `[package]` takes `description`, `license`, `authors`, `repository` and `deprecated`, all optional:
+
+```toml
+[package]
+name = "media"
+version = "0.1.0"
+description = "Audio and video playback."
+license = "MIT"
+authors = ["Someone"]
+repository = "https://github.com/someone/media"
+deprecated = "use github.com/someone/other"   # only when it applies
+```
+
+The catalog is a Git repository whose `catalog.toml` gives packages short names. It holds no versions and no descriptions: those are read from the package at its newest tag.
+
+```toml
+[packages]
+media = "github.com/someone/media"
+json = "github.com/someone/tools#json"   # a member of a monorepo
+
+[deprecated]
+json = "no longer maintained"            # when the author cannot say it
+```
+
+`rayline add media` takes the newest tag, or `add media@0.1.0` that one, and writes the repository to `rayline.toml`, so a build never asks the catalog. `search [term]` lists the packages whose name or description has the term. A deprecated package is said to be so by both. A name of the workspace comes before one of the catalog. The catalog is `github.com/deverancehq/catalog`; `RAYLINE_CATALOG` names another repository.
+
 There is no registry, by design: dependencies come from Git repositories. Each package has a single version and there are no install scripts. A dependency cannot exceed its `allow`.
 
 ## Documentation and tests
@@ -706,7 +734,7 @@ It samples 997 times a second of CPU time in user code, so waiting and time in t
 
 ## Toolchain
 
-One binary: `rayline new | add | remove | update | outdated | vendor | clean | task | list | why | check | audit | test | bench | profile | run | build | format | doc | guide | show | explain | hooks | lsp`. `new project <name>` (or `new <name>`) creates a program, `source/main.ray`; `new package <name>` a library, `source/index.ray`; both with a test file beside it. `task <name> [args]` runs `tasks/<name>.ray`, a program with its own `main` that imports the project's modules (`import source.users`) and declares what it `uses`; it runs from the project's directory, and `task` alone lists them. Only the project's own tasks can be run, never a dependency's. `clean` removes the project's build output, `build/`, never sources, downloads or the shared cache. `guide [topic]` prints a short card of the language; `show name [--callers]` prints a declaration with its body and who uses it. `test` selects affected tests automatically by content cones, `--only <name>` (repeatable) runs selected tests, `--all` and `--all-reaching` run every test, and `--no-cache` disables verdict caching.
+One binary: `rayline new | add | search | remove | update | outdated | vendor | clean | task | list | why | check | audit | test | bench | profile | run | build | format | doc | guide | show | explain | hooks | lsp`. `new project <name>` (or `new <name>`) creates a program, `source/main.ray`; `new package <name>` a library, `source/index.ray`; both with a test file beside it. `task <name> [args]` runs `tasks/<name>.ray`, a program with its own `main` that imports the project's modules (`import source.users`) and declares what it `uses`; it runs from the project's directory, and `task` alone lists them. Only the project's own tasks can be run, never a dependency's. `clean` removes the project's build output, `build/`, never sources, downloads or the shared cache. `guide [topic]` prints a short card of the language; `show name [--callers]` prints a declaration with its body and who uses it. `test` selects affected tests automatically by content cones, `--only <name>` (repeatable) runs selected tests, `--all` and `--all-reaching` run every test, and `--no-cache` disables verdict caching.
 
 `audit [--json]` reports declared and required permissions, dynamic permission targets and differences with package allowances, for the program and for the tasks in `tasks/` (at a workspace root, every member's). `check --strict` adds warnings for unused parameters and `_`-named locals. `build --explain-cost` prints the static copy plan and `run --cost` reports the number of copies measured at run time. Builds cache verified artifacts, source fingerprints, full and stripped parsed ASTs, module interfaces and a per-recipe shard manifest, emit reachable functions only, and compile changed functions per shard through a content-addressed IR/object cache; body-only edits reuse unchanged shards and `check` loads stripped ASTs for unchanged modules. `--self-profile-json` reports phase timings and `RAYLINE_NO_CACHE=1` bypasses caches.
 
@@ -718,7 +746,7 @@ Test verdicts live in `build/test-cache`. A test is cacheable only when it decla
 
 `check` does not use LLVM and accepts `--json`, `--fix`, `--full` and `--strict`. There is no separate linter.
 
-`check`, `audit`, `test`, `bench`, `profile`, `build`, `run`, `format`, `doc`, `show`, `list`, `why`, `outdated` and `task` without a name accept `--json` and print one JSON object with `ok` and `diagnostics`, even on failure; a command that cannot do its work adds `error`. `test` adds per-test `status` (`passed`, `failed` or `cached`) and `message`, plus optional `executed`/`cached` counts, and with `--coverage` adds `coverage` with `lines`, `covered`, `percent` and per file its `path` and `uncovered` line numbers; `bench` adds `benchmarks`, each with `name`, `status`, `message` and, when it passed, `median_ns`, `min_ns`, `mean_ns`, `iterations` (runs in a sample) and `samples`; `profile` adds `profile` (`samples`, `cpu_seconds`, `functions`, `lines` and `runtime`, the 30 largest of each, and `data`), `exitCode`, `stdout` and `stderr`; `build` adds `output`, and `run` adds `exitCode`, `stdout` and `stderr`. `format` adds `formatted`, or `unformatted` with `--check`; `doc` and `show` add `declarations`, `list` adds `packages`, `why` adds `chains`, `outdated` adds `outdated` and `held`, and `task` adds `tasks`, each with its `name` and `doc`. The listing shows the `///` lines of each task's `main`.
+`check`, `audit`, `test`, `bench`, `profile`, `build`, `run`, `format`, `doc`, `show`, `list`, `why`, `outdated`, `search` and `task` without a name accept `--json` and print one JSON object with `ok` and `diagnostics`, even on failure; a command that cannot do its work adds `error`. `test` adds per-test `status` (`passed`, `failed` or `cached`) and `message`, plus optional `executed`/`cached` counts, and with `--coverage` adds `coverage` with `lines`, `covered`, `percent` and per file its `path` and `uncovered` line numbers; `bench` adds `benchmarks`, each with `name`, `status`, `message` and, when it passed, `median_ns`, `min_ns`, `mean_ns`, `iterations` (runs in a sample) and `samples`; `profile` adds `profile` (`samples`, `cpu_seconds`, `functions`, `lines` and `runtime`, the 30 largest of each, and `data`), `exitCode`, `stdout` and `stderr`; `build` adds `output`, and `run` adds `exitCode`, `stdout` and `stderr`. `format` adds `formatted`, or `unformatted` with `--check`; `doc` and `show` add `declarations`, `list` adds `packages`, `why` adds `chains`, `outdated` adds `outdated` and `held`, `search` adds `packages`, each with `name`, `source`, `version`, `description` and `deprecated`, and `task` adds `tasks`, each with its `name` and `doc`. The listing shows the `///` lines of each task's `main`.
 
 A diagnostic points at every line involved, says why the rule exists, and draws the change that solves it. `--fix` applies only changes that are certainly right; guesses such as "did you mean" are shown and never applied. `--json` carries the same, with `safe` on each fix. `rayline explain <code>` gives the rule behind a kind of error.
 

@@ -74,10 +74,13 @@ pub fn fetch(request: &Request, locked: Option<&str>, vendor: &Path) -> Result<F
     open(entry, hash)
 }
 
-fn clone(url: &str, tag: &str, into: &Path) -> bool {
+/// The tag, or the default branch without one.
+pub(crate) fn clone(url: &str, tag: Option<&str>, into: &Path) -> bool {
     Command::new("git")
         .args(["-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "-c", "advice.detachedHead=false"])
-        .args(["clone", "--quiet", "--depth", "1", "--no-recurse-submodules", "--branch", tag, "--"])
+        .args(["clone", "--quiet", "--depth", "1", "--no-recurse-submodules"])
+        .args(tag.map(|t| format!("--branch={t}")))
+        .arg("--")
         .arg(url)
         .arg(into)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -125,7 +128,7 @@ fn download(request: &Request, work: &Path, store: &Path) -> Result<(PathBuf, St
     let repository = work.join("repository");
     if !tags.iter().any(|tag| {
         let _ = std::fs::remove_dir_all(&repository);
-        clone(&url, tag, &repository)
+        clone(&url, Some(tag), &repository)
     }) {
         return Err(format!("could not download {url} with tag {}", tags.join(" or ")));
     }
