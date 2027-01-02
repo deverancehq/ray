@@ -1,4 +1,5 @@
 //! Reads and parses every source file into the checker's input.
+use crate::layout::{self, Misplaced};
 use crate::{read, Graph, Result};
 use ray_check::{Input, ModuleInput, PackageInput, EXAMPLE};
 use ray_library::LIBRARIES;
@@ -69,6 +70,7 @@ fn empty_loaded() -> Loaded {
             modules: Vec::new(),
             prelude: None,
             library_package: None,
+            layout: Vec::new(),
             unchanged: Default::default(),
         },
         map: SourceMap::default(),
@@ -93,19 +95,21 @@ fn jobs(count: usize) -> usize {
 }
 
 /// The modules of a package and their files, in the order they are read.
-fn modules_of(graph: &Graph, index: usize, overlay: &Overlay) -> Result<Vec<(Vec<String>, PathBuf)>> {
+fn modules_of(
+    graph: &Graph,
+    index: usize,
+    overlay: &Overlay,
+    misplaced: &mut Vec<Misplaced>,
+) -> Result<Vec<(Vec<String>, PathBuf)>> {
     let package = &graph.packages[index];
-    let root = package.directory.join("source");
-    let mut files = Vec::new();
-    sources(&root, &mut files)?;
-    // The tests and benchmarks of a dependency are not ours to compile.
-    files.retain(|f| package.developed || !is_companion(&f.to_string_lossy()));
-    files.extend(overlay.keys().filter(|f| f.starts_with(&root) && !f.exists()).cloned());
-    files.sort();
     // The first package is the one the command was run in.
     let entry = graph.entry.as_ref().filter(|_| index == 0);
     let mut modules = Vec::new();
-    for file in files {
+    for (root, file) in layout::files(&package.directory, package.developed, overlay, misplaced)? {
+        // The benchmarks of a dependency are not ours to compile.
+        if !package.developed && file.to_string_lossy().ends_with(".bench.ray") {
+            continue;
+        }
         let relative = file.strip_prefix(&root).map_err(|e| e.to_string())?.with_extension("");
         let path: Vec<String> = relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
         if entry.is_none()
@@ -122,6 +126,7 @@ fn load_project(graph: &Graph, overlay: &Overlay, loaded: &mut Loaded, mode: Mod
     let cache = parse_cache_directory(&graph.root);
     let previous =
         if mode == Mode::Check { crate::incremental::previous_contents(&graph.root) } else { HashMap::new() };
+    let mut misplaced = Vec::new();
     if !overlay.is_empty() {
         for (index, package) in graph.packages.iter().enumerate() {
             loaded.input.packages.push(PackageInput {
@@ -130,7 +135,7 @@ fn load_project(graph: &Graph, overlay: &Overlay, loaded: &mut Loaded, mode: Mod
                 allow: package.allow.clone(),
                 tests: package.developed,
             });
-            for (path, file) in modules_of(graph, index, overlay)? {
+            for (path, file) in modules_of(graph, index, overlay, &mut misplaced)? {
                 add_module(loaded, index, path, file, overlay, Some(&cache), mode, &previous)?;
             }
         }
@@ -143,7 +148,7 @@ fn load_project(graph: &Graph, overlay: &Overlay, loaded: &mut Loaded, mode: Mod
                 allow: package.allow.clone(),
                 tests: package.developed,
             });
-            for (path, file) in modules_of(graph, index, overlay)? {
+            for (path, file) in modules_of(graph, index, overlay, &mut misplaced)? {
                 let text = read(&file)?;
                 let shown = std::env::current_dir()
                     .ok()
@@ -190,6 +195,7 @@ fn load_project(graph: &Graph, overlay: &Overlay, loaded: &mut Loaded, mode: Mod
     if loaded.input.modules.is_empty() {
         return Err("there are no `.ray` files in `source/`".into());
     }
+    layout::report(graph, loaded, misplaced)?;
     standard_library(loaded, Some(&cache));
     Ok(())
 }
@@ -207,14 +213,13 @@ pub fn load_file_with(file: &Path, overlay: &Overlay) -> Result<Loaded> {
         allow: None,
         tests: true,
     });
-    // On its own, a module still comes with its test and benchmark files, and
-    // the other way round. The module is `main` either way, so that it can be run.
-    let [module, test, bench] = companions(file);
+    // On its own, a module still comes with its benchmark file, and the other
+    // way round. The module is `main` either way, so that it can be run. Its
+    // tests are written in it: `tests/` belongs to projects.
+    let [module, bench] = companions(file);
     let mut modules = vec![(vec!["main".to_string()], file.to_path_buf())];
-    if module.is_file() && (test.is_file() || bench.is_file()) {
-        modules = vec![(vec!["main".to_string()], module)];
-        modules.extend(test.is_file().then(|| (vec!["main.test".to_string()], test)));
-        modules.extend(bench.is_file().then(|| (vec!["main.bench".to_string()], bench)));
+    if module.is_file() && bench.is_file() {
+        modules = vec![(vec!["main".to_string()], module), (vec!["main.bench".to_string()], bench)];
     }
     for (path, file) in modules {
         add_module(&mut loaded, 0, path, file, overlay, None, Mode::Full, &HashMap::new())?;
@@ -223,16 +228,11 @@ pub fn load_file_with(file: &Path, overlay: &Overlay) -> Result<Loaded> {
     Ok(loaded)
 }
 
-fn is_companion(name: &str) -> bool {
-    name.ends_with(".test.ray") || name.ends_with(".bench.ray")
-}
-
-/// The files of one module: `x.ray`, `x.test.ray` and `x.bench.ray`.
-pub fn companions(file: &Path) -> [PathBuf; 3] {
+/// The files of one module outside `tests/`: `x.ray` and `x.bench.ray`.
+pub fn companions(file: &Path) -> [PathBuf; 2] {
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let stem = name.strip_suffix(".test.ray").or_else(|| name.strip_suffix(".bench.ray"));
-    let stem = stem.or_else(|| name.strip_suffix(".ray")).unwrap_or(&name);
-    [".ray", ".test.ray", ".bench.ray"].map(|end| file.with_file_name(format!("{stem}{end}")))
+    let stem = name.strip_suffix(".bench.ray").or_else(|| name.strip_suffix(".ray")).unwrap_or(&name);
+    [".ray", ".bench.ray"].map(|end| file.with_file_name(format!("{stem}{end}")))
 }
 
 static REMEMBER: AtomicBool = AtomicBool::new(false);

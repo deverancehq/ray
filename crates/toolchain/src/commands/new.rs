@@ -46,7 +46,8 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     std::fs::write(directory.join(ray_project::MANIFEST), manifest).map_err(io)?;
     let (module, code) = if package_kind { ("index", INDEX) } else { ("main", MAIN) };
     std::fs::write(directory.join(format!("source/{module}.ray")), code).map_err(io)?;
-    std::fs::write(directory.join(format!("source/{module}.test.ray")), TEST).map_err(io)?;
+    std::fs::create_dir_all(directory.join("tests")).map_err(io)?;
+    std::fs::write(directory.join(format!("tests/{module}.test.ray")), TEST).map_err(io)?;
     std::fs::write(directory.join(".gitignore"), "/build/\n").map_err(io)?;
     let next = if package_kind { "test" } else { "run" };
     println!("created {name}; try `cd {name}` and `rayline {next}`");

@@ -1,3 +1,4 @@
+use super::selection::{select, Selection};
 use ray_compiler::{compile, open, Entry, Profile};
 use ray_project::test_cache::{self, TestInfo};
 use serde_json::{json, Value};
@@ -60,7 +61,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
     }
     match files.as_slice() {
         [] => {}
-        [file] if file.ends_with(".ray") => options.file = Some(PathBuf::from(file)),
+        [file] if !file.starts_with('-') => options.file = Some(PathBuf::from(file)),
         _ => return Err(format!("unknown arguments: {}", files.join(" "))),
     }
     Ok(options)
@@ -202,18 +203,6 @@ pub(super) fn selects(wanted: &str, name: &str) -> bool {
     name.strip_prefix(wanted).is_some_and(|rest| rest.is_empty() || rest.starts_with(": "))
 }
 
-/// The project whose `source/` holds `file`, with the file and the rest of its
-/// module: `x.ray` goes with `x.test.ray` and `x.bench.ray`.
-pub(super) fn in_project(file: &Path) -> Option<(PathBuf, [PathBuf; 3])> {
-    let file = file.canonicalize().ok()?;
-    let root = ray_project::find_root(file.parent()?)?;
-    if !file.starts_with(root.join("source")) {
-        return None;
-    }
-    let files = ray_project::companions(&file);
-    Some((root, files))
-}
-
 pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let options = parse(args)?;
     let recipe = test_cache::recipe();
@@ -253,16 +242,33 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         }
         prepared = Some(project);
     }
-    // A file of a project is built with it; only its tests and those of its
-    // other half run.
-    let inside = options.file.as_deref().and_then(in_project);
-    if let Some((root, _)) = &inside {
-        prepared = Some(ray_compiler::prepare_at(root.clone())?);
+    // A path of a project is built with it, and only its tests run.
+    let inside = match &options.file {
+        Some(path) => select(path)?,
+        None => None,
+    };
+    if let Some(selection) = &inside {
+        prepared = Some(ray_compiler::prepare_at(selection.root.clone())?);
     }
     let target = match prepared {
         Some(project) => ray_compiler::profile::time("load", || project.open())?,
         None => open(options.file.as_deref())?,
     };
+    // Cached verdicts must not hide a file or a test out of its place.
+    if !target.loaded.input.layout.is_empty() {
+        let (_, diagnostics) = ray_compiler::check_with(&target.loaded, false);
+        if options.json {
+            super::emit_json(json!({
+                "ok": false,
+                "diagnostics": super::diagnostics_json(&target.loaded.map, &diagnostics),
+                "tests": [],
+                "output": "",
+            }));
+        } else {
+            ray_compiler::report(&target.loaded.map, &diagnostics);
+        }
+        return Ok(ExitCode::FAILURE);
+    }
     let binary = super::output_path(&target, "test");
     let infos = test_cache::test_infos(&target.loaded, &recipe);
 
@@ -289,9 +295,9 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     };
 
     let wanted = |info: &TestInfo| {
-        let Some((_, files)) = &inside else { return true };
+        let Some(selection) = &inside else { return true };
         let file = target.loaded.input.modules[info.module].file;
-        target.loaded.map.file(file).path.canonicalize().is_ok_and(|path| files.contains(&path))
+        target.loaded.map.file(file).path.canonicalize().is_ok_and(|path| path.starts_with(&selection.tests))
     };
     let considered: Vec<&TestInfo> = infos
         .iter()
@@ -308,9 +314,9 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
     let all_tests_executed = !infos.is_empty() && executed.len() == infos.len();
 
     if options.coverage {
-        let files = inside.as_ref().map(|(_, files)| files.as_slice());
+        let only = inside.as_ref().map(|selection| selection.source.as_path());
         let names: Vec<&str> = executed.iter().map(|info| info.name.as_str()).collect();
-        return covered(&target, &names, all_tests_executed, files, options.json);
+        return covered(&target, &names, all_tests_executed, only, options.json);
     }
 
     if executed.is_empty() {
@@ -328,6 +334,27 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
                     ray_compiler::report(&target.loaded.map, &diagnostics);
                 }
                 return Ok(ExitCode::FAILURE);
+            }
+            // Asking for tests that are not there is a mistake, not a pass.
+            if let Some(path) = &options.file {
+                let mut message = format!("there are no tests for `{}`", path.display());
+                if let Some(Selection { root, tests, .. }) = &inside {
+                    let expected = tests.strip_prefix(root).unwrap_or(tests);
+                    if !expected.as_os_str().is_empty() {
+                        message.push_str(&format!(": they go in `{}`", expected.display()));
+                    }
+                }
+                if options.json {
+                    super::emit_json(json!({
+                        "ok": false,
+                        "diagnostics": [],
+                        "tests": [],
+                        "output": "",
+                        "error": message,
+                    }));
+                    return Ok(ExitCode::FAILURE);
+                }
+                return Err(message);
             }
         }
         if !no_cache {
@@ -498,7 +525,7 @@ fn covered(
     target: &ray_compiler::Target,
     names: &[&str],
     all: bool,
-    files: Option<&[PathBuf]>,
+    only: Option<&Path>,
     json: bool,
 ) -> Result<ExitCode, String> {
     let binary = super::output_path(target, "coverage");
@@ -535,7 +562,7 @@ fn covered(
     let lost = "no coverage was written: the test run did not reach its end";
     if !json {
         let status = command.status().map_err(io)?;
-        match super::coverage::read(target, &counts, files) {
+        match super::coverage::read(target, &counts, only) {
             Some(coverage) => super::coverage::print(&coverage),
             None => eprintln!("{lost}"),
         }
@@ -556,7 +583,7 @@ fn covered(
             json!({"name": name, "status": status, "message": message})
         })
         .collect();
-    let coverage = super::coverage::read(target, &counts, files);
+    let coverage = super::coverage::read(target, &counts, only);
     let ok = output.status.success() && !failed && coverage.is_some();
     let mut answer = json!({
         "ok": ok,

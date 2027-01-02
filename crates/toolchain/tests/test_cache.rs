@@ -28,19 +28,22 @@ fn status_map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs.iter().map(|(name, status)| ((*name).to_string(), (*status).to_string())).collect()
 }
 
+/// A module and its test, both saying what it returns.
+fn write_a(sandbox: &Sandbox, value: i64) {
+    sandbox.write("source/a.ray", &format!("public function value(): Integer {{\n  return {value}\n}}\n"));
+    sandbox.write("tests/a.test.ray", &format!("test \"a\" {{\n  expect value() == {value}\n}}\n"));
+}
+
 #[test]
 fn pure_tests_cache_by_transitive_content_cone() {
     let sandbox = Sandbox::new("test-cache-cones");
     sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
-    let a = |value: i64| {
-        format!("public function value(): Integer {{\n  return {value}\n}}\n\ntest \"a\" {{\n  expect value() == {value}\n}}\n")
-    };
-    sandbox.write("source/a.ray", &a(1));
-    sandbox.write(
-        "source/b.ray",
-        "public function value(): Integer {\n  return 2\n}\n\ntest \"b\" {\n  expect value() == 2\n}\n",
-    );
-    sandbox.write("source/c.ray", "import source.a\n\ntest \"c\" {\n  expect a.value() > 0\n}\n");
+    let a = |value: i64| write_a(&sandbox, value);
+    a(1);
+    sandbox.write("source/b.ray", "public function value(): Integer {\n  return 2\n}\n");
+    sandbox.write("tests/b.test.ray", "test \"b\" {\n  expect value() == 2\n}\n");
+    sandbox.write("source/c.ray", "");
+    sandbox.write("tests/c.test.ray", "import source.a\n\ntest \"c\" {\n  expect a.value() > 0\n}\n");
 
     let (ok, first, full) = run_json(&sandbox, &["test", "--json"]);
     assert!(ok, "{full}");
@@ -59,13 +62,13 @@ fn pure_tests_cache_by_transitive_content_cone() {
     assert!(content.starts_with("rayline-test-cache-v1\n"), "{content}");
 
     // Editing A reruns A and its transitive dependent C, while B stays cached.
-    sandbox.write("source/a.ray", &a(10));
+    a(10);
     let (ok, edited, full) = run_json(&sandbox, &["test", "--json"]);
     assert!(ok, "{full}");
     assert_eq!(statuses(&edited), status_map(&[("a", "passed"), ("b", "cached"), ("c", "passed")]), "{edited}");
 
     // Reverting A reuses the verdict from the earlier state.
-    sandbox.write("source/a.ray", &a(1));
+    a(1);
     let (ok, reverted, full) = run_json(&sandbox, &["test", "--json"]);
     assert!(ok, "{full}");
     assert_eq!(statuses(&reverted), status_map(&[("a", "cached"), ("b", "cached"), ("c", "cached")]), "{reverted}");
@@ -221,14 +224,10 @@ fn runtime_filter_runs_only_selected_tests_and_cleans_up() {
 fn human_output_keeps_executed_lines_and_inserts_cached_lines() {
     let sandbox = Sandbox::new("test-cache-human");
     sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
-    let a = |value: i64| {
-        format!("public function value(): Integer {{\n  return {value}\n}}\n\ntest \"a\" {{\n  expect value() == {value}\n}}\n")
-    };
-    sandbox.write("source/a.ray", &a(1));
-    sandbox.write(
-        "source/b.ray",
-        "public function value(): Integer {\n  return 2\n}\n\ntest \"b\" {\n  expect value() == 2\n}\n",
-    );
+    let a = |value: i64| write_a(&sandbox, value);
+    a(1);
+    sandbox.write("source/b.ray", "public function value(): Integer {\n  return 2\n}\n");
+    sandbox.write("tests/b.test.ray", "test \"b\" {\n  expect value() == 2\n}\n");
 
     let first = sandbox.rayline(".", &["test"]);
     assert!(first.status.success(), "{}", text(&first));
@@ -241,7 +240,7 @@ fn human_output_keeps_executed_lines_and_inserts_cached_lines() {
         "ok     a (cached)\nok     b (cached)\n\n0 passed, 0 failed, 2 cached\n"
     );
 
-    sandbox.write("source/a.ray", &a(5));
+    a(5);
     let mixed = sandbox.rayline(".", &["test"]);
     assert!(mixed.status.success(), "{}", text(&mixed));
     assert_eq!(String::from_utf8_lossy(&mixed.stdout), "ok     a\nok     b (cached)\n\n1 passed, 0 failed, 1 cached\n");

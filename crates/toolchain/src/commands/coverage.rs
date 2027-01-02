@@ -3,17 +3,17 @@ use ray_compiler::Target;
 use ray_syntax::ast::ItemKind;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The lines of one file, and whether each ran.
 type Files = BTreeMap<String, BTreeMap<u32, bool>>;
 
 /// Reads the `ran line path` records the test binary writes, keeping the files
-/// in `only` when a single file was asked for.
-pub fn read(target: &Target, path: &Path, only: Option<&[PathBuf]>) -> Option<Value> {
+/// below `only` when a path was asked for.
+pub fn read(target: &Target, path: &Path, only: Option<&Path>) -> Option<Value> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut files = Files::new();
-    let wanted = |file: &Path| only.is_none_or(|only| file.canonicalize().is_ok_and(|file| only.contains(&file)));
+    let wanted = |file: &Path| only.is_none_or(|only| file.canonicalize().is_ok_and(|file| file.starts_with(only)));
     for record in text.lines() {
         let mut parts = record.splitn(3, ' ');
         let (Some(ran), Some(line), Some(file)) = (parts.next(), parts.next(), parts.next()) else { continue };

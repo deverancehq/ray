@@ -20,7 +20,7 @@ fn project(name: &str) -> Sandbox {
     let sandbox = Sandbox::new(name);
     sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
     sandbox.write("source/index.ray", SOURCE);
-    sandbox.write("source/index.test.ray", "test \"low\" {\n  expect grade(1) == \"low\"\n}\n");
+    sandbox.write("tests/index.test.ray", "test \"low\" {\n  expect grade(1) == \"low\"\n}\n");
     sandbox
 }
 

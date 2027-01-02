@@ -104,7 +104,7 @@ The same report comes as JSON, and `rayline check --fix` applies it.
 | Command | Does |
 |---|---|
 | `rayline check` | types, errors and permissions |
-| `rayline test` | runs the affected tests |
+| `rayline test [path]` | runs the affected tests in `tests/`, which mirrors `source/` |
 | `rayline run` | builds and runs |
 | `rayline build` | optimised native binary |
 | `rayline format` | one style, no options |

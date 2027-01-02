@@ -7,6 +7,7 @@ mod fetch;
 pub mod fingerprint;
 pub mod hooks;
 mod incremental;
+mod layout;
 mod load;
 mod lock;
 pub mod manifest;
@@ -18,6 +19,7 @@ pub mod workspace;
 
 pub use cache::root as cache_directory;
 pub use incremental::{module_hashes, structure_hash, Incremental, ModuleHashes};
+pub use layout::{source_of, test_of, SOURCE, TESTS};
 pub use load::{companions, load, load_check, load_file, load_file_with, load_with, remember_parses, Loaded, Overlay};
 pub use resolve::{resolve, Graph, Package};
 

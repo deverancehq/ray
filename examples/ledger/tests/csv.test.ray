@@ -1,0 +1,3 @@
+test "a line with too few fields names its number" {
+  expect parse("# header\n2027-01-01,a") fails Malformed
+}

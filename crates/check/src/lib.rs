@@ -115,6 +115,7 @@ fn run_env_unchanged<'a>(
     env.strict = strict;
     env.collect_audit = collect_audit;
     env.discard = discard;
+    env.diagnostics.extend(input.layout.iter().cloned());
     collect::collect(&mut env);
     record::globals(&mut env);
     body::check_all(&mut env);

@@ -1,0 +1,19 @@
+test "dependencies run after what they wait for" uses process("echo") {
+  results = try schedule(plan(), workers: 2)
+  expect results.map(done => done.name) == ["boom", "greet", "sum", "report"]
+  expect results.filter(done => done.failed).length == 1
+}
+
+test "a cycle is told" uses process("echo") {
+  jobs = [
+    Job(name: "a", priority: 1, work: Add([]), after: { "b" }),
+    Job(name: "b", priority: 1, work: Add([]), after: { "a" }),
+  ]
+  expect schedule(jobs, workers: 1) fails Cycle
+}
+
+test "a plan survives JSON" {
+  written = json.encode(plan())
+  read = try written.json<List<Job>>()
+  expect read == plan()
+}

@@ -15,7 +15,7 @@ const HELP: &str = "rayline: toolchain for Ray
                             builds without optimising and runs
   build [file] [--json] [-o path] [--explain-cost]
                             builds the optimised binary
-  test [file] [--json] [--all | --all-reaching] [--no-cache]
+  test [path] [--json] [--all | --all-reaching] [--no-cache]
        [--only test|suite]... [--seed n] [--timeout s] [--coverage]
                             runs affected tests; pure unchanged ones use cache;
                             --coverage runs all and says which lines ran

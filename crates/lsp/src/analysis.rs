@@ -58,7 +58,9 @@ impl Analysis {
         // part of an empty one, which may not change it.
         let bundled = libraries.as_ref().is_some_and(|d| file.starts_with(d));
         let task = |root: &Path| file.parent() == Some(root.join("tasks").as_path());
-        let inside = |root: &Path| file.starts_with(root.join("source")) || task(root);
+        let inside = |root: &Path| {
+            [ray_project::SOURCE, ray_project::TESTS].iter().any(|d| file.starts_with(root.join(d))) || task(root)
+        };
         let (mut loaded, root) = match find_root(directory).filter(|r| inside(r)) {
             _ if bundled => {
                 let empty = directory.join("empty").join("main.ray");

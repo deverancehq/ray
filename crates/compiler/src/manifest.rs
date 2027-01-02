@@ -695,7 +695,7 @@ pub fn try_incremental(target: &Target, request: &Request) -> Result<bool, Strin
     let path = manifest_path(root, request.recipe, request.shard_size, &target.name);
     let Some(manifest) = load_path(&path) else { return Ok(false) };
     let loaded = &target.loaded;
-    if !manifest.incremental || !loaded.diagnostics.is_empty() {
+    if !manifest.incremental || !loaded.diagnostics.is_empty() || !loaded.input.layout.is_empty() {
         return Ok(false);
     }
     let hashes = profile::time("hashes", || ray_project::module_hashes(root, loaded));

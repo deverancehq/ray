@@ -16,6 +16,7 @@ pub mod new;
 pub mod profile;
 pub mod run;
 pub mod search;
+mod selection;
 pub mod show;
 pub mod task;
 pub mod test;

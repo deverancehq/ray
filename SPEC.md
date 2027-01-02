@@ -653,7 +653,18 @@ test "adds" {
 
 ### Test files
 
-Tests may be in any `.ray` file. `cart.test.ray` is part of the module `cart`: it sees everything that `cart` declares and imports, private or not, without importing it, and adds its own imports and helpers. `rayline test` on either of the two files runs the tests of both. Nothing in it reaches a built program, and the tests of a dependency are not compiled.
+`tests/` mirrors `source/`, and neither name can be changed:
+
+| Module | Its tests |
+|---|---|
+| `source/cart.ray` | `tests/cart.test.ray` |
+| `source/shop/price.ray` | `tests/shop/price.test.ray` |
+
+Tests are written only there: a `test` block in `source/` is an error, as is a `.ray` file under `tests/` that is not `<path>.test.ray` for an existing `source/<path>.ray`, or a `.test.ray` under `source/`. A module need not have tests, and the examples of its documentation stay with it. A test file is part of the module it mirrors: it sees everything that module declares and imports, private or not, without importing it, and adds its own imports and helpers. Other modules it imports as any module does, and nothing can import a test file. Nothing in it reaches a built program, and the tests of a dependency are not compiled. Each package of a workspace has its own `source/` and `tests/`.
+
+`rayline test` runs every test. With a path it runs only some: a module or folder of `source/` runs its mirror in `tests/`, and a file or folder of `tests/` runs itself. A path that does not exist or has no tests is an error.
+
+A single file outside a project has no `tests/`: its tests are written in it.
 
 ### Suites
 
@@ -674,7 +685,7 @@ The report points at the line and shows what the parts of a comparison were; `a 
 ```
 FAIL   cart: adds
        error: `expect` failed
-         --> source/cart.ray:14:3
+         --> tests/cart.test.ray:14:3
           |
        14 |   expect total([1, 2]) == 4
           |   ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -724,13 +735,13 @@ benchmark "sorting a thousand" {
 }
 ```
 
-A `benchmark` is written as a test is: a name, with substitutes and permissions if it needs them, alone or in a `suite`, in any `.ray` file. `cart.bench.ray` is part of the module `cart` as `cart.test.ray` is, and `rayline bench` on any of the three files runs the module's benchmarks. It takes no parameters. `benchmark` is a word only before a name in quotes. `rayline test` never runs benchmarks, and nothing of them reaches a built program.
+A `benchmark` is written as a test is: a name, with substitutes and permissions if it needs them, alone or in a `suite`, in any `.ray` file. `source/cart.bench.ray` is part of the module `cart` and sees all of it, and `rayline bench` on it, on `source/cart.ray` or on `tests/cart.test.ray` runs the module's benchmarks. It takes no parameters. `benchmark` is a word only before a name in quotes. `rayline test` never runs benchmarks, and nothing of them reaches a built program.
 
 `rayline bench [file] [--only name]... [--timeout s]` builds optimised and runs them one after another. The body is run in groups long enough to time (10 ms), and groups are sampled for about a second, at least 5 and at most 100 times. Reported per run of the body: median, minimum and mean. Everything in the body is timed, setup included. The optimiser may remove work whose result is never used, so check the result with `expect`; with constant inputs it may still compute part of it at build time. A failed `expect` or a panic fails that benchmark and the others go on. The 60 second limit covers all the runs of one benchmark.
 
 ## Coverage
 
-`rayline test --coverage` runs every selected test, without the caches, in an unoptimised build that marks each line as it runs, and lists the lines that did not. It counts lines of the project's own source that begin a statement, in every function whether or not a test reaches it; test and benchmark blocks and files, dependencies outside the workspace and the libraries of Ray are left out. A generic function that nothing calls counts as one line, its declaration. `break`, `continue` and a `return` without a value are not counted, and an expression over several lines is one line: this is line coverage, not branch coverage. With a file, only that module is reported. A run that is cut short, by a timeout or a crash, writes no coverage.
+`rayline test --coverage` runs every selected test, without the caches, in an unoptimised build that marks each line as it runs, and lists the lines that did not. It counts lines of the project's own source that begin a statement, in every function whether or not a test reaches it; test and benchmark blocks and files, dependencies outside the workspace and the libraries of Ray are left out. A generic function that nothing calls counts as one line, its declaration. `break`, `continue` and a `return` without a value are not counted, and an expression over several lines is one line: this is line coverage, not branch coverage. With a path, only the modules it stands for are reported. A run that is cut short, by a timeout or a crash, writes no coverage.
 
 ## Profiling
 
@@ -740,7 +751,7 @@ It samples 997 times a second of CPU time in user code, so waiting and time in t
 
 ## Toolchain
 
-One binary: `rayline new | add | search | remove | update | outdated | vendor | clean | task | list | why | check | audit | test | bench | profile | run | build | format | doc | guide | show | explain | hooks | lsp`. `new project <name>` (or `new <name>`) creates a program, `source/main.ray`; `new package <name>` a library, `source/index.ray`; both with a test file beside it. `task <name> [args]` runs `tasks/<name>.ray`, a program with its own `main` that imports the project's modules (`import source.users`) and declares what it `uses`; it runs from the project's directory, and `task` alone lists them. Only the project's own tasks can be run, never a dependency's. `clean` removes the project's build output, `build/`, never sources, downloads or the shared cache. `guide [topic]` prints a short card of the language; `show name [--callers]` prints a declaration with its body and who uses it. `test` selects affected tests automatically by content cones, `--only <name>` (repeatable) runs selected tests, `--all` and `--all-reaching` run every test, and `--no-cache` disables verdict caching.
+One binary: `rayline new | add | search | remove | update | outdated | vendor | clean | task | list | why | check | audit | test | bench | profile | run | build | format | doc | guide | show | explain | hooks | lsp`. `new project <name>` (or `new <name>`) creates a program, `source/main.ray`; `new package <name>` a library, `source/index.ray`; both with its test file in `tests/`. `task <name> [args]` runs `tasks/<name>.ray`, a program with its own `main` that imports the project's modules (`import source.users`) and declares what it `uses`; it runs from the project's directory, and `task` alone lists them. Only the project's own tasks can be run, never a dependency's. `clean` removes the project's build output, `build/`, never sources, downloads or the shared cache. `guide [topic]` prints a short card of the language; `show name [--callers]` prints a declaration with its body and who uses it. `test` selects affected tests automatically by content cones, `--only <name>` (repeatable) runs selected tests, `--all` and `--all-reaching` run every test, and `--no-cache` disables verdict caching.
 
 `audit [--json]` reports declared and required permissions, dynamic permission targets and differences with package allowances, for the program and for the tasks in `tasks/` (at a workspace root, every member's). `check --strict` adds warnings for unused parameters and `_`-named locals. `build --explain-cost` prints the static copy plan and `run --cost` reports the number of copies measured at run time. Builds cache verified artifacts, source fingerprints, full and stripped parsed ASTs, module interfaces and a per-recipe shard manifest, emit reachable functions only, and compile changed functions per shard through a content-addressed IR/object cache; body-only edits reuse unchanged shards and `check` loads stripped ASTs for unchanged modules. `--self-profile-json` reports phase timings and `RAYLINE_NO_CACHE=1` bypasses caches.
 

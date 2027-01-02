@@ -270,7 +270,10 @@ fn exports(analysis: &Analysis, file: u32, before: &str) -> Vec<CompletionItem> 
 fn modules(analysis: &Analysis, file: u32) -> Vec<CompletionItem> {
     let own = analysis.module_of(file).map(|m| m.package);
     let libraries = ray_library::LIBRARIES.iter().skip(1).map(|l| l.0.to_string());
-    let local = analysis.loaded.input.modules.iter().filter(|m| Some(m.package) == own && m.file != file);
+    let local = analysis.loaded.input.modules.iter().filter(|m| {
+        // A test or benchmark file cannot be imported.
+        Some(m.package) == own && m.file != file && !m.path.last().is_some_and(|n| n.contains('.'))
+    });
     let dependencies = own
         .and_then(|p| analysis.loaded.input.packages.get(p))
         .into_iter()

@@ -60,7 +60,7 @@ fn a_package_from_a_monorepo_is_locked_and_limited() {
 
     ok(&sandbox, ".", &["new", "shop"]);
     // Each writes its own `main`, which the example test is not about.
-    std::fs::remove_file(sandbox.path.join("shop/source/main.test.ray")).expect("example test");
+    std::fs::remove_file(sandbox.path.join("shop/tests/main.test.ray")).expect("example test");
     let repository = sandbox.path.join("mono").display().to_string();
     let added = ok(&sandbox, "shop", &["add", &format!("{repository}#billing@1.0.0")]);
     assert!(added.contains("asks for: clock"), "{added}");
@@ -275,7 +275,7 @@ fn check_only_rechecks_what_a_change_reaches() {
     let sandbox = Sandbox::new("incremental");
     ok(&sandbox, ".", &["new", "inc"]);
     // Each writes its own `main`, which the example test is not about.
-    std::fs::remove_file(sandbox.path.join("inc/source/main.test.ray")).expect("example test");
+    std::fs::remove_file(sandbox.path.join("inc/tests/main.test.ray")).expect("example test");
     let library = |body: &str, ret: &str| format!("public function answer(): {ret} {{\n  return {body}\n}}\n");
     sandbox.write("inc/source/values.ray", &library("1", "Integer"));
     sandbox.write("inc/source/other.ray", "public function two(): Integer {\n  return 2\n}\n");
@@ -677,8 +677,9 @@ fn a_workspace_shares_filters_and_looks_after_its_dependencies() {
     );
     sandbox.write(
         "mono/packages/util/source/index.ray",
-        "import colour\n\npublic function label(): Text {\n  return colour.colour()\n}\n\ntest \"labels\" {\n  expect label() != \"\"\n}\n",
+        "import colour\n\npublic function label(): Text {\n  return colour.colour()\n}\n",
     );
+    sandbox.write("mono/packages/util/tests/index.test.ray", "test \"labels\" {\n  expect label() != \"\"\n}\n");
     sandbox.write("mono/apps/shop/rayline.toml", "[package]\nname = \"shop\"\n");
     sandbox.write(
         "mono/apps/shop/source/main.ray",
@@ -761,7 +762,7 @@ fn a_published_member_keeps_what_the_workspace_gave_it() {
 
     ok(&sandbox, ".", &["new", "gallery"]);
     // Each writes its own `main`, which the example test is not about.
-    std::fs::remove_file(sandbox.path.join("gallery/source/main.test.ray")).expect("example test");
+    std::fs::remove_file(sandbox.path.join("gallery/tests/main.test.ray")).expect("example test");
     let mono = sandbox.path.join("mono").display().to_string();
     ok(&sandbox, "gallery", &["add", &format!("{mono}#paint@1.0.0")]);
     sandbox.write(
@@ -771,7 +772,7 @@ fn a_published_member_keeps_what_the_workspace_gave_it() {
     assert!(ok(&sandbox, "gallery", &["run"]).contains("colour 1.0.0 core 1"));
 }
 
-/// `cart.test.ray` is part of `cart`: private names and imports, no binary.
+/// `tests/cart.test.ray` is part of `cart`: private names and imports, no binary.
 #[test]
 fn a_test_file_is_part_of_its_module() {
     let sandbox = Sandbox::new("test-files");
@@ -779,12 +780,12 @@ fn a_test_file_is_part_of_its_module() {
     let cart = "import math\n\ntype Cart { prices: List<Integer> }\n\nfunction total(cart: Cart): Integer {\n  return math.sum(values: cart.prices, start: 0)\n}\n";
     sandbox.write("source/cart.ray", cart);
     sandbox.write(
-        "source/cart.test.ray",
+        "tests/cart.test.ray",
         "suite \"cart\" {\n  test \"adds\" {\n    expect total(sample()) == 3\n  }\n\n  test \"by dot\" {\n    expect sample().total() == 3\n  }\n}\n\nfunction sample(): Cart {\n  return Cart(prices: [1, 2])\n}\n",
     );
     sandbox.write("source/main.ray", "import console\n\nfunction main() uses console {\n  console.write(\"hi\")\n}\n");
     assert!(ok(&sandbox, ".", &["test"]).contains("2 passed"));
-    for file in ["source/cart.test.ray", "source/cart.ray"] {
+    for file in ["tests/cart.test.ray", "source/cart.ray"] {
         assert!(ok(&sandbox, ".", &["test", file, "--no-cache"]).contains("2 passed"), "{file}");
     }
     ok(&sandbox, ".", &["check"]);

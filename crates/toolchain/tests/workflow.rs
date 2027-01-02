@@ -425,10 +425,10 @@ fn testing_a_file_of_a_project_builds_with_the_project() {
         "source/functions/greeting.ray",
         "import source.words\n\npublic function greet(): Text {\n  return words.word()\n}\n",
     );
-    sandbox.write("source/functions/greeting.test.ray", "test \"greets\" {\n  expect greet() == \"hi\"\n}\n");
-    sandbox.write("source/other.test.ray", "test \"elsewhere\" {\n  expect 1 == 2\n}\n");
+    sandbox.write("tests/functions/greeting.test.ray", "test \"greets\" {\n  expect greet() == \"hi\"\n}\n");
+    sandbox.write("tests/other.test.ray", "test \"elsewhere\" {\n  expect 1 == 2\n}\n");
     sandbox.write("source/other.ray", "");
-    for file in ["source/functions/greeting.ray", "source/functions/greeting.test.ray"] {
+    for file in ["source/functions/greeting.ray", "tests/functions/greeting.test.ray"] {
         let tested = sandbox.rayline(".", &["test", file, "--no-cache"]);
         assert!(tested.status.success(), "{}", text(&tested));
         assert!(text(&tested).contains("1 passed, 0 failed"), "{}", text(&tested));
@@ -464,7 +464,7 @@ fn a_new_project_and_a_new_package_pass_their_tests() {
     for (kind, name, module) in [("project", "demo", "main"), ("package", "kit", "index")] {
         let made = sandbox.rayline(".", &["new", kind, name]);
         assert!(made.status.success(), "{}", text(&made));
-        assert!(sandbox.path.join(format!("{name}/source/{module}.test.ray")).exists());
+        assert!(sandbox.path.join(format!("{name}/tests/{module}.test.ray")).exists());
         for command in [&["check"][..], &["format", "--check"], &["test"]] {
             let done = sandbox.rayline(name, command);
             assert!(done.status.success(), "{}", text(&done));

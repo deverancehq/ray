@@ -37,8 +37,9 @@ function main() uses console {
   figure = shapes.Circle(radius: 2)
   console.write(total([figure]) + origin.x)
 }
+"#;
 
-test "a circle" {
+const TEST_FILE: &str = r#"test "a circle" {
   expect total([shapes.Circle(radius: 1)]) == 3
 }
 "#;
@@ -180,6 +181,7 @@ fn project(name: &str) -> (Sandbox, Server) {
     sandbox.write("rayline.toml", "[package]\nname = \"demo\"\n");
     sandbox.write("source/shapes.ray", SHAPES);
     sandbox.write("source/main.ray", MAIN);
+    sandbox.write("tests/main.test.ray", TEST_FILE);
     let mut server = Server::start(&sandbox);
     server.open("source/main.ray", MAIN);
     server.problems("source/main.ray", |d| d.is_empty());
@@ -254,7 +256,7 @@ fn explains_and_navigates() {
     let document = json!({ "textDocument": { "uri": uri } });
     let symbols = server.request("textDocument/documentSymbol", document.clone());
     let names: Vec<&str> = symbols.as_array().expect("symbols").iter().filter_map(|s| s["name"].as_str()).collect();
-    assert_eq!(names, ["total", "main", "a circle"]);
+    assert_eq!(names, ["total", "main"]);
     let found = server.request("workspace/symbol", json!({ "query": "are" }));
     assert_eq!(found[0]["name"], "area", "{found}");
 
@@ -268,6 +270,17 @@ fn explains_and_navigates() {
     let titles: Vec<&str> =
         lenses.as_array().expect("lenses").iter().filter_map(|l| l["command"]["title"].as_str()).collect();
     assert_eq!(titles, ["2 references", "$(play) Run"]);
+
+    // A test file sees the private functions of its module.
+    const T: &str = "tests/main.test.ray";
+    server.open(T, TEST_FILE);
+    server.problems(T, |d| d.is_empty());
+    let lenses = server.request("textDocument/codeLens", json!({ "textDocument": { "uri": server.uri(T) } }));
+    assert_eq!(lenses[0]["command"]["title"], "$(beaker) Run test", "{lenses}");
+    let hover = server.at("textDocument/hover", T, TEST_FILE, "expect tot", json!({}));
+    assert!(hover.to_string().contains("function total"), "{hover}");
+    let definition = server.at("textDocument/definition", T, TEST_FILE, "expect tot", json!({}));
+    assert!(definition.to_string().contains("source/main.ray"), "{definition}");
 }
 
 #[test]

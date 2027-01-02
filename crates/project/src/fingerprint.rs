@@ -1,5 +1,5 @@
 //! Cheap content identity of a project, read before parsing any source.
-use crate::{Graph, Loaded, Result};
+use crate::{Graph, Loaded, Result, SOURCE, TESTS};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -129,13 +129,18 @@ pub fn project(graph: &Graph) -> Result<String> {
             feed(&mut hash, name.as_bytes());
             hash.update((*index as u64).to_le_bytes());
         }
-        let root = package.directory.join("source");
         let mut files = Vec::new();
-        crate::load::sources(&root, &mut files)?;
+        for directory in [SOURCE, TESTS] {
+            // Only the code of a dependency is read.
+            if directory == SOURCE || package.developed {
+                crate::load::sources(&package.directory.join(directory), &mut files)?;
+            }
+        }
         files.sort();
         hash.update((files.len() as u64).to_le_bytes());
         for file in files {
-            let relative = file.strip_prefix(&root).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
+            let relative =
+                file.strip_prefix(&package.directory).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
             let meta = std::fs::metadata(&file).map_err(|e| format!("{}: {e}", file.display()))?;
             let stamp = stamp(&meta);
             let key = (package_index, relative.clone());

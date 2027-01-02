@@ -33,4 +33,6 @@ pub struct Input {
     pub prelude: Option<usize>,
     /// The package of the bundled libraries, the only one allowed `native`.
     pub library_package: Option<usize>,
+    /// Files and tests out of their place, found while loading.
+    pub layout: Vec<ray_source::Diagnostic>,
 }

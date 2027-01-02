@@ -46,6 +46,17 @@ program. Every call needs the `ffi` permission, which bypasses Ray's memory
 safety; accept it only for libraries you trust.",
     ),
     (
+        "layout",
+        "`tests/` mirrors `source/`, and there is one place for every test.
+
+    source/cart.ray            tests/cart.test.ray
+    source/shop/price.ray      tests/shop/price.test.ray
+
+Tests are written in `tests/`, never in `source/`. Every `.ray` file there is
+`<path>.test.ray` for a module `source/<path>.ray`, whose private declarations
+it sees without importing it. A module need not have tests.",
+    ),
+    (
         "substitute",
         "A test puts a substitute in place of what it would touch.
 

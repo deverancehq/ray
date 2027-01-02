@@ -126,8 +126,10 @@ suite "numbers" {
 }
 ```
 
-Tests can also go in `cart.test.ray`, which is part of the module `cart`: no
-imports are needed for what `cart` declares, even if it is private.
+In a project, tests go only in `tests/`, which mirrors `source/`:
+`tests/shop/cart.test.ray` tests `source/shop/cart.ray` and sees all it declares
+and imports, private or not, without importing it. `rayline test source/shop`
+runs `tests/shop/`. A single file outside a project holds its own tests.
 
 ## types
 

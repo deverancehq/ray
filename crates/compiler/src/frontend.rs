@@ -61,10 +61,12 @@ fn open_inner(file: Option<&Path>) -> Result<Target, String> {
     if let Some(file) = file {
         let parent = file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
         let project = ray_project::find_root(parent);
-        // The entry of a project is the project: it imports its modules.
+        // The entry of a project is the project: it imports its modules. A test
+        // file is only itself inside one.
         if let Some(root) = &project {
             let entry = ["source/main.ray", "source/index.ray"].map(|p| root.join(p));
-            if file.canonicalize().is_ok_and(|f| entry.contains(&f)) {
+            let tests = root.join(ray_project::TESTS);
+            if file.canonicalize().is_ok_and(|f| entry.contains(&f) || f.starts_with(&tests)) {
                 return prepare_at(root.clone())?.open();
             }
         }

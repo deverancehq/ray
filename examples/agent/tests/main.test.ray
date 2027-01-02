@@ -1,0 +1,3 @@
+test "summarises a task" {
+  expect summarise(Task(id: 2, title: "test")) == "#2 test"
+}

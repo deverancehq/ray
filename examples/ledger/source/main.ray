@@ -51,12 +51,3 @@ function main() uses console, files("data"), process {
     console.write("{row.account.padEnd(width: 16, fill: " ")}{row.balance}")
   }
 }
-
-test "builds a report" with files.temporary({
-  "data/j.csv": "2027-01-01,income:job,asset:bank,100.00,EUR,pay,work\n2027-01-02,asset:bank,expense:food,12.50,EUR,lunch,food;work\n",
-}) uses files("data") {
-  report = try build("data/j.csv")
-  expect report.rows.length == 3
-  expect report.tagged["work"] == 2
-  expect json.encode(report).contains("\"account\":\"asset:bank\",\"balance\":87.5")
-}

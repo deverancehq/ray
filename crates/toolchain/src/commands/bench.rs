@@ -1,5 +1,6 @@
 //! `rayline bench`: the `benchmark` blocks, built optimised and timed.
-use super::test::{in_project, selects, write_filter};
+use super::selection::select;
+use super::test::{selects, write_filter};
 use ray_compiler::{compile, open, Entry, Profile, BENCHMARK};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -21,14 +22,17 @@ pub fn run(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let file: Option<PathBuf> = super::file_argument(&files)?;
-    let inside = file.as_deref().and_then(in_project);
+    let inside = file.as_deref().map(select).transpose()?.flatten();
     let target = match &inside {
-        Some((root, _)) => ray_compiler::prepare_at(root.clone())?.open()?,
+        Some(selection) => ray_compiler::prepare_at(selection.root.clone())?.open()?,
         None => open(file.as_deref())?,
     };
 
     let mut found = ray_project::test_cache::benchmarks(&target.loaded);
-    if let Some((_, files)) = &inside {
+    if let Some(selection) = &inside {
+        // The module's own benchmarks, its benchmark file and its test file.
+        let [module_file, bench_file] = ray_project::companions(&selection.source);
+        let files = [module_file, bench_file, selection.tests.clone()];
         found.retain(|(module, _)| {
             let file = target.loaded.input.modules[*module].file;
             target.loaded.map.file(file).path.canonicalize().is_ok_and(|path| files.contains(&path))

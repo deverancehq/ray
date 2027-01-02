@@ -28,13 +28,15 @@ cd hello
 rayline run
 ```
 
-`source/main.ray` is the program and `source/main.test.ray` its tests.
+`source/main.ray` is the program and `tests/main.test.ray` its tests. `tests/`
+mirrors `source/`, and tests are written only there.
 
 ## The loop
 
 ```bash
 rayline check          # types, errors and permissions
 rayline test           # the tests your change affects
+rayline test source    # or a module or folder: its mirror in tests/
 rayline format         # one style, no options
 rayline build          # optimised binary
 ```

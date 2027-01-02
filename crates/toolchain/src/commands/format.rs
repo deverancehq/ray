@@ -111,7 +111,8 @@ fn project_files() -> Result<Vec<PathBuf>, String> {
     directories.extend(ray_project::workspace::members(&root.canonicalize().map_err(|e| e.to_string())?, &manifest)?);
     let mut files = Vec::new();
     for directory in directories {
-        walk(&directory.join("source"), &mut files)?;
+        walk(&directory.join(ray_project::SOURCE), &mut files)?;
+        walk(&directory.join(ray_project::TESTS), &mut files)?;
     }
     files.extend(super::task::all_files(&root));
     files.sort();

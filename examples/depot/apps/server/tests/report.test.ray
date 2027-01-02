@@ -1,0 +1,10 @@
+test "a report lists what is low" with time.fixed(time.Instant(0)) uses clock {
+  items = [
+    Item(sku: "AB-1234", name: "nail", category: Part, price: 0.10, quantity: 2),
+    Item(sku: "CD-5678", name: "saw", category: Tool, price: 12.00, quantity: 50),
+  ]
+  report = render(items, below: 5, at: time.now())
+  expect report.contains("1970-01-01T00:00:00Z")
+  expect report.contains("Worth: 600.2")
+  expect report.contains("1. nail......2")
+}

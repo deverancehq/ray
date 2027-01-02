@@ -8,7 +8,7 @@ use crate::workspace::Workspace;
 use lsp_types::*;
 use ray_check::index::SymbolKind;
 use ray_syntax::ast::{Function, ItemKind};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// A change to one file: byte ranges and their new text.
 type Edits = Vec<(usize, usize, String)>;
@@ -336,10 +336,22 @@ fn move_to_file(ctx: &mut Ctx, at: usize, uri: &Url) -> Option<CodeAction> {
 
     let mut edits: Edits = vec![(from, (end + 1).min(ctx.source.len()), String::new())];
     let symbol = analysis.index.at(ctx.file, name_span.start)?.symbol;
+    // The module's test and benchmark files use it through the same import.
+    let input = &analysis.loaded.input;
+    let companion = |file: u32| {
+        let found = input.modules.iter().position(|m| m.file == file);
+        let parent = found.and_then(|index| ray_check::parent_of(input, index));
+        parent.is_some_and(|p| input.modules[p].file == ctx.file)
+    };
+    let mut others: BTreeMap<u32, Edits> = BTreeMap::new();
     for o in analysis.index.uses(symbol) {
-        let inside = (from..end).contains(&(o.span.start as usize));
-        if o.span.file == ctx.file && !o.is_definition && !inside {
-            edits.push((o.span.start as usize, o.span.start as usize, format!("{file_name}.")));
+        let at = o.span.start as usize;
+        let prefix = (at, at, format!("{file_name}."));
+        if o.is_definition {
+        } else if o.span.file == ctx.file && !(from..end).contains(&at) {
+            edits.push(prefix);
+        } else if companion(o.span.file) {
+            others.entry(o.span.file).or_default().push(prefix);
         }
     }
     let line = add_import(ctx.source, &format!("{}.{file_name}", ray_check::OWN_PREFIX));
@@ -347,12 +359,16 @@ fn move_to_file(ctx: &mut Ctx, at: usize, uri: &Url) -> Option<CodeAction> {
     edits.push((import_at, import_at, line.new_text));
 
     let path = analysis.paths[ctx.file as usize].clone()?;
-    let after = ctx.workspace.what_if(&[(path, apply(ctx.source, &edits)), (target.clone(), new_file.clone())]).ok()?;
+    let mut changes = vec![(path, apply(ctx.source, &edits)), (target.clone(), new_file.clone())];
+    for (&file, edits) in &others {
+        changes.push((analysis.paths[file as usize].clone()?, apply(analysis.source(file), edits)));
+    }
+    let after = ctx.workspace.what_if(&changes).ok()?;
     if errors(&after) > errors(analysis) {
         return None;
     }
     let created = Url::from_file_path(&target).ok()?;
-    let operations = vec![
+    let mut operations = vec![
         DocumentChangeOperation::Op(ResourceOp::Create(CreateFile {
             uri: created.clone(),
             options: None,
@@ -367,6 +383,13 @@ fn move_to_file(ctx: &mut Ctx, at: usize, uri: &Url) -> Option<CodeAction> {
             edits: to_lsp(ctx.source, &edits).into_iter().map(OneOf::Left).collect(),
         }),
     ];
+    for (file, edits) in others {
+        let edits = to_lsp(analysis.source(file), &edits).into_iter().map(OneOf::Left).collect();
+        operations.push(DocumentChangeOperation::Edit(TextDocumentEdit {
+            text_document: OptionalVersionedTextDocumentIdentifier { uri: analysis.uri(file)?, version: None },
+            edits,
+        }));
+    }
     Some(CodeAction {
         title: format!("Move `{name}` to source/{file_name}.ray"),
         kind: Some(CodeActionKind::new("refactor.move")),

@@ -353,6 +353,7 @@ mod tests {
                 }],
                 prelude: None,
                 library_package: None,
+                layout: Vec::new(),
                 unchanged: Default::default(),
             },
             map,

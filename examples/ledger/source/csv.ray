@@ -46,7 +46,3 @@ function account(written: Text, number: Integer): Account fails LineError {
     _ => fail Malformed(line: number, why: "unknown kind {parts[0]}")
   }
 }
-
-test "a line with too few fields names its number" {
-  expect parse("# header\n2027-01-01,a") fails Malformed
-}
