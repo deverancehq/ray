@@ -18,6 +18,7 @@ rayline run examples/greet.ray -- Ann --loud
 | [gradient.ray](gradient.ray) | writable `Bytes`, rows drawn in parallel |
 | [shared_memory.ray](shared_memory.ray) | frames in shared memory, passed over a Unix socket (Linux) |
 | [window.ray](window.ray) | a Wayland window in plain Ray, a square moved with W, A, S and D (Linux) |
+| [vulkan.ray](vulkan.ray) | the GPU through Vulkan: an image painted and read back (Linux) |
 | [system.ray](system.ray) | files by parts, a live process and raw keys (Linux) |
 | [testing.ray](testing.ray) | `rayline test`, substitutes and generated values |
 | [agent](agent) | a project with its `rayline.toml` |
