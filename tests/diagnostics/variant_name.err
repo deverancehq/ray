@@ -1,0 +1,10 @@
+error[name]: a variant with fields cannot be called `Float`
+ --> variant_name.ray:1:14
+  |
+1 | type Clear = Float(channel: Float) | Depth(value: Integer)
+  |              ^^^^^
+  = note: `Float(...)` already means the type of that name
+  = help: give it another name
+
+1 error
+for more about an error: `rayline explain name`

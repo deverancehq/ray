@@ -426,6 +426,18 @@ fn define_type<'a>(env: &mut Env<'a>, module: usize, id: usize, public: bool, de
                 {
                     env.report(duplicate(v.span, &v.name));
                 }
+                // `Float(...)` would be read as the conversion, never as this variant.
+                if !v.fields.is_empty() && matches!(v.name.as_str(), "Text" | "Integer" | "Decimal" | "Float" | "Map") {
+                    env.report(
+                        Diagnostic::error(
+                            "name",
+                            v.span,
+                            format!("a variant with fields cannot be called `{}`", v.name),
+                        )
+                        .note(format!("`{}(...)` already means the type of that name", v.name))
+                        .help("give it another name"),
+                    );
+                }
                 if let Some(taken) = v.fields.iter().find(|f| f.name == "kind") {
                     env.report(
                         Diagnostic::error("name", taken.span, "a field of a variant cannot be called `kind`")

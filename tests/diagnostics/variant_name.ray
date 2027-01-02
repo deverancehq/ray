@@ -1,0 +1,5 @@
+type Clear = Float(channel: Float) | Depth(value: Integer)
+
+function main() {
+  _ = Depth(value: 1)
+}

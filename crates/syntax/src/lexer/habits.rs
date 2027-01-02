@@ -4,7 +4,7 @@ use ray_source::{Diagnostic, Span};
 pub(super) fn operator(file: u32, src: &str, pos: usize) -> Option<Diagnostic> {
     let rest = &src[pos..];
     // Every token passes here: most start with none of these.
-    if !rest.starts_with(['=', '!', '&', '|', '+', '-', '*', '/', '%', '\'', '`']) {
+    if !rest.starts_with(['=', '!', '&', '|', '+', '-', '*', '/', '%', '\'', '`', '.']) {
         return None;
     }
     let at = |len: usize| Span::new(file, pos, pos + len);
@@ -59,6 +59,9 @@ pub(super) fn operator(file: u32, src: &str, pos: usize) -> Option<Diagnostic> {
     }
     if rest.starts_with("/*") {
         return Some(error(2, "Ray has no block comments").help("start each line with `//`"));
+    }
+    if rest.starts_with("..") && !rest.starts_with("...") {
+        return Some(error(2, "Ray has no `..` ranges").help("write `range(start, end)`; `end` is left out"));
     }
     if rest.starts_with("->") {
         return Some(

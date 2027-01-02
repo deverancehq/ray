@@ -71,6 +71,7 @@ type LoadError = NotFound(id: UserId) | Network(status: Integer)
 - Types are nominal.
 - There are no classes, `struct`, `null` or macros, and no overloading but by the type a method works on.
 - A union with a single variant without fields is written `type E = | Only`.
+- A variant with fields cannot be called `Text`, `Integer`, `Decimal`, `Float` or `Map`.
 - Overflow of `Integer` or `Decimal` and division by zero stop the program, naming the file and line.
 - Polymorphism is unions with `match`.
 

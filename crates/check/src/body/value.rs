@@ -71,9 +71,25 @@ impl FnContext<'_, '_> {
         let value = self.expr(left, None);
         let inner = match repr(self.env, &value.ty) {
             Type::Optional(inner) => *inner,
-            _ => {
+            ty => {
+                let boolean = matches!(ty, Type::Boolean | Type::Unknown);
+                let r = self.expr(right, Some(if boolean { &Type::Boolean } else { &value.ty }));
+                // `count or done` is a missing comparison; `first or 0` is a fallback for nothing.
+                if !boolean && !matches!(repr(self.env, &r.ty), Type::Boolean | Type::Unknown) {
+                    let name = self.env.type_name(&value.ty);
+                    let tail = Span { start: left.span.end, ..span };
+                    self.env.report(
+                        Diagnostic::error(
+                            "type",
+                            span,
+                            format!("`or` has nothing to stand in for: `{name}` is never `none`"),
+                        )
+                        .help("remove `or` and what follows it")
+                        .fix(tail, ""),
+                    );
+                    return value;
+                }
                 let l = self.coerce(value, &Type::Boolean);
-                let r = self.expr(right, Some(&Type::Boolean));
                 let kind = ExprKind::Binary { op: BinaryOp::Or, left: Box::new(l), right: Box::new(r) };
                 return node(kind, Type::Boolean, span);
             }
