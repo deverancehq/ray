@@ -1,0 +1,25 @@
+import console
+import net
+
+function run() fails net.Error uses console, listen, network {
+  listener = try net.listen("127.0.0.1", port: 0)
+  one = try net.connect("127.0.0.1", port: net.port(listener), timeout: 5000)
+  first = try net.accept(listener)
+  two = try net.connect("127.0.0.1", port: net.port(listener), timeout: 5000)
+  second = try net.accept(listener)
+  idle = try net.wait([first, second], timeout: 20)
+  console.write(idle)
+  try two.send("hi".toBytes())
+  ready = try net.wait([first, second])
+  console.write(ready)
+  nothing: List<net.Connection> = []
+  timer = try net.wait(nothing, timeout: 10)
+  console.write(timer)
+  net.close(one)
+  hung = try net.wait([first])
+  console.write(hung)
+}
+
+function main() uses console, listen, network {
+  run() or error => return console.write(error.message)
+}

@@ -35,6 +35,12 @@ public native function receive(connection: Connection, limit: Integer): Bytes fa
 
 public native function close(connection: Connection)
 
+/// Waits until one of `connections` has something to receive, which includes the
+/// other side closing, and gives their indices. Empty after `timeout`
+/// milliseconds, so with no connections it is a timer.
+public native function wait(connections: List<Connection>, timeout: Integer = 30000): List<Integer>
+  fails Error
+
 /// Connects to the Unix socket at `path`. `timeout` also bounds each later send
 /// and receive. `network("unix:path")` limits it to one.
 public native function connectUnix(path: Text, timeout: Integer = 30000): Connection fails Error

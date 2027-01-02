@@ -15,6 +15,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 #include "ray.h"
 
@@ -349,6 +350,54 @@ static const char *await(Connection *c) {
         if (poll(&ready, 1, 50) != 0) return 0;
         if (left <= 0) return "timed out";
     }
+}
+
+/* Bytes OpenSSL already took from the socket do not show in `poll`. */
+static bool buffered(Connection *c) {
+    if (!c->tls) return false;
+    pthread_mutex_lock(&c->lock);
+    int pending = ssl.pending(c->tls);
+    pthread_mutex_unlock(&c->lock);
+    return pending > 0;
+}
+
+/* The indices of the connections with something to receive, which includes a
+ * closed other side; none when the time ran out. */
+Val ray_net_wait(Val connections, int64_t timeout, Val *error) {
+    const List *list = PTR(List, connections);
+    if (timeout < 0 || timeout > INT32_MAX) return ray_error("the timeout must be from 0 to 2147483647", error);
+    struct pollfd *watched = malloc((size_t)(list->len ? list->len : 1) * sizeof *watched);
+    if (!watched) ray_panic("out of memory", "");
+    struct timespec start, now;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    const char *why = 0;
+    int ready = 0;
+    bool waiting = false;
+    for (int64_t left = timeout; !why;) {
+        for (int64_t i = 0; i < list->len; i++) {
+            Connection *c = PTR(Connection, list->items[i]);
+            watched[i] = (struct pollfd){ (int)c->handle.descriptor, POLLIN, 0 };
+            if (closed(c)) why = "the connection is closed";
+            else if (buffered(c)) waiting = true;
+        }
+        if (ray_cancelled()) why = "cancelled: another task failed";
+        if (why) break;
+        ready = poll(watched, (nfds_t)list->len, waiting ? 0 : (int)(left < 50 ? left : 50));
+        if (ready < 0 && errno != EINTR) why = strerror(errno);
+        if (ready > 0 || waiting) break;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        left = timeout - (now.tv_sec - start.tv_sec) * 1000 - (now.tv_nsec - start.tv_nsec) / 1000000;
+        if (left <= 0) break;
+    }
+    Val found = 0;
+    if (!why) {
+        found = ray_list_new(0);
+        for (int64_t i = 0; i < list->len; i++)
+            if ((ready > 0 && watched[i].revents) || buffered(PTR(Connection, list->items[i])))
+                ray_list_push(found, i);
+    }
+    free(watched);
+    return why ? ray_error(why, error) : found;
 }
 
 Val ray_net_send(Val connection, Val data, Val *error) {

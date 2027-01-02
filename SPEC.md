@@ -842,6 +842,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `net` | `listen(address:, port:)`, `udpBind(address:, port:)`; `accept`, `port`, `close` | `listen` to open |
 | `net` | `listenUnix(path)` | `listen`, `network` |
 | `net` | `udp()`; `sendTo(data, host:, port:)`, `receiveFrom(limit:)` | `network` to send |
+| `net` | `wait(connections, timeout = 30000)`: the indices of those with something to receive, empty when the time runs out | |
 | `net` | on a Unix connection `sendWithDescriptors(data, descriptors)`, `receiveWithDescriptors(limit)`; see [Shared memory](#shared-memory) | |
 | `memory` | `create(size)`, `map(descriptor)`; `read`, `write`, `size`, `writable`, `descriptor`, `close` | |
 | `compression` | `compress(data, level:)`, `decompress(data, limit:)` (gzip) | |
