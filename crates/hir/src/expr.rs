@@ -137,6 +137,10 @@ pub enum ExprKind {
     },
     /// A C symbol called through `foreign function`.
     Foreign {
+        /// The C function that makes the call, for structs by value.
+        shim: Option<Box<str>>,
+        /// How many parameters come before C's `...`, when it has one.
+        variadic: Option<u32>,
         symbol: String,
         /// `from address`: the first argument is the function called.
         address: bool,

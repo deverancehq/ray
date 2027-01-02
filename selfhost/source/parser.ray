@@ -384,7 +384,9 @@ function item(mutable parser: Parser): Item fails Failure {
   if isName(parser.current().kind, word: "interface") and anyName(parser.ahead(1)) {
     _ = advance(mutable parser)
     kind = TypeItem(declaration: try interfaceDeclaration(mutable parser))
-  } else if (native_ or foreign_ and not spells(parser.ahead(2), text: "\{"))
+  } else if (native_ or foreign_
+      and not spells(parser.ahead(2), text: "\{")
+      and not spells(parser.ahead(2), text: "="))
     and parser.eat("type") {
     name = try parser.identifier()
     params = try typeParams(mutable parser)
@@ -607,6 +609,20 @@ function parameters(mutable parser: Parser): List<Param> fails Failure {
   try parser.demand("(")
   mutable params: List<Param> = []
   while not parser.eat(")") {
+    begin = parser.start()
+    // Where C takes a variable number of arguments.
+    if parser.eat("...") {
+      span = parser.from(begin)
+      unit = TypeName(path: ["Unit"], args: [], raises: none, optional: false, span: span)
+      params.push(
+        Param(doc: none, name: "...", annotation: unit, span: span, fallback: none, lent: false),
+      )
+      if not parser.eat(",") {
+        try parser.demand(")")
+        break
+      }
+      continue
+    }
     lent = parser.eat("mutable")
     name = try parser.identifier()
     try parser.demand(":")

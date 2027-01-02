@@ -45,9 +45,10 @@ fn allowed(ty: &CType, place: Place) -> bool {
         CType::Signed(_) | CType::Unsigned(_) | CType::Float(_) | CType::Boolean | CType::Pointer(_) => true,
         CType::Text => matches!(place, Field | Parameter | Result | CallbackParameter),
         CType::Bytes | CType::List(_) => matches!(place, Parameter | Mutable),
-        CType::Struct(_) => matches!(place, Field | Pointee | Parameter | Mutable),
+        CType::Struct(_) => matches!(place, Field | Pointee | Parameter | Mutable | Result),
         CType::Opaque(_) => place == Pointee,
         CType::Array(..) => place == Field,
+        CType::ByValue(_) => place == Parameter,
         CType::Nullable(of) => match **of {
             CType::Pointer(_) => place != CallbackResult,
             CType::Text => matches!(place, Field | Parameter | Result | CallbackParameter),
@@ -69,7 +70,7 @@ fn help_for(place: Place) -> &'static str {
              callbacks and UserData"
         }
         Place::Mutable => "C can change numbers, Boolean, pointers, a `foreign type`, Bytes and List<T>",
-        Place::Result => "foreign results are Unit, numbers, Boolean, Text, Text? or pointers",
+        Place::Result => "foreign results are Unit, numbers, Boolean, Text, Text?, pointers or a `foreign type`",
         Place::CallbackParameter => "callbacks receive numbers, Boolean, Text, pointers and UserData",
         Place::CallbackResult => "callbacks give back Unit, a number, Boolean or a pointer that is never null",
     }
@@ -142,7 +143,7 @@ fn named(env: &mut Env, module: usize, expr: &TypeExpr, place: Place) -> Option<
         };
     }
     let arity = match name.as_str() {
-        "Pointer" | "List" | "Retained" => Some(1),
+        "Pointer" | "List" | "Retained" | "Value" => Some(1),
         "Array" => Some(2),
         "Integer" | "Float" | "Boolean" | "Text" | "Bytes" | "Unit" | "Address" | "UserData" => Some(0),
         other => scalar(other).map(|_| 0),
@@ -183,6 +184,10 @@ fn named(env: &mut Env, module: usize, expr: &TypeExpr, place: Place) -> Option<
             };
             CType::Array(Box::new(item), count)
         }
+        "Value" => match pointee(env, module, &args[0])? {
+            of @ CType::Struct(_) => CType::ByValue(Box::new(of)),
+            _ => return report(env, args[0].span, "`Value` takes a `foreign type`".into(), "`Value<Point>`"),
+        },
         "Retained" => {
             if !args[0].path.is_empty() {
                 let help = "write the C signature, as in `Retained<(Signed32, UserData) => Unit>`";
@@ -308,6 +313,90 @@ fn refuse(env: &mut Env, id: usize, problem: &str, help: &str) {
     env.program.layouts.insert(id, Vec::new());
 }
 
+fn promoted(ty: &CType) -> bool {
+    match ty {
+        CType::Signed(bits) | CType::Unsigned(bits) => *bits >= 32,
+        CType::Float(bits) => *bits == 64,
+        CType::Boolean | CType::Text | CType::Pointer(_) | CType::Nullable(_) | CType::Bytes | CType::List(_) => true,
+        _ => false,
+    }
+}
+
+/// Structs by value go through a C function that `clang` compiles, which
+/// follows the ABI of the target.
+fn needs_shim(boundary: &Boundary) -> bool {
+    matches!(boundary.result, CType::Struct(_)) || boundary.params.iter().any(|p| matches!(p.ty, CType::ByValue(_)))
+}
+
+/// The C name of `ty`, adding to `types` the declarations it needs.
+fn c_name(env: &Env, ty: &CType, types: &mut String, done: &mut Vec<usize>) -> String {
+    match ty {
+        CType::Unit => "void".into(),
+        CType::Signed(bits) => format!("int{bits}_t"),
+        CType::Unsigned(bits) => format!("uint{bits}_t"),
+        CType::Float(32) => "float".into(),
+        CType::Float(_) => "double".into(),
+        CType::Boolean => "int64_t".into(),
+        CType::ByValue(of) => c_name(env, of, types, done),
+        CType::Struct(id) => {
+            if !done.contains(id) {
+                done.push(*id);
+                let mut body = String::new();
+                for (index, field) in env.program.layouts.get(id).cloned().unwrap_or_default().iter().enumerate() {
+                    let (of, count) = match field {
+                        CType::Array(of, count) => (&**of, format!("[{count}]")),
+                        other => (other, String::new()),
+                    };
+                    let name = c_name(env, of, types, done);
+                    body.push_str(&format!(" {name} f{index}{count};"));
+                }
+                let kind = if env.program.unions.contains(id) { "union" } else { "struct" };
+                // Every shim carries the declarations it needs, once.
+                types.push_str(&format!(
+                    "#ifndef RAY_S{id}\n#define RAY_S{id}\ntypedef {kind} {{{body} }} s{id};\n#endif\n"
+                ));
+            }
+            format!("s{id}")
+        }
+        _ => "void *".into(),
+    }
+}
+
+/// The name and source of the function that calls `target` with the values
+/// its arguments point at.
+fn shim(env: &Env, boundary: &Boundary) -> (String, String) {
+    let (mut types, mut done) = (String::new(), Vec::new());
+    let result = c_name(env, &boundary.result, &mut types, &mut done);
+    let taken: Vec<String> = boundary
+        .params
+        .iter()
+        .map(|p| {
+            let name = c_name(env, &p.ty, &mut types, &mut done);
+            // What C changes, it takes the address of.
+            if matches!(p.source, CSource::Out(_)) {
+                "void *".into()
+            } else {
+                name
+            }
+        })
+        .collect();
+    let slots: String = taken.iter().enumerate().map(|(i, t)| format!(", {t} *a{i}")).collect();
+    let values: Vec<String> = (0..taken.len()).map(|i| format!("*a{i}")).collect();
+    let signature = if taken.is_empty() { "void".into() } else { taken.join(", ") };
+    let call = format!("(({result} (*)({signature}))target)({})", values.join(", "));
+    let (out, body) = if boundary.result == CType::Unit {
+        (String::new(), format!("    (void)out;\n    {call};\n"))
+    } else {
+        (format!("    {result} *to = out;\n"), format!("    *to = {call};\n"))
+    };
+    let body = format!("{{\n{out}{body}}}\n");
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&(&types, &slots, &body), &mut hash);
+    let name = format!("ray_shim_{:016x}", std::hash::Hasher::finish(&hash));
+    let source = format!("{types}void {name}(void *target, void *out{slots}) {body}");
+    (name, source)
+}
+
 /// `data.length`: the parameter whose number of items C also takes.
 pub fn length_of(value: &ast::Expr) -> Option<&str> {
     match &value.kind {
@@ -321,7 +410,7 @@ pub fn length_of(value: &ast::Expr) -> Option<&str> {
 
 /// Whether the call fills this parameter, so that Ray code never passes it.
 pub fn hidden(p: &ast::Param) -> bool {
-    p.ty.path == ["UserData"] || p.default.as_ref().is_some_and(|d| length_of(d).is_some())
+    p.name == "..." || p.ty.path == ["UserData"] || p.default.as_ref().is_some_and(|d| length_of(d).is_some())
 }
 
 /// What the C function takes and gives, and the parameters Ray code sees.
@@ -329,6 +418,10 @@ pub struct Boundary {
     pub params: Vec<CParam>,
     pub result: CType,
     pub ray: Vec<(String, Type)>,
+    /// How many parameters come before `...`.
+    pub variadic: Option<u32>,
+    /// The C function that makes the call, for structs by value.
+    pub shim: Option<Box<str>>,
 }
 
 pub fn signature(env: &mut Env, module: usize, f: &ast::Function, address: bool) -> Boundary {
@@ -338,12 +431,23 @@ pub fn signature(env: &mut Env, module: usize, f: &ast::Function, address: bool)
     let mut callbacks = 0;
     let mut data = 0;
     let mut broken = false;
-    for (position, p) in f.params.iter().enumerate() {
+    let mut variadic = None;
+    for p in &f.params {
+        if p.name == "..." {
+            variadic = Some(params.len() as u32);
+            continue;
+        }
+        let position = params.len();
         let place = if p.mutable { Place::Mutable } else { Place::Parameter };
         let ty = c_type(env, module, &p.ty, place);
         // Its error is already said; do not count what is missing.
         broken |= ty.is_none();
         let ty = ty.unwrap_or(CType::Signed(64));
+        if variadic.is_some() && !promoted(&ty) {
+            let help =
+                "after `...` C takes `Signed32`, `Unsigned32`, 64-bit numbers, `Float`, Boolean, Text and pointers";
+            report(env, p.span, "C promotes smaller values after `...`".into(), help);
+        }
         if p.mutable && !broken && holds_union(env, &ty) {
             let help = "C cannot say which member it wrote: use a `Pointer<...>` and `cast` it";
             report(env, p.span, "a C union is only written by Ray".into(), help);
@@ -399,5 +503,17 @@ pub fn signature(env: &mut Env, module: usize, f: &ast::Function, address: bool)
         Some(t) if t.path == ["Unit"] && !t.optional => CType::Unit,
         Some(t) => c_type(env, module, t, Place::Result).unwrap_or(CType::Unit),
     };
-    Boundary { params, result, ray }
+    let mut boundary = Boundary { params, result, ray, variadic, shim: None };
+    if needs_shim(&boundary) && !broken {
+        if variadic.is_some() {
+            let help = "declare it with `Pointer<...>` parameters, or wrap it in C";
+            report(env, f.name_span, "`...` does not mix with structs by value".into(), help);
+            boundary.variadic = None;
+        } else {
+            let (name, source) = shim(env, &boundary);
+            env.program.shims.insert(name.clone(), source);
+            boundary.shim = Some(name.into());
+        }
+    }
+    boundary
 }

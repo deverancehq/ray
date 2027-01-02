@@ -161,6 +161,9 @@ pub struct Program {
     pub layouts: std::collections::BTreeMap<usize, Vec<super::types::CType>>,
     /// The layouts that are C unions: their members all start at offset zero.
     pub unions: std::collections::BTreeSet<usize>,
+    /// C functions the boundary needs, by name: one per signature that passes
+    /// a struct by value.
+    pub shims: std::collections::BTreeMap<String, String>,
     /// Refined type to the function that says whether a value holds it.
     pub refined: std::collections::HashMap<usize, usize>,
     /// Unions written in JSON as the value alone, without `kind`.

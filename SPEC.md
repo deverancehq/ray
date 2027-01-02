@@ -422,6 +422,8 @@ foreign type Shape { kind: Unsigned8, corners: Array<Point, 3>, next: Address? }
 foreign type Display
 ```
 
+- A `foreign type` parameter passes a pointer. `Value<Vector>` passes the struct itself, and a `foreign type` result returns one by value. `clang` builds the calls, so the ABI is the target's.
+- `...` marks where C takes a variable number of arguments: `foreign function formatted(mutable to: Bytes, size: Unsigned64, format: Text, ..., value: Signed32): Signed32 from "c" as "snprintf"`. Declare one function for each list of types. After `...`, numbers are at least 32 bits and floats are `Float`. It does not mix with structs by value.
 - A `foreign type` written as variants is a C union, one variant with one field for each member: `foreign type Clear = Color(channels: Array<Float32, 4>) | Depth(values: Array<Signed32, 2>)`. Ray writes the variant it holds. C memory cannot say which member it has, so a union is never read: `cast` the pointer to the member's type.
 - A `Text` field is a `const char *`. Passed to C, it lives as long as the call. Written with `pointer.write`, the copy belongs to C memory and Ray does not free it.
 - A `foreign type` with fields is laid out as C lays it out (System V, x86-64 and AArch64), with its alignment and padding. Fields are numbers, `Boolean`, `Text`, pointers, other `foreign type`s and `Array<T, count>`, which Ray sees as a `List<T>` that must have exactly `count` items.
@@ -470,7 +472,7 @@ foreign function absolute(address: Address, value: Signed32): Signed32 from addr
 
 ### Not supported
 
-By-value structs, variadic functions, function pointers as struct fields (use the library's user-data or dispatcher entry point), callbacks without user data and more than one callback per function.
+Function pointers as struct fields (use the library's user-data or dispatcher entry point), callbacks without user data and more than one callback per function.
 
 ## Memory
 

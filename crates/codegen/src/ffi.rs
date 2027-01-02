@@ -144,6 +144,7 @@ impl Lowering<'_, '_> {
         (loaded, slot)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn foreign(
         &mut self,
         symbol: &str,
@@ -151,6 +152,8 @@ impl Lowering<'_, '_> {
         args: &[Expr],
         params: &[CParam],
         result: &CType,
+        variadic: Option<u32>,
+        shim: Option<&str>,
         span: Span,
     ) -> String {
         let values = self.arguments(args);
@@ -232,6 +235,13 @@ impl Lowering<'_, '_> {
                     after.push((p.ty.clone(), p.source, buffer.clone()));
                     buffer
                 }
+                (CSource::Value(i), CType::ByValue(of)) => {
+                    let descriptor = self.emitter.c_descriptor(of);
+                    let buffer =
+                        self.runtime("ptr", "ray_c_new", &[("ptr", &descriptor), ("i64", &values[i]), ("ptr", &at)]);
+                    after.push(((**of).clone(), p.source, buffer.clone()));
+                    buffer
+                }
                 (CSource::Value(i), CType::Struct(_)) => {
                     let descriptor = self.emitter.c_descriptor(&p.ty);
                     let buffer =
@@ -255,25 +265,49 @@ impl Lowering<'_, '_> {
                     loaded
                 }
             };
+            if shim.is_some() {
+                // The shim takes the address of each value; a struct already is one.
+                let slot = match p.ty {
+                    CType::ByValue(_) => value,
+                    _ => {
+                        let slot = self.body.alloca();
+                        self.body.line(format!("store {kind} {value}, ptr {slot}"));
+                        slot
+                    }
+                };
+                passed.push(("ptr", slot));
+                continue;
+            }
             types.push(kind);
             passed.push((kind, format!("{extension}{value}")));
         }
-        let (kind, extension) = llvm(result);
-        if !address {
-            self.emitter
-                .module
-                .declare_foreign(symbol, format!("declare {extension}{kind} @{symbol}({})", types.join(", ")));
-        }
-        let list = passed.iter().map(|(t, v)| format!("{t} {v}")).collect::<Vec<_>>().join(", ");
-        let call = format!("call {extension}{kind} {callee}({list})");
-        let returned = if kind == "void" {
-            self.body.line(call);
-            None
-        } else {
-            let value = self.body.value(call);
-            let slot = self.body.alloca();
-            self.body.line(format!("store {kind} {value}, ptr {slot}"));
-            Some(slot)
+        let returned = match shim {
+            Some(shim) => self.through_shim(shim, symbol, &callee, address, &passed, result, &at),
+            None => {
+                let (kind, extension) = llvm(result);
+                // C's `...` is part of the type, both declared and called.
+                if let Some(fixed) = variadic {
+                    types.truncate(fixed as usize - usize::from(address));
+                    types.push("...");
+                }
+                let types = types.join(", ");
+                if !address {
+                    let declaration = format!("declare {extension}{kind} @{symbol}({types})");
+                    self.emitter.module.declare_foreign(symbol, declaration);
+                }
+                let list = passed.iter().map(|(t, v)| format!("{t} {v}")).collect::<Vec<_>>().join(", ");
+                let called = if variadic.is_some() { format!("{kind} ({types})") } else { kind.to_string() };
+                let call = format!("call {extension}{called} {callee}({list})");
+                if kind == "void" {
+                    self.body.line(call);
+                    None
+                } else {
+                    let value = self.body.value(call);
+                    let slot = self.body.alloca();
+                    self.body.line(format!("store {kind} {value}, ptr {slot}"));
+                    Some(slot)
+                }
+            }
         };
         if scoped {
             let id = registration.unwrap_or_default();
@@ -283,7 +317,11 @@ impl Lowering<'_, '_> {
         let out = match returned {
             Some(slot) => {
                 let descriptor = self.emitter.c_descriptor(result);
-                self.runtime("i64", "ray_c_load", &[("ptr", &descriptor), ("ptr", &slot), ("ptr", &at)])
+                let value = self.runtime("i64", "ray_c_load", &[("ptr", &descriptor), ("ptr", &slot), ("ptr", &at)]);
+                if matches!(result, CType::Struct(_)) {
+                    self.runtime("void", "ray_c_free", &[("ptr", &descriptor), ("ptr", &slot)]);
+                }
+                value
             }
             None => "0".into(),
         };
@@ -325,6 +363,38 @@ impl Lowering<'_, '_> {
             }
         }
         self.release_values(&values, args);
+        out
+    }
+
+    /// Calls through the C function `clang` builds for structs by value, and
+    /// gives where it left the result.
+    #[allow(clippy::too_many_arguments)]
+    fn through_shim(
+        &mut self,
+        shim: &str,
+        symbol: &str,
+        callee: &str,
+        address: bool,
+        passed: &[(&str, String)],
+        result: &CType,
+        at: &str,
+    ) -> Option<String> {
+        if !address {
+            self.emitter.module.declare_foreign(symbol, format!("declare void @{symbol}()"));
+        }
+        let out = match result {
+            CType::Unit => None,
+            CType::Struct(_) => {
+                let descriptor = self.emitter.c_descriptor(result);
+                let args = [("ptr", descriptor.as_str()), ("i64", "1"), ("ptr", at)];
+                let address = self.runtime("i64", "ray_c_allocate", &args);
+                Some(self.pointer(&address))
+            }
+            _ => Some(self.body.alloca()),
+        };
+        let mut full = vec![("ptr", callee), ("ptr", out.as_deref().unwrap_or("null"))];
+        full.extend(passed.iter().map(|(t, v)| (*t, v.as_str())));
+        self.runtime("void", shim, &full);
         out
     }
 

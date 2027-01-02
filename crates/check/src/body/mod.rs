@@ -267,6 +267,8 @@ fn foreign(env: &mut Env, id: usize, f: &ast::Function, signature: Signature) {
         .collect();
     let call = node(
         ExprKind::Foreign {
+            variadic: foreign.variadic,
+            shim: foreign.shim,
             symbol: foreign.symbol,
             address: foreign.address,
             args,

@@ -78,6 +78,24 @@ foreign function listen(listener: Retained<(Unsigned32, UserData) => Unit>, data
 
 foreign function emit(value: Unsigned32) from "./libffi_library.so"
 
+foreign type Vector { x: Float32, y: Float32 }
+
+foreign function vectorAdd(a: Value<Vector>, b: Value<Vector>): Vector
+  from "./libffi_library.so" as "vector_add"
+
+foreign function clearFirst(clear: Value<Clear>, scale: Signed32): Float
+  from "./libffi_library.so" as "clear_first"
+
+foreign function formatted(
+  mutable to: Bytes,
+  size: Unsigned64 = to.length,
+  format: Text,
+  ...,
+  a: Signed32,
+  b: Float,
+  c: Text,
+): Signed32 from "c" as "snprintf"
+
 // libc and libm, with nothing built.
 foreign function cosine(value: Float): Float from "m" as "cos"
 
@@ -176,4 +194,13 @@ function main() uses console, ffi {
   raw.cast<Unsigned8>().at(1).write(1)
   console.write("{raw.read()} {raw.address().cast<Unsigned16>().read()}")
   raw.free()
+
+  sum = vectorAdd(a: Vector(x: 1.5, y: 2.0), b: Vector(x: 3.0, y: 4.0))
+  console.write(
+    "{sum.x} {sum.y} {clearFirst(clear: Color(channels: [1.5, 0.0, 0.0, 0.0]), scale: 4)}",
+  )
+
+  mutable line = bytes.zeroed(32)
+  written = formatted(to: mutable line, format: "%d %.1f %s", a: -7, b: 2.5, c: "ok")
+  console.write("{written} {line.slice(0, written).toText() or "?"}")
 }

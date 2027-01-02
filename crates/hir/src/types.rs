@@ -46,6 +46,8 @@ pub enum CType {
     Nullable(Box<CType>),
     /// A fixed array inside a struct.
     Array(Box<CType>, u32),
+    /// `Value<T>`: a struct passed to C by value rather than by pointer.
+    ByValue(Box<CType>),
     /// An array parameter, passed as a pointer to its items.
     List(Box<CType>),
     /// A function pointer valid for the call, and its result.
@@ -71,6 +73,7 @@ impl CType {
             CType::Struct(id) | CType::Opaque(id) => Type::Named(*id),
             CType::Pointer(to) => Type::Pointer(to.clone()),
             CType::Nullable(of) => Type::Optional(Box::new(of.ray())),
+            CType::ByValue(of) => of.ray(),
             CType::Array(item, _) | CType::List(item) => Type::List(Box::new(item.ray())),
             CType::Callback(params, result) => function_of(params, result),
             CType::Retained(params, result) => {
@@ -195,6 +198,7 @@ pub fn c_type_name(program: &Program, ty: &CType) -> String {
         CType::Float(32) => "Float32".into(),
         CType::Nullable(of) => format!("{}?", c_type_name(program, of)),
         CType::Array(item, count) => format!("Array<{}, {count}>", c_type_name(program, item)),
+        CType::ByValue(of) => format!("Value<{}>", c_type_name(program, of)),
         CType::List(item) => format!("List<{}>", c_type_name(program, item)),
         CType::UserData => "UserData".into(),
         other => type_name(program, &other.ray()),

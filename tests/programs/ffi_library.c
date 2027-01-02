@@ -75,3 +75,7 @@ double pass_sum(const struct Pass *pass) {
     if (pass->depth) return pass->clear.depth[0] + pass->clear.depth[1];
     return pass->clear.color[0] + pass->clear.color[3];
 }
+
+struct Vector { float x, y; };
+struct Vector vector_add(struct Vector a, struct Vector b) { return (struct Vector){a.x + b.x, a.y + b.y}; }
+double clear_first(union Clear clear, int32_t scale) { return clear.color[0] * scale; }

@@ -146,6 +146,10 @@ function token(mutable cursor: Cursor, c: Text): Kind fails Failure {
     return try quoted(mutable cursor)
   }
   two = "{c}{peek(cursor, ahead: 1)}"
+  if two == ".." and peek(cursor, ahead: 2) == c {
+    cursor.at = cursor.at + 3
+    return Symbol(mark: "...")
+  }
   if pairs.contains(two) {
     cursor.at = cursor.at + 2
     return Symbol(mark: two)

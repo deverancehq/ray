@@ -579,7 +579,9 @@ fn declare_function<'a>(env: &mut Env<'a>, module: usize, public: bool, f: &'a a
         if let Some(library) = spec.library.as_ref().filter(|l| !env.program.links.contains(l)) {
             env.program.links.push(library.clone());
         }
-        Foreign { symbol, address: spec.library.is_none(), params: boundary.params, result: boundary.result }
+        let address = spec.library.is_none();
+        let (params, result, variadic, shim) = (boundary.params, boundary.result, boundary.variadic, boundary.shim);
+        Foreign { symbol, address, params, result, variadic, shim }
     });
     let native = f.native.then(|| {
         let path = env.input.modules[module].path.join("_");

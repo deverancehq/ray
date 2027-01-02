@@ -5,20 +5,6 @@ error[ffi]: `Node` holds itself, so it has no size
   |              ^^^^
   = help: use a `Pointer<...>` for the inner one
 
-error[ffi]: `Text` cannot cross the foreign boundary here
- --> ffi_types.ray:5:39
-  |
-5 | foreign type Node { next: Node, name: Text }
-  |                                       ^^^^
-  = help: fields are numbers, Boolean, pointers, `foreign type`s and `Array<T, count>`
-
-error[ffi]: `Node` cannot cross the foreign boundary here
- --> ffi_types.ray:7:29
-  |
-7 | foreign function byValue(): Node from "c"
-  |                             ^^^^
-  = help: foreign results are Unit, numbers, Boolean, Text, Text? or pointers
-
 error[ffi]: `Handle` cannot cross the foreign boundary here
  --> ffi_types.ray:9:33
   |
@@ -132,5 +118,5 @@ error[ffi]: `Table` is larger than 2 GiB
    |              ^^^^^
    = help: allocate its items and reach them through a `Pointer<...>`
 
-19 errors; `rayline check --fix` solves 1
+17 errors; `rayline check --fix` solves 1
 for more about an error: `rayline explain ffi`
