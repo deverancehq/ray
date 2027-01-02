@@ -1,0 +1,229 @@
+// A Wayland window written only in Ray: a square in shared memory that moves
+// while W, A, S or D are held. No mouse yet.
+import bytes
+import console
+import environment
+import memory
+import net
+
+WIDTH = 640
+HEIGHT = 400
+
+// Object ids chosen by the client. The display is always 1, and each new one
+// has to be created in this order: the compositor refuses gaps.
+DISPLAY = 1
+REGISTRY = 2
+SYNC = 3
+COMPOSITOR = 4
+SHM = 5
+WM_BASE = 6
+SEAT = 7
+SURFACE = 8
+XDG_SURFACE = 9
+TOPLEVEL = 10
+POOL = 11
+BUFFER = 12
+KEYBOARD = 13
+FRAME = 14
+
+// Linux key codes, which name physical keys whatever the layout.
+KEY_W = 17
+KEY_A = 30
+KEY_S = 31
+KEY_D = 32
+
+SQUARE = 80
+STEP = 6
+
+function request(object: Integer, opcode: Integer, body: Bytes): Bytes {
+  mutable header = bytes.zeroed(8)
+  header.writeUnsigned32(offset: 0, value: object)
+  header.writeUnsigned32(offset: 4, value: (8 + body.length()) * 65536 + opcode)
+  return bytes.join(header, body)
+}
+
+function words(values: List<Integer>): Bytes {
+  mutable data = bytes.zeroed(values.length * 4)
+  for index in range(0, values.length) {
+    data.writeUnsigned32(offset: index * 4, value: values[index])
+  }
+  return data
+}
+
+// A string on the wire: length with its zero, the bytes, padding to four.
+function wireText(text: Text): Bytes {
+  raw = text.toBytes()
+  mutable data = bytes.zeroed(4 + (raw.length() + 4) / 4 * 4)
+  data.writeUnsigned32(offset: 0, value: raw.length() + 1)
+  data.copyFrom(source: raw, from: 0, to: raw.length(), offset: 4)
+  return data
+}
+
+function bind(name: Integer, interface: Text, version: Integer, id: Integer): Bytes {
+  body = bytes.join(words([name]), bytes.join(wireText(interface), words([version, id])))
+  return request(object: REGISTRY, opcode: 0, body: body)
+}
+
+function frame(x: Integer, y: Integer): Bytes {
+  mutable pixels = bytes.zeroed(WIDTH * HEIGHT * 4)
+  for row in range(0, HEIGHT) {
+    shade = row * 160 / HEIGHT
+    pixels.fillUnsigned32(from: row * WIDTH * 4, to: (row + 1) * WIDTH * 4, value: 1710618 + shade)
+  }
+  for row in range(y, y + SQUARE) {
+    start = (row * WIDTH + x) * 4
+    pixels.fillUnsigned32(from: start, to: start + SQUARE * 4, value: 16757575)
+  }
+  return pixels
+}
+
+// One axis of the square after a step, kept inside the window.
+function moved(position: Integer, direction: Integer, limit: Integer): Integer {
+  next = position + direction * STEP
+  if next < 0 {
+    return 0
+  }
+  if next > limit {
+    return limit
+  }
+  return next
+}
+
+function direction(held: Set<Integer>, back: Integer, forward: Integer): Integer {
+  mutable result = 0
+  if held.has(back) {
+    result = result - 1
+  }
+  if held.has(forward) {
+    result = result + 1
+  }
+  return result
+}
+
+// Shows the buffer again and asks to be told when the next frame is due.
+function present(): Bytes {
+  ask = request(object: SURFACE, opcode: 3, body: words([FRAME]))
+  attach = request(object: SURFACE, opcode: 1, body: words([BUFFER, 0, 0]))
+  damage = request(object: SURFACE, opcode: 2, body: words([0, 0, WIDTH, HEIGHT]))
+  commit = request(object: SURFACE, opcode: 6, body: bytes.zeroed(0))
+  return bytes.join(bytes.join(ask, attach), bytes.join(damage, commit))
+}
+
+function show(
+  connection: net.Connection,
+  shared: memory.SharedMemory,
+  descriptor: net.Descriptor,
+) fails net.Error uses console {
+  try connection.send(request(object: DISPLAY, opcode: 1, body: words([REGISTRY])))
+  try connection.send(request(object: DISPLAY, opcode: 0, body: words([SYNC])))
+  mutable pending = bytes.zeroed(0)
+  mutable drawn = false
+  mutable globals: Map<Text, Integer> = {}
+  mutable x = (WIDTH - SQUARE) / 2
+  mutable y = (HEIGHT - SQUARE) / 2
+  mutable held: Set<Integer> = {}
+  // Whether a frame was asked for and has not arrived yet.
+  mutable waiting = false
+  while true {
+    received = try connection.receive(4096)
+    if received.length() == 0 {
+      console.write("the compositor closed the connection")
+      return
+    }
+    pending = bytes.join(pending, received)
+    while pending.length() >= 8 {
+      object = pending.readUnsigned32(0)
+      second = pending.readUnsigned32(4)
+      size = second / 65536
+      opcode = second % 65536
+      if pending.length() < size {
+        break
+      }
+      body = pending.slice(8, size)
+      pending = pending.slice(size, pending.length())
+
+      if object == REGISTRY and opcode == 0 {
+        name = body.readUnsigned32(0)
+        length = body.readUnsigned32(4)
+        interface = body.slice(8, 7 + length).toText() or return
+        globals[interface] = name
+      } else if object == SYNC {
+        // Every global has been announced: bind them, then make the window.
+        wanted = ["wl_compositor", "wl_shm", "xdg_wm_base", "wl_seat"]
+        for index in range(0, wanted.length) {
+          interface = wanted[index]
+          name = globals[interface]
+          id = COMPOSITOR + index
+          try connection.send(bind(name: name, interface: interface, version: 1, id: id))
+        }
+        try connection.send(request(object: COMPOSITOR, opcode: 0, body: words([SURFACE])))
+        try connection.send(
+          request(object: WM_BASE, opcode: 2, body: words([XDG_SURFACE, SURFACE])),
+        )
+        try connection.send(request(object: XDG_SURFACE, opcode: 1, body: words([TOPLEVEL])))
+        try connection.send(request(object: TOPLEVEL, opcode: 2, body: wireText("Ray")))
+        try connection.send(request(object: SURFACE, opcode: 6, body: bytes.zeroed(0)))
+        pool = request(object: SHM, opcode: 0, body: words([POOL, shared.size()]))
+        try connection.sendWithDescriptors(pool, [descriptor])
+        buffer = words([BUFFER, 0, WIDTH, HEIGHT, WIDTH * 4, 1])
+        try connection.send(request(object: POOL, opcode: 0, body: buffer))
+        try connection.send(request(object: SEAT, opcode: 1, body: words([KEYBOARD])))
+      } else if object == WM_BASE and opcode == 0 {
+        try connection.send(request(object: WM_BASE, opcode: 3, body: body))
+      } else if object == XDG_SURFACE and opcode == 0 {
+        try connection.send(request(object: XDG_SURFACE, opcode: 4, body: body))
+        if not drawn {
+          try connection.send(request(object: SURFACE, opcode: 1, body: words([BUFFER, 0, 0])))
+          try connection.send(
+            request(object: SURFACE, opcode: 2, body: words([0, 0, WIDTH, HEIGHT])),
+          )
+          console.write("window shown")
+          drawn = true
+        }
+        try connection.send(request(object: SURFACE, opcode: 6, body: bytes.zeroed(0)))
+      } else if object == KEYBOARD and opcode == 2 {
+        // Focus left: the releases will not arrive.
+        held = {}
+      } else if object == KEYBOARD and opcode == 3 {
+        key = body.readUnsigned32(8)
+        if body.readUnsigned32(12) == 1 {
+          held.add(key)
+        } else {
+          held.remove(key)
+        }
+      } else if object == FRAME {
+        waiting = false
+      } else if object == TOPLEVEL and opcode == 1 {
+        console.write("window closed")
+        return
+      } else if object == DISPLAY and opcode == 0 {
+        length = body.readUnsigned32(8)
+        console.write("protocol error: {body.slice(12, 11 + length).toText()}")
+        return
+      }
+
+      across = direction(held, back: KEY_A, forward: KEY_D)
+      down = direction(held, back: KEY_W, forward: KEY_S)
+      if drawn and not waiting and (across != 0 or down != 0) {
+        x = moved(position: x, direction: across, limit: WIDTH - SQUARE)
+        y = moved(position: y, direction: down, limit: HEIGHT - SQUARE)
+        // shortcut: writes the buffer the compositor may still be reading,
+        // use a second buffer when tearing shows.
+        shared.write(0, frame(x: x, y: y))
+        try connection.send(present())
+        waiting = true
+      }
+    }
+  }
+}
+
+function main() uses environment, network, console {
+  runtime = environment.get("XDG_RUNTIME_DIR") or return
+  display = environment.get("WAYLAND_DISPLAY") or "wayland-0"
+  shared = memory.create(WIDTH * HEIGHT * 4) or error => return console.write(error.message)
+  shared.write(0, frame(x: (WIDTH - SQUARE) / 2, y: (HEIGHT - SQUARE) / 2))
+  descriptor = shared.descriptor() or error => return console.write(error.message)
+  connection = net.connectUnix("{runtime}/{display}", timeout: 3600000)
+    or error => return console.write(error.message)
+  show(connection, shared, descriptor) or error => console.write(error.message)
+}
