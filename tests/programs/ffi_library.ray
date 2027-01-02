@@ -1,6 +1,8 @@
 import bytes
 import console
 import ffi
+import memory
+import net
 
 foreign type Point { x: Signed16, y: Signed16 }
 
@@ -66,6 +68,25 @@ foreign function counterAdd(counter: Pointer<Counter>, n: Integer): Integer
 foreign function counterFree(counter: Pointer<Counter>) from "./libffi_library.so" as "counter_free"
 
 foreign function greeting(which: Integer): Text? from "./libffi_library.so"
+
+foreign function memfdCreate(name: Text, flags: Unsigned32): Signed32 from "c" as "memfd_create"
+
+foreign function writeTo(
+  descriptor: Signed32,
+  data: Bytes,
+  count: Unsigned64 = data.length,
+): Integer from "c" as "write"
+
+foreign function closeNumber(descriptor: Signed32): Signed32 from "c" as "close"
+
+function copiedMemory(): Text uses ffi {
+  number = memfdCreate(name: "keymap", flags: 0)
+  _ = writeTo(descriptor: number, data: bytes.of("layout"))
+  descriptor = ffi.descriptor(number) or error => return error.message
+  _ = closeNumber(number)
+  copied = memory.copy(descriptor, limit: 64) or error => return error.message
+  return copied.toText() or "?"
+}
 
 foreign function each(
   n: Signed32,
@@ -134,11 +155,11 @@ function main() uses console, ffi {
   grow(mutable grown)
   console.write("{grown.kind} {grown.corners} {shape.kind}")
 
-  memory = ffi.allocate<Shape>(2)
-  memory.at(1).write(grown)
-  growAt(memory.at(1))
-  console.write("{memory.at(1).read().kind} {memory.read().kind}")
-  memory.free()
+  cells = ffi.allocate<Shape>(2)
+  cells.at(1).write(grown)
+  growAt(cells.at(1))
+  console.write("{cells.at(1).read().kind} {cells.read().kind}")
+  cells.free()
 
   console.write(
     "{narrowSigned(a: 100, b: 27)} {narrowSigned(a: -100, b: -28)} {narrowUnsigned(a: 255, b: 65000)}",
@@ -241,4 +262,10 @@ function main() uses console, ffi {
   )
   console.write("{got.read()} {got.at(1).read()}")
   got.free()
+
+  console.write(copiedMemory())
+  console.write(match ffi.descriptor(-1) {
+    _: net.Descriptor => "?"
+    error: ffi.Error => error.message
+  })
 }

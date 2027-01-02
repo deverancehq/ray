@@ -1,4 +1,6 @@
-/// A library that could not be loaded.
+import net
+
+/// A library that could not be loaded, or a number that is no descriptor.
 public type Error { message: Text }
 
 /// The address of `name` in a shared library, loaded when first asked for and
@@ -19,3 +21,7 @@ public native function retain<F>(callback: F) uses ffi
 /// `address()` C passes there; without one, give the function it runs, which
 /// captures nothing.
 public native function callback<F>() uses ffi
+
+/// A copy of the descriptor with this number, as a library gave it, to send, map
+/// or `memory.copy`. The number stays open and is still the library's to close.
+public native function descriptor(number: Integer): net.Descriptor fails Error uses ffi

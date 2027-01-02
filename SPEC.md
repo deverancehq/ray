@@ -1107,11 +1107,11 @@ No permission is needed, and no `ffi`: every `read(from, to)` and `write(offset,
 
 Nothing orders what two sides do. A `read` while the other one writes may give a mix of old and new bytes, so take turns over the socket. Tasks may share a `SharedMemory` too, with the same rule.
 
-Reading past the end of a mapped file kills a process (`SIGBUS`), and whoever holds the descriptor could shorten it at any time. So the size is sealed against shrinking, by `create` and, if the sender did not, by `map`, which the sender then cannot undo. What cannot be sealed is refused: ordinary files, sockets, pipes, a `memfd` made without `MFD_ALLOW_SEALING`, and POSIX `shm_open` objects. Huge pages are refused too.
+Reading past the end of a mapped file kills a process (`SIGBUS`), and whoever holds the descriptor could shorten it at any time. So the size is sealed against shrinking, by `create` and, if the sender did not, by `map`, which the sender then cannot undo. `map` refuses what cannot be sealed: ordinary files, sockets, pipes, a `memfd` made without `MFD_ALLOW_SEALING`, and POSIX `shm_open` objects. `memory.copy(descriptor, limit)` gives the `Bytes` of the last two and of any other file in memory that has no name, such as a Wayland keymap. Huge pages are refused too.
 
 `sendWithDescriptors` passes copies of at most 253 descriptors, and needs at least one byte of data, which they travel with. `receiveWithDescriptors` gives a `net.Message { data, descriptors }`: as on any stream, data may arrive in pieces, and the descriptors come with the piece they were sent with. `receive` closes the ones it meets. Descriptors are closed on `process.run`.
 
-A `net.Descriptor` opens nothing by itself: it can only be mapped, sent on a Unix socket or closed. A program cannot make one from a file or a socket, and cannot read, write or connect through one it receives, so a peer cannot hand it what its permissions deny.
+A `net.Descriptor` opens nothing by itself: it can only be mapped, copied, sent on a Unix socket or closed. A program cannot make one from a file or a socket without `ffi`, whose `ffi.descriptor(number)` gives a copy of a descriptor that C holds, and cannot read, write or connect through one it receives, so a peer cannot hand it what its permissions deny.
 
 ## Files by parts
 
