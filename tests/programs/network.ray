@@ -2,38 +2,38 @@
 import bytes
 import channels { Channel, channel }
 import console
-import net
+import network
 
 function shown(data: Bytes): Text {
   return data.toText() or "not text"
 }
 
-function echo(listener: net.Listener) fails net.Error {
+function echo(listener: network.Listener) fails network.Error {
   connection = try listener.accept()
   data = try connection.receive(64)
   try connection.send(data)
 }
 
-function ask(connection: net.Connection, question: Text): Text fails net.Error {
+function ask(connection: network.Connection, question: Text): Text fails network.Error {
   try connection.send(bytes.of(question))
   reply = try connection.receive(64)
   return shown(reply)
 }
 
-function overTcp(port: Integer): Text fails net.Error uses network("127.0.0.1") {
-  connection = try net.connect(host: "127.0.0.1", port: port, timeout: 2000)
+function overTcp(port: Integer): Text fails network.Error uses network("127.0.0.1") {
+  connection = try network.connect(host: "127.0.0.1", port: port, timeout: 2000)
   return try ask(connection, question: "over TCP")
 }
 
-function overUnix(): Text fails net.Error uses network("unix:network.sock") {
-  connection = try net.connectUnix("network.sock")
+function overUnix(): Text fails network.Error uses network("unix:network.sock") {
+  connection = try network.connectUnix("network.sock")
   return try ask(connection, question: "over a Unix socket")
 }
 
-function streams() fails net.Error
+function streams() fails network.Error
   uses console, listen, network("127.0.0.1"), network("unix:network.sock")
 {
-  listener = try net.listen(address: "127.0.0.1", port: 0)
+  listener = try network.listen(address: "127.0.0.1", port: 0)
   port = listener.port()
   parallel {
     try echo(listener)
@@ -41,35 +41,35 @@ function streams() fails net.Error
   }
   console.write(reply)
 
-  local = try net.listenUnix("network.sock")
+  local = try network.listenUnix("network.sock")
   parallel {
     try echo(local)
     answer = try overUnix()
   }
   console.write(answer)
-  match net.listenUnix("network.sock") {
-    _: net.Listener => console.write("took a socket in use")
-    error: net.Error => console.write(error.message)
+  match network.listenUnix("network.sock") {
+    _: network.Listener => console.write("took a socket in use")
+    error: network.Error => console.write(error.message)
   }
   local.close()
   match overUnix() {
     text: Text => console.write(text)
-    error: net.Error => console.write(error.message)
+    error: network.Error => console.write(error.message)
   }
   // The file went with the listener, so the path is free again.
-  _ = try net.listenUnix("network.sock")
+  _ = try network.listenUnix("network.sock")
 }
 
 function elsewhere(path: Text) uses console, network("unix:network.sock") {
-  match net.connectUnix(path) {
-    _: net.Connection => console.write("connected")
-    error: net.Error => console.write(error.message)
+  match network.connectUnix(path) {
+    _: network.Connection => console.write("connected")
+    error: network.Error => console.write(error.message)
   }
 }
 
-function datagrams() fails net.Error uses console, listen, network("127.0.0.1") {
-  server = try net.udpBind(address: "127.0.0.1", port: 0)
-  client = try net.udp(timeout: 2000)
+function datagrams() fails network.Error uses console, listen, network("127.0.0.1") {
+  server = try network.udpBind(address: "127.0.0.1", port: 0)
+  client = try network.udp(timeout: 2000)
   try client.sendTo(bytes.of("ping"), host: "127.0.0.1", port: server.port())
   question = try server.receiveFrom()
   console.write("{shown(question.data)} from {question.host}")
@@ -79,13 +79,13 @@ function datagrams() fails net.Error uses console, listen, network("127.0.0.1") 
 
   try client.sendTo(bytes.of("too long"), host: "127.0.0.1", port: server.port())
   match server.receiveFrom(limit: 3) {
-    _: net.Datagram => console.write("cut short")
-    error: net.Error => console.write(error.message)
+    _: network.Datagram => console.write("cut short")
+    error: network.Error => console.write(error.message)
   }
-  quiet = try net.udp(timeout: 50)
+  quiet = try network.udp(timeout: 50)
   match quiet.receiveFrom() {
-    _: net.Datagram => console.write("something")
-    error: net.Error => console.write(error.message)
+    _: network.Datagram => console.write("something")
+    error: network.Error => console.write(error.message)
   }
 }
 
@@ -108,7 +108,7 @@ function timed() uses console {
 }
 
 // One task reads the connection and sends what arrives into a channel.
-function read(connection: net.Connection, into: Channel<Text>) fails net.Error {
+function read(connection: network.Connection, into: Channel<Text>) fails network.Error {
   while true {
     data = try connection.receive(64)
     if data.length == 0 {
@@ -119,14 +119,14 @@ function read(connection: net.Connection, into: Channel<Text>) fails net.Error {
   into.close()
 }
 
-function talk(listener: net.Listener) fails net.Error {
+function talk(listener: network.Listener) fails network.Error {
   connection = try listener.accept()
   try connection.send(bytes.of("from the reader"))
 }
 
-function funnel() fails net.Error uses console, listen, network("127.0.0.1") {
-  listener = try net.listen(address: "127.0.0.1", port: 0)
-  connection = try net.connect(host: "127.0.0.1", port: listener.port(), timeout: 2000)
+function funnel() fails network.Error uses console, listen, network("127.0.0.1") {
+  listener = try network.listen(address: "127.0.0.1", port: 0)
+  connection = try network.connect(host: "127.0.0.1", port: listener.port(), timeout: 2000)
   messages: Channel<Text> = channel(4)
   parallel {
     try talk(listener)
@@ -137,36 +137,40 @@ function funnel() fails net.Error uses console, listen, network("127.0.0.1") {
 
 type Halt = | Halted
 
-function waitForOne(listener: net.Listener) {
+function waitForOne(listener: network.Listener) {
   match listener.accept() {
-    _: net.Connection => {}
-    _: net.Error => {}
+    _: network.Connection => {}
+    _: network.Error => {}
   }
 }
 
-function waitForDatagram(socket: net.DatagramSocket) {
+function waitForDatagram(socket: network.DatagramSocket) {
   match socket.receiveFrom() {
-    _: net.Datagram => {}
-    _: net.Error => {}
+    _: network.Datagram => {}
+    _: network.Error => {}
   }
 }
 
-function halt(listener: net.Listener) fails Halt {
+function halt(listener: network.Listener) fails Halt {
   listener.close()
   fail Halted
 }
 
-function interrupted() fails net.Error uses console, listen {
-  listener = try net.listen(address: "127.0.0.1", port: 0)
-  socket = try net.udpBind(address: "127.0.0.1", port: 0)
-  other = try net.listen(address: "127.0.0.1", port: 0)
+function interrupted() fails network.Error uses console, listen {
+  listener = try network.listen(address: "127.0.0.1", port: 0)
+  socket = try network.udpBind(address: "127.0.0.1", port: 0)
+  other = try network.listen(address: "127.0.0.1", port: 0)
   match both(listener: listener, socket: socket, other: other) {
     Halted => console.write("interrupted")
     _ => console.write("finished")
   }
 }
 
-function both(listener: net.Listener, socket: net.DatagramSocket, other: net.Listener) fails Halt {
+function both(
+  listener: network.Listener,
+  socket: network.DatagramSocket,
+  other: network.Listener,
+) fails Halt {
   parallel {
     waitForOne(listener)
     waitForDatagram(socket)
@@ -177,18 +181,18 @@ function both(listener: net.Listener, socket: net.DatagramSocket, other: net.Lis
 function main() uses console, listen, network("127.0.0.1"), network("unix:network.sock") {
   match streams() {
     _ => elsewhere("other.sock")
-    error: net.Error => console.write(error.message)
+    error: network.Error => console.write(error.message)
   }
   match datagrams() {
     _ => timed()
-    error: net.Error => console.write(error.message)
+    error: network.Error => console.write(error.message)
   }
   match funnel() {
     _ => {}
-    error: net.Error => console.write(error.message)
+    error: network.Error => console.write(error.message)
   }
   match interrupted() {
     _ => {}
-    error: net.Error => console.write(error.message)
+    error: network.Error => console.write(error.message)
   }
 }

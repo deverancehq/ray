@@ -2,7 +2,7 @@ import bytes
 import console
 import ffi
 import memory
-import net
+import network
 
 foreign type Point { x: Signed16, y: Signed16 }
 
@@ -265,7 +265,7 @@ function main() uses console, ffi {
 
   console.write(copiedMemory())
   console.write(match ffi.descriptor(-1) {
-    _: net.Descriptor => "?"
+    _: network.Descriptor => "?"
     error: ffi.Error => error.message
   })
 }

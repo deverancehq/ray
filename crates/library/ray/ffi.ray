@@ -1,4 +1,4 @@
-import net
+import network
 
 /// A library that could not be loaded, or a number that is no descriptor.
 public type Error { message: Text }
@@ -24,4 +24,4 @@ public native function callback<F>() uses ffi
 
 /// A copy of the descriptor with this number, as a library gave it, to send, map
 /// or `memory.copy`. The number stays open and is still the library's to close.
-public native function descriptor(number: Integer): net.Descriptor fails Error uses ffi
+public native function descriptor(number: Integer): network.Descriptor fails Error uses ffi

@@ -4,12 +4,12 @@
 import bytes
 import console
 import memory
-import net
+import network
 
 FRAMES = 3
 SIZE = 65536
 
-function consume(listener: net.Listener) fails net.Error uses console {
+function consume(listener: network.Listener) fails network.Error uses console {
   connection = try listener.accept()
   message = try connection.receiveWithDescriptors(16)
   match memory.map(message.descriptors[0]) {
@@ -27,9 +27,9 @@ function consume(listener: net.Listener) fails net.Error uses console {
   }
 }
 
-function draw(connection: net.Connection, frame: memory.SharedMemory) fails net.Error {
+function draw(connection: network.Connection, frame: memory.SharedMemory) fails network.Error {
   match frame.descriptor() {
-    descriptor: net.Descriptor => {
+    descriptor: network.Descriptor => {
       for number in range(0, FRAMES) {
         mutable pixels = bytes.zeroed(SIZE)
         pixels.fill(0, SIZE, value: number + 1)
@@ -43,20 +43,20 @@ function draw(connection: net.Connection, frame: memory.SharedMemory) fails net.
         _ = try connection.receive(16)
       }
     }
-    error: memory.Error => fail net.Error(error.message)
+    error: memory.Error => fail network.Error(error.message)
   }
 }
 
-function produce() fails net.Error uses console, network("unix:frames.sock") {
-  connection = try net.connectUnix("frames.sock")
+function produce() fails network.Error uses console, network("unix:frames.sock") {
+  connection = try network.connectUnix("frames.sock")
   match memory.create(SIZE) {
     frame: memory.SharedMemory => try draw(connection, frame)
     error: memory.Error => console.write(error.message)
   }
 }
 
-function run() fails net.Error uses console, listen, network("unix:frames.sock") {
-  listener = try net.listenUnix("frames.sock")
+function run() fails network.Error uses console, listen, network("unix:frames.sock") {
+  listener = try network.listenUnix("frames.sock")
   parallel {
     try consume(listener)
     try produce()
@@ -67,6 +67,6 @@ function run() fails net.Error uses console, listen, network("unix:frames.sock")
 function main() uses console, listen, network("unix:frames.sock") {
   match run() {
     _ => {}
-    error: net.Error => console.write(error.message)
+    error: network.Error => console.write(error.message)
   }
 }

@@ -38,7 +38,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("compression.c", include_str!("../c/compression.c")),
     ("math.c", include_str!("../c/math.c")),
     ("bytes.c", include_str!("../c/bytes.c")),
-    ("net.c", include_str!("../c/net.c")),
+    ("network.c", include_str!("../c/network.c")),
     ("shared.c", include_str!("../c/shared.c")),
     ("zone.c", include_str!("../c/zone.c")),
     ("crypto.c", include_str!("../c/crypto.c")),

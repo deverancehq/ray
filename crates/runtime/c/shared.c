@@ -1,4 +1,4 @@
-/* The `memory` library and descriptor passing of `net`, both Linux only.
+/* The `memory` library and descriptor passing of `network`, both Linux only.
  *
  * No permission guards them, so neither may reach anything else: a program can
  * get a descriptor only from `create`, from a peer it may talk to or from C with
@@ -232,9 +232,9 @@ Val ray_memory_close(Val memory) {
     return 0;
 }
 
-Val ray_net_sendWithDescriptors(Val connection, Val data, Val descriptors, Val *error) {
+Val ray_network_sendWithDescriptors(Val connection, Val data, Val descriptors, Val *error) {
     const char *why = 0;
-    int socket = ray_net_unix(connection, false, &why);
+    int socket = ray_network_unix(connection, false, &why);
     if (socket < 0) return ray_error(why, error);
     const List *list = PTR(List, descriptors);
     const Text *bytes = PTR(Text, data);
@@ -282,10 +282,10 @@ Val ray_net_sendWithDescriptors(Val connection, Val data, Val descriptors, Val *
 }
 
 /* `Message { data, descriptors }` */
-Val ray_net_receiveWithDescriptors(Val connection, int64_t limit, Val *error) {
+Val ray_network_receiveWithDescriptors(Val connection, int64_t limit, Val *error) {
     if (limit < 1 || limit > RECEIVE_LIMIT) return ray_error("the limit must be between 1 and 16 MiB", error);
     const char *why = 0;
-    int socket = ray_net_unix(connection, true, &why);
+    int socket = ray_network_unix(connection, true, &why);
     if (socket < 0) return ray_error(why, error);
     char *data = ray_alloc((size_t)limit);
     union {
@@ -307,12 +307,12 @@ Val ray_net_receiveWithDescriptors(Val connection, int64_t limit, Val *error) {
         }
     }
     /* `closed` while waiting reads as the end of the stream. */
-    if (n == 0 && ray_net_unix(connection, false, &why) < 0) n = -1;
+    if (n == 0 && ray_network_unix(connection, false, &why) < 0) n = -1;
     else if (n < 0) why = failed == EAGAIN ? "timed out" : "could not receive";
     else if (message.msg_flags & MSG_CTRUNC) why = "not every descriptor could be received";
     if (why) {
-        static const RayType handle = { K_HANDLE, "net.Descriptor", 0, 0, 0, 0, 0 };
-        static const RayType list = { K_LIST, "List<net.Descriptor>", &handle, 0, 0, 0, 0 };
+        static const RayType handle = { K_HANDLE, "network.Descriptor", 0, 0, 0, 0, 0 };
+        static const RayType list = { K_LIST, "List<network.Descriptor>", &handle, 0, 0, 0, 0 };
         ray_release(descriptors, &list);
         ray_free(data);
         return ray_error(why, error);
@@ -340,7 +340,7 @@ int64_t ray_memory_writable(Val m) { return (void)m, 0; }
 Val ray_memory_read(Val m, int64_t from, int64_t to, const char *at) { ray_panic(UNSUPPORTED, at); }
 Val ray_memory_write(Val m, int64_t offset, Val data, const char *at) { ray_panic(UNSUPPORTED, at); }
 Val ray_memory_close(Val m) { return (void)m, 0; }
-Val ray_net_sendWithDescriptors(Val c, Val data, Val d, Val *error) { return ray_error(UNSUPPORTED, error); }
-Val ray_net_receiveWithDescriptors(Val c, int64_t limit, Val *error) { return ray_error(UNSUPPORTED, error); }
+Val ray_network_sendWithDescriptors(Val c, Val data, Val d, Val *error) { return ray_error(UNSUPPORTED, error); }
+Val ray_network_receiveWithDescriptors(Val c, int64_t limit, Val *error) { return ray_error(UNSUPPORTED, error); }
 
 #endif
