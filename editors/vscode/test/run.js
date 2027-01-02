@@ -63,9 +63,9 @@ async function grammar() {
   };
   for (const [text, wanted] of Object.entries(expected)) assert.strictEqual(scope(text), wanted, `scope of ${text}`);
   const words = {
-    not: "keyword.operator.logical.ray",
-    and: "keyword.operator.logical.ray",
-    or: "keyword.operator.logical.ray",
+    not: "keyword.control.logical.ray",
+    and: "keyword.control.logical.ray",
+    or: "keyword.control.logical.ray",
     foreign: "storage.modifier.foreign.ray",
     from: "keyword.other.ray",
     suite: "keyword.other.ray",
