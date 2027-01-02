@@ -1,0 +1,8 @@
+{
+  "name": "ray",
+  "version": "0.1.0",
+  "description": "Skills that teach agents to write, test and ship Ray code with the rayline toolchain.",
+  "author": {
+    "name": "deverancehq"
+  }
+}

@@ -115,6 +115,26 @@ fn the_guide_compiles() {
     }
 }
 
+/// So does every `ray` block of the agent skills. Blocks meant to fail are `text`.
+#[test]
+fn the_skills_compile() {
+    let sandbox = Sandbox::new("skills");
+    for skill in std::fs::read_dir(corpus().join("../skills")).expect("skills") {
+        let skill = skill.expect("skill").path();
+        let name = skill.file_name().expect("name").to_string_lossy().into_owned();
+        let text_of = std::fs::read_to_string(skill.join("SKILL.md")).expect("SKILL.md");
+        assert!(text_of.starts_with(&format!("---\nname: {name}\ndescription: ")), "{name}: frontmatter");
+        for (index, block) in text_of.split("```ray\n").skip(1).enumerate() {
+            let source = block.split("\n```").next().expect("block");
+            let file = format!("{name}{index}.ray");
+            sandbox.write(&file, &format!("{source}\n"));
+            let command = if source.contains("function main") { "check" } else { "test" };
+            let output = sandbox.rayline(".", &[command, &file]);
+            assert!(output.status.success(), "{name}: {source}\n{}", text(&output));
+        }
+    }
+}
+
 /// A server goes on after a panic, so what was live has to be given back: the
 /// sandbox counts allocations.
 #[test]

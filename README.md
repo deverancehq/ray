@@ -75,6 +75,13 @@ Or paste this into your coding agent:
 Set up Ray from https://github.com/deverancehq/ray, then read `rayline guide`.
 ```
 
+In Claude Code, the `ray` plugin in this repository adds skills for the language
+(`ray:syntax`, `ray:testing` and others). From a clone:
+
+```bash
+claude --plugin-dir path/to/ray
+```
+
 ## The compiler explains itself
 
 Forget `uses files` and the build stops with the fix:

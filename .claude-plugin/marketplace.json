@@ -1,0 +1,14 @@
+{
+  "name": "ray",
+  "owner": {
+    "name": "deverancehq"
+  },
+  "plugins": [
+    {
+      "name": "ray",
+      "source": "./",
+      "description": "Skills for writing Ray."
+    }
+  ],
+  "description": "Agent skills for the Ray language."
+}
