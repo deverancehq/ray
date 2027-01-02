@@ -20,6 +20,8 @@ fn signature(receiver: &Type, name: &str) -> Option<Method> {
     Some(match (receiver, name) {
         (Type::Pointer(to), _) => match (&**to, name) {
             (CType::Function(_), "release") => (B::Release, vec![], Type::Unit),
+            // The number C hands back as user data.
+            (CType::Function(_), "address") => (B::PointerCast, vec![], Type::Pointer(Box::new(CType::Unit))),
             (CType::Function(_), _) => return None,
             (_, "free") => (B::PointerFree, vec![], Type::Unit),
             // Nothing says how large these are, or what is in them.

@@ -96,6 +96,22 @@ foreign function formatted(
   c: Text,
 ): Signed32 from "c" as "snprintf"
 
+foreign type Hooks { onValue: Address, data: Address, twice: Address }
+
+foreign function runHooks(hooks: Hooks, value: Signed32): Signed32
+  from "./libffi_library.so" as "run_hooks"
+
+foreign function both(
+  first: (Signed32, UserData) => Unit,
+  second: (Signed32, UserData) => Unit,
+  one: UserData,
+  two: UserData,
+) from "./libffi_library.so"
+
+function double(value: Integer): Integer {
+  return value * 2
+}
+
 // libc and libm, with nothing built.
 foreign function cosine(value: Float): Float from "m" as "cos"
 
@@ -203,4 +219,26 @@ function main() uses console, ffi {
   mutable line = bytes.zeroed(32)
   written = formatted(to: mutable line, format: "%d %.1f %s", a: -7, b: 2.5, c: "ok")
   console.write("{written} {line.slice(0, written).toText() or "?"}")
+
+  offset = 100
+  adder = ffi.retain((value: Integer) => value + offset)
+  hooks = Hooks(
+    onValue: ffi.callback<(Signed32, UserData) => Signed32>(),
+    data: adder.address(),
+    twice: ffi.callback<(Signed32) => Signed32>(double),
+  )
+  console.write("{runHooks(hooks, value: 1)} {runHooks(hooks, value: 2)}")
+  adder.release()
+
+  got = ffi.allocate<Integer>(2)
+  both(
+    first: value => {
+      got.write(value + offset)
+    },
+    second: value => {
+      got.at(1).write(value + offset)
+    },
+  )
+  console.write("{got.read()} {got.at(1).read()}")
+  got.free()
 }

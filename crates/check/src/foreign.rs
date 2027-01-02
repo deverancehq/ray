@@ -89,7 +89,7 @@ pub fn c_type(env: &mut Env, module: usize, expr: &TypeExpr, place: Place) -> Op
 
 fn resolve(env: &mut Env, module: usize, expr: &TypeExpr, place: Place) -> Option<CType> {
     if expr.path.is_empty() {
-        let (params, result) = callback(env, module, expr)?;
+        let (params, result) = with_data(env, module, expr)?;
         return Some(CType::Callback(params, result));
     }
     let base = named(env, module, expr, place)?;
@@ -97,7 +97,19 @@ fn resolve(env: &mut Env, module: usize, expr: &TypeExpr, place: Place) -> Optio
 }
 
 /// A callback: its parameters, one of them `UserData`, and its result.
-fn callback(env: &mut Env, module: usize, expr: &TypeExpr) -> Option<(Vec<CType>, Box<CType>)> {
+/// `callback` as a parameter takes it: with the one `UserData` C gives back.
+fn with_data(env: &mut Env, module: usize, expr: &TypeExpr) -> Option<(Vec<CType>, Box<CType>)> {
+    let (params, result) = callback(env, module, expr)?;
+    if params.iter().filter(|p| **p == CType::UserData).count() != 1 {
+        let help = "write it where C passes the data back, or pass `ffi.callback<...>(f)` as an `Address`";
+        report(env, expr.span, "a callback takes exactly one `UserData`".into(), help);
+        return None;
+    }
+    Some((params, result))
+}
+
+/// The parameters and result of a C function type written as `(...) => R`.
+pub fn callback(env: &mut Env, module: usize, expr: &TypeExpr) -> Option<(Vec<CType>, Box<CType>)> {
     if expr.fails.is_some() {
         report(env, expr.span, "a callback cannot fail".into(), "C has no errors to pass on: return a status");
         return None;
@@ -110,15 +122,6 @@ fn callback(env: &mut Env, module: usize, expr: &TypeExpr) -> Option<(Vec<CType>
         c_type(env, module, result, Place::CallbackResult)
     };
     let params: Vec<CType> = params.into_iter().collect::<Option<_>>()?;
-    if params.iter().filter(|p| **p == CType::UserData).count() != 1 {
-        report(
-            env,
-            expr.span,
-            "a callback takes exactly one `UserData`".into(),
-            "write it where C passes the caller's data back, as in `(Signed32, UserData) => Unit`",
-        );
-        return None;
-    }
     Some((params, Box::new(result?)))
 }
 
@@ -193,7 +196,7 @@ fn named(env: &mut Env, module: usize, expr: &TypeExpr, place: Place) -> Option<
                 let help = "write the C signature, as in `Retained<(Signed32, UserData) => Unit>`";
                 return report(env, args[0].span, "`Retained` takes a callback".into(), help);
             }
-            let (params, result) = callback(env, module, &args[0])?;
+            let (params, result) = with_data(env, module, &args[0])?;
             CType::Retained(params, result)
         }
         other => scalar(other)?,
@@ -490,12 +493,12 @@ pub fn signature(env: &mut Env, module: usize, f: &ast::Function, address: bool)
         }
         params.push(CParam { ty, source });
     }
-    if !broken && (callbacks > 1 || callbacks != data) {
+    if !broken && callbacks != data {
         report(
             env,
             f.name_span,
-            "one callback goes with one `UserData` parameter".into(),
-            "a foreign function takes at most one callback, and `data: UserData` where C wants its data",
+            "each callback goes with its own `UserData` parameter".into(),
+            "write one `data: UserData` for each callback, in the order of the callbacks",
         );
     }
     let result = match &f.ret {

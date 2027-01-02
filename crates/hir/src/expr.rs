@@ -56,6 +56,8 @@ pub enum Builtin {
     /// `ffi.retain(function)` and `registration.release()`.
     Retain,
     Release,
+    /// `ffi.callback<F>(f)`: the first argument only carries `F` in its type.
+    CCallback,
 }
 
 /// Where the value of a C parameter comes from.

@@ -159,21 +159,22 @@ impl Lowering<'_, '_> {
         let values = self.arguments(args);
         let at = self.location(span);
         // The number C keeps as user data, and hands back to the trampoline.
-        let mut registration = None;
-        let mut scoped = false;
+        let mut registrations = Vec::new();
+        let mut scoped = Vec::new();
         for p in params {
             let CSource::Value(i) = p.source else { continue };
             match &p.ty {
                 CType::Callback(..) => {
                     let id = self.runtime("i64", "ray_c_retain", &[("i64", &values[i])]);
-                    registration = Some(id);
-                    scoped = true;
+                    scoped.push(id.clone());
+                    registrations.push(id);
                 }
-                CType::Retained(..) => registration = Some(values[i].clone()),
+                CType::Retained(..) => registrations.push(values[i].clone()),
                 _ => {}
             }
         }
         let mut callee = format!("@{symbol}");
+        let mut data = registrations.into_iter();
         let mut passed: Vec<(&str, String)> = Vec::new();
         let mut types = Vec::new();
         // What to free or write back after the call, in order.
@@ -190,7 +191,8 @@ impl Lowering<'_, '_> {
                     continue;
                 }
                 (CSource::UserData, _) => {
-                    let id = registration.clone().unwrap_or_else(|| "0".into());
+                    // Callbacks and their data pair up in the order they are written.
+                    let id = data.next().unwrap_or_else(|| "0".into());
                     self.pointer(&id)
                 }
                 (CSource::Value(_), CType::Callback(taken, given)) => self.trampoline(taken, given, span),
@@ -309,8 +311,7 @@ impl Lowering<'_, '_> {
                 }
             }
         };
-        if scoped {
-            let id = registration.unwrap_or_default();
+        for id in scoped {
             self.runtime("void", "ray_c_release", &[("i64", &id), ("ptr", &at)]);
         }
         // Read before anything is freed: a result may point into a parameter.
@@ -406,8 +407,17 @@ impl Lowering<'_, '_> {
         let mut header = Vec::new();
         let mut code = String::new();
         let mut args = vec!["i64 %closure".to_string()];
-        let data = params.iter().position(|p| *p == CType::UserData).unwrap_or_default();
-        let _ = writeln!(code, "  %outer = alloca ptr\n  %data = ptrtoint ptr %a{data} to i64");
+        let _ = writeln!(code, "  %outer = alloca ptr");
+        match params.iter().position(|p| *p == CType::UserData) {
+            Some(at) => {
+                let _ = writeln!(code, "  %data = ptrtoint ptr %a{at} to i64");
+            }
+            // Per thread, so that C on another one finds no registration.
+            None => {
+                let _ = writeln!(code, "  %data = load i64, ptr {name}.data");
+                self.emitter.module.add_function(&format!("{name}.data = internal thread_local global i64 0\n"));
+            }
+        }
         let _ = writeln!(code, "  %closure = call i64 @ray_c_enter(i64 %data, ptr %outer)");
         for (i, p) in params.iter().enumerate() {
             let (kind, extension) = llvm(p);
@@ -445,6 +455,27 @@ impl Lowering<'_, '_> {
         name
     }
 
+    /// The trampoline of the signature `marker` carries, as an address. One
+    /// without `UserData` runs `function`, registered the first time here.
+    fn callback_address(&mut self, marker: &Type, function: Option<&String>) -> String {
+        let Type::Pointer(to) = marker else { return "0".into() };
+        let CType::Callback(params, result) = &**to else { return "0".into() };
+        let name = self.trampoline(params, result, Span::default());
+        if let Some(function) = function {
+            let registered = format!("{name}.data");
+            let current = self.load(&registered);
+            let missing = self.body.value(format!("icmp eq i64 {current}, 0"));
+            let (register, done) = (self.body.label("register"), self.body.label("registered"));
+            self.body.branch(&missing, &register, &done);
+            self.body.start(&register);
+            let id = self.runtime("i64", "ray_c_retain", &[("i64", function)]);
+            self.body.line(format!("store i64 {id}, ptr {registered}"));
+            self.body.jump(&done);
+            self.body.start(&done);
+        }
+        self.body.value(format!("ptrtoint ptr {name} to i64"))
+    }
+
     /// `pointer.read()` and the other operations on addresses.
     pub fn pointer_builtin(&mut self, e: &Expr, builtin: Builtin, args: &[Expr], values: &[String]) -> String {
         let at = self.location(e.span);
@@ -454,6 +485,7 @@ impl Lowering<'_, '_> {
         };
         match builtin {
             Builtin::PointerCast => values[0].clone(),
+            Builtin::CCallback => self.callback_address(&args[0].ty, values.get(1)),
             Builtin::Retain => self.runtime("i64", "ray_c_retain", &[("i64", &values[0])]),
             Builtin::Release => self.runtime("void", "ray_c_release", &[("i64", &values[0]), ("ptr", &at)]),
             Builtin::PointerFree => {

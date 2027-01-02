@@ -449,7 +449,7 @@ foreign type Display
 
 ### Callbacks
 
-A parameter written as a function type is a C function pointer. It takes exactly one `UserData`, where C passes the caller's pointer back, and the foreign function takes that pointer as a `UserData` parameter. Ray fills both and passes a function without it:
+A parameter written as a function type is a C function pointer. It takes exactly one `UserData`, where C passes the caller's pointer back, and the foreign function takes that pointer as a `UserData` parameter; several callbacks pair with several `UserData` parameters in order. Ray fills both and passes a function without it:
 
 ```ray
 foreign function each(count: Signed32, visit: (Signed32, UserData) => Signed32, data: UserData) from "./libeach.so"
@@ -460,6 +460,7 @@ each(3, index => index * 2)
 - Callback parameters are numbers, `Boolean`, `Text`, `Text?`, pointers and `UserData`; results are `Unit`, numbers, `Boolean` or a pointer that is never null.
 - A callback written this way lasts as long as the call. For one C keeps, write the parameter `Retained<(Unsigned32, UserData) => Unit>`, make a value with `registration = ffi.retain(function)`, pass it, and call `registration.release()` once C can no longer call it.
 - C may call it only on the thread that registered it. A call from any other thread, including one Ray did not create, stops the program before any Ray code runs; so does a call or a release after the release.
+- `ffi.callback<F>()` is the C function of a signature, as an `Address` for a struct field or a parameter. When `F` takes a `UserData`, it runs the registration whose `registration.address()` C passes there. Without one, give it the function to run, as in `ffi.callback<(Signed32) => Signed32>(double)`: it captures nothing and stays registered.
 - A panic inside a callback ends the program: it cannot unwind through C. A task is not cancelled while a callback runs.
 
 ### Loading at run time
@@ -469,10 +470,6 @@ each(3, index => index * 2)
 ```ray
 foreign function absolute(address: Address, value: Signed32): Signed32 from address
 ```
-
-### Not supported
-
-Function pointers as struct fields (use the library's user-data or dispatcher entry point), callbacks without user data and more than one callback per function.
 
 ## Memory
 

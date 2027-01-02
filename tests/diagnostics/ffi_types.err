@@ -33,19 +33,19 @@ error[ffi]: `Decimal` cannot cross the foreign boundary: there is no C type for 
    |                                 ^^^^^^^
    = help: foreign parameters are numbers, Boolean, Text, Bytes, List<T>, pointers, a `foreign type`, callbacks and UserData
 
-error[ffi]: one callback goes with one `UserData` parameter
+error[ffi]: each callback goes with its own `UserData` parameter
   --> ffi_types.ray:17:18
    |
 17 | foreign function twice(
    |                  ^^^^^
-   = help: a foreign function takes at most one callback, and `data: UserData` where C wants its data
+   = help: write one `data: UserData` for each callback, in the order of the callbacks
 
 error[ffi]: a callback takes exactly one `UserData`
   --> ffi_types.ray:23:30
    |
 23 | foreign function lost(visit: (Signed32) => Unit) from "c"
    |                              ^^^^^^^^^^^^^^^^^^
-   = help: write it where C passes the caller's data back, as in `(Signed32, UserData) => Unit`
+   = help: write it where C passes the data back, or pass `ffi.callback<...>(f)` as an `Address`
 
 error[ffi]: a callback cannot fail
   --> ffi_types.ray:25:33

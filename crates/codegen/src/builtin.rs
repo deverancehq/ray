@@ -85,7 +85,8 @@ impl Lowering<'_, '_> {
             | B::PointerAllocate
             | B::PointerCast
             | B::Retain
-            | B::Release => self.pointer_builtin(e, builtin, args, &v),
+            | B::Release
+            | B::CCallback => self.pointer_builtin(e, builtin, args, &v),
             B::ParseJson => {
                 let descriptor = self.emitter.descriptor(&e.ty);
                 let mut full = a.clone();
