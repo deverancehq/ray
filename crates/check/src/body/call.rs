@@ -583,6 +583,13 @@ impl<'a> FnContext<'_, 'a> {
         self.lending = signature.mutable[skipped..].to_vec();
         self.defaults = self.parameter_defaults(function, skipped);
         let mut args = self.inferred(name, &params, &generic.params, &mut bound, args, span, false);
+        if signature.native.as_ref().is_some_and(|n| n.symbol == "ray_state_of") {
+            if let Some(held) = args.first().filter(|held| !crate::types::is_data(self.env, &held.ty)) {
+                let message = format!("a `State` holds data only, not `{}`", self.env.type_name(&held.ty));
+                let help = "keep functions, channels and other states outside it";
+                self.env.report(Diagnostic::error("type", held.span, message).help(help));
+            }
+        }
         args.splice(0..0, receiver);
         let types: Vec<Type> = generic.params.iter().map(|p| bound.get(p).cloned().unwrap_or(Type::Unknown)).collect();
         if types.contains(&Type::Unknown) {

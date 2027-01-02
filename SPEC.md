@@ -502,9 +502,22 @@ parallel {
 
 `jobs.receive(timeout: 500)` waits at most that many milliseconds and gives `none` when nothing arrived; `jobs.closed()` is true once the channel is closed and empty, which tells the two apart.
 
-There is no `poll` or `select`: to wait on several connections, one task reads each and sends what arrives into a shared channel.
+`net.wait(connections, timeout: 16)` waits on several connections and a timer at once. It does not wait on channels: a task reads each source and sends what arrives into a shared channel.
 
 A task waiting on a channel is woken when another task of its group fails. Sending on a closed channel, or every task waiting at once, stops the program. A value cannot hold a channel that could receive it: that cycle would never be freed.
+
+## State
+
+Anonymous functions capture by value. What several of them change lives in a `State<T>`:
+
+```ray
+import state
+
+count = state.of(0)
+button(onClick: () => count.set(count.get() + 1))
+```
+
+Copies of a state are the same state. `T` is data only: no function, and no state, channel or other resource, so nothing can hold itself. A state belongs to the task that made it; using it from another stops the program.
 
 ## Functions that fail, and running at once
 
@@ -860,6 +873,7 @@ The libraries are written in Ray and imported by their bare name, such as `impor
 | `crypto` | `sign(data:, privateKey:)`, `verify(data:, signature:, publicKey:)` (Ed25519); `sharedSecret(privateKey:, publicKey:)` (X25519) | |
 | `crypto` | `signWithPem(data:, privateKey:)`, `verifyWithPem(data:, signature:, publicKey:)`: RSA or ECDSA with SHA-256 | |
 | `channels` | `channel(capacity)`; `send`, `receive(timeout:)`, `close`, `closed` | |
+| `state` | `of(value)`; `get`, `set`; see [State](#state) | |
 | `websockets` | `connect(url, timeout:)`; on a socket `send`, `sendBytes`, `receive`, `close` | `network` to open |
 | `websockets` | `accept(request, handler)`, the reply of an `http.serve` handler | |
 | `sqlite` | `open(path)`; `execute`, `executeWith`, `query`, `queryWith` | `files` to open |

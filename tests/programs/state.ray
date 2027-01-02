@@ -1,0 +1,23 @@
+import console
+import state
+
+type Model { count: Integer, names: List<Text> }
+
+function apply(click: () => Unit) {
+  click()
+  click()
+}
+
+function main() uses console {
+  model = state.of(Model(count: 0, names: []))
+  apply(() => {
+    now = model.get()
+    model.set(Model(count: now.count + 1, names: now.names + ["click"]))
+  })
+  console.write("{model.get().count} {model.get().names}")
+
+  total = state.of(1)
+  same = total
+  same.set(2)
+  console.write(total.get())
+}
