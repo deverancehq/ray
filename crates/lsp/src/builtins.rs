@@ -75,3 +75,20 @@ pub fn location(detail: &str) -> Option<Location> {
     let range = Range { start: Position::new(line, start as u32), end: Position::new(line, end as u32) };
     Some(Location { uri: Url::from_file_path(file()?).ok()?, range })
 }
+
+#[cfg(test)]
+mod tests {
+    use ray_check::builtins::{C_TYPES, FUNCTIONS, METHODS, SCALARS, TYPES};
+
+    #[test]
+    fn everything_built_in_is_described() {
+        let types = TYPES.iter().map(|(name, _)| *name);
+        let types = types.chain(C_TYPES.iter().copied()).chain(SCALARS.iter().map(|(name, _)| *name));
+        let mut wanted: Vec<String> = types.map(|name| format!("type {name}")).collect();
+        wanted.extend(METHODS.iter().flat_map(|(of, names)| names.iter().map(move |n| format!("{of}.{n}"))));
+        wanted.extend(FUNCTIONS.iter().map(|name| format!("function {name}")));
+        wanted.extend(ray_check::PERMISSIONS.iter().map(|name| format!("permission {name}")));
+        let missing: Vec<&String> = wanted.iter().filter(|key| super::find(key).is_none()).collect();
+        assert!(missing.is_empty(), "not in builtins.ray: {missing:?}");
+    }
+}

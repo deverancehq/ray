@@ -1,3 +1,5 @@
+/// Reading from and writing to the terminal.
+
 /// Writes `value` as a line on standard output.
 public function write<T>(value: T) uses console {
   writeText(Text(value))

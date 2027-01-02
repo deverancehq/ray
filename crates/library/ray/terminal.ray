@@ -1,7 +1,12 @@
+/// Keys, size and colours of an interactive terminal.
+
+/// Why the terminal could not be used.
 public type Error { message: Text }
 
+/// Columns and rows of the terminal.
 public type Size { columns: Integer, rows: Integer }
 
+/// A key that was pressed.
 public type Key =
   Character(text: Text)
   | Enter
@@ -33,4 +38,5 @@ public native function readKey(mode: RawMode, timeout: Integer? = none): Key? fa
 /// Restores the terminal now.
 public native function close(mode: RawMode)
 
+/// The size of the terminal now.
 public native function size(): Size fails Error uses console

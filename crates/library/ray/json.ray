@@ -1,3 +1,5 @@
+/// JSON reading and writing.
+
 /// Why a text could not be read as the type asked for with `.json<Type>()`.
 public type Error { message: Text }
 
@@ -11,4 +13,5 @@ public type Value =
   | Array(items: List<Value>)
   | Object(fields: Map<Text, Value>)
 
+/// The value as JSON text.
 public native function encode<T>(value: T): Text

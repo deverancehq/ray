@@ -1,9 +1,12 @@
+/// Instants, durations, dates and time zones.
+
 /// A moment: milliseconds since 1970 in UTC. It has no time zone.
 public type Instant = Integer
 
 /// A length of time, in milliseconds.
 public type Duration = Integer
 
+/// A day of the week.
 public type Weekday = Monday | Tuesday | Wednesday | Thursday | Friday | Saturday | Sunday
 
 /// A date and time as read on a wall.
@@ -18,39 +21,49 @@ public type Calendar {
   weekday: Weekday,
 }
 
+/// Why a time could not be read.
 public type Error { message: Text }
 
+/// The present moment.
 public native function now(): Instant uses clock
 
 /// In the `with` of a test: the clock starts at `at` and only `sleep` moves it.
 public native substitute function fixed(at: Instant) uses clock
 
+/// Waits for `duration`.
 public native function sleep(duration: Duration) uses clock
 
+/// A duration of `count` milliseconds.
 public function milliseconds(count: Integer): Duration {
   return Duration(count)
 }
 
+/// A duration of `count` seconds.
 public function seconds(count: Integer): Duration {
   return Duration(count * 1000)
 }
 
+/// A duration of `count` minutes.
 public function minutes(count: Integer): Duration {
   return Duration(count * 60000)
 }
 
+/// A duration of `count` hours.
 public function hours(count: Integer): Duration {
   return Duration(count * 3600000)
 }
 
+/// A duration of `count` days of 24 hours.
 public function days(count: Integer): Duration {
   return Duration(count * 86400000)
 }
 
+/// `instant` moved forward by `duration`.
 public function add(instant: Instant, duration: Duration): Instant {
   return Instant(Integer(instant) + Integer(duration))
 }
 
+/// `instant` moved back by `duration`.
 public function subtract(instant: Instant, duration: Duration): Instant {
   return Instant(Integer(instant) - Integer(duration))
 }

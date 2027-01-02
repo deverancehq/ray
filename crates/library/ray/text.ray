@@ -1,3 +1,5 @@
+/// Methods of `Text`.
+
 import bytes
 
 /// `fill` added before until the text has `width` characters.
@@ -5,6 +7,7 @@ public function padStart(value: Text, width: Integer, fill: Text): Text {
   return "{padding(value: value, width: width, fill: fill)}{value}"
 }
 
+/// `value` followed by `fill` until it is `width` long.
 public function padEnd(value: Text, width: Integer, fill: Text): Text {
   return "{value}{padding(value: value, width: width, fill: fill)}"
 }
@@ -44,6 +47,7 @@ public function lines(value: Text): List<Text> {
   return result
 }
 
+/// Whether the text is `""`.
 public function isEmpty(value: Text): Boolean {
   return value == ""
 }

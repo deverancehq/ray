@@ -1,3 +1,5 @@
+/// Passing values between tasks.
+
 /// Passes values from one task to another, in order. Copies of a channel are
 /// the same channel.
 public native type Channel<T>

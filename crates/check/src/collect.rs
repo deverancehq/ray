@@ -349,6 +349,10 @@ fn declare_imports(env: &mut Env, index: usize) {
         let top = Span { file: input.modules[found].file, start: 0, end: 0 };
         let symbol =
             env.declare_symbol(&prefix, crate::index::SymbolKind::Module, Some(top), format!("module {prefix}"));
+        let documentation = input.modules[found].ast.doc.clone();
+        if let (Some(id), Some(index)) = (symbol, env.indexing()) {
+            index.symbols[id].documentation = documentation;
+        }
         // The path alone: the braces after it hold other names.
         let start = import.span.start + "import ".len() as u32;
         let written = Span { start, end: start + import.path.join(".").len() as u32, ..import.span };

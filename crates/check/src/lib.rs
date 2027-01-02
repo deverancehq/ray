@@ -1,6 +1,7 @@
 //! Names, types, errors and permissions. Turns syntax into `ray_hir`.
 mod audit;
 mod body;
+pub mod builtins;
 mod collect;
 mod env;
 mod foreign;

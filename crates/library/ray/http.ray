@@ -1,5 +1,8 @@
+/// HTTP clients and servers.
+
 import json
 
+/// What a server answered.
 public type Response { status: Integer, body: Text, headers: Map<Text, Text> }
 
 /// `status` is 0 when there was no answer.
@@ -8,14 +11,15 @@ public type Error { status: Integer, message: Text }
 /// What a server receives. Header names are in lower case.
 public type Request { method: Text, path: Text, query: Text, headers: Map<Text, Text>, body: Text }
 
+/// What a server sends back.
 public type Reply { status: Integer, headers: Map<Text, Text>, body: Text }
 
 /// What a faked request answers. `*` stands for any URL or method.
 public type FakeReply { url: Text, status: Integer, body: Text, method: Text }
 
-/// A reply for `fake`. `*` stands for any URL or method.
 // A function and not field defaults: those would cost every program its
 // incremental build.
+/// A reply for `fake`. `*` stands for any URL or method.
 public function fakeReply(
   url: Text,
   status: Integer = 200,
@@ -29,8 +33,10 @@ public function fakeReply(
 /// connection is opened.
 public native substitute function fake(replies: List<FakeReply>) uses network
 
+/// Requests `url`.
 public native function get(url: Text): Response fails Error uses network
 
+/// Sends `body` to `url`.
 public native function post(url: Text, body: Text): Response fails Error uses network
 
 /// Any method, with headers. `timeout` is in milliseconds. A response body
@@ -77,6 +83,7 @@ public native function receive(stream: Stream, limit: Integer = 65536): Bytes? f
 /// more than `limit` bytes is an error.
 public native function receiveEvent(stream: Stream, limit: Integer = 1_048_576): Event? fails Error
 
+/// Ends the stream.
 public native function close(stream: Stream)
 
 /// The body of a reply that is being sent.
@@ -133,6 +140,7 @@ public function writeEvent(
 /// handler of a server with `streaming: true`.
 public native function receivePart(request: Request, limit: Integer = 65536): Bytes? fails Error
 
+/// A reply with `body` and no headers.
 public function reply(status: Integer, body: Text): Reply {
   return Reply(status: status, headers: {}, body: body)
 }

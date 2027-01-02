@@ -1,6 +1,9 @@
+/// TCP, UDP and Unix sockets.
+
 /// An open TCP connection. It closes by itself when nothing holds it.
 public native type Connection
 
+/// Why a network operation failed.
 public type Error { message: Text }
 
 /// Waits for connections on a TCP port or a Unix socket.
@@ -28,11 +31,13 @@ public native function connect(host: Text, port: Integer, timeout: Integer): Con
 public native function secure(host: Text, port: Integer, timeout: Integer): Connection fails Error
   uses network
 
+/// Sends all of `data`.
 public native function send(connection: Connection, data: Bytes): Unit fails Error
 
 /// At most `limit` bytes; none left when the other side has closed.
 public native function receive(connection: Connection, limit: Integer): Bytes fails Error
 
+/// Closes it now instead of when nothing holds it.
 public native function close(connection: Connection)
 
 /// Waits until one of `connections` has something to receive, which includes the
@@ -63,6 +68,7 @@ public native function accept(listener: Listener): Connection fails Error
 /// The local port; 0 for a Unix socket.
 public native function port(listener: Listener): Integer
 
+/// Closes it now instead of when nothing holds it.
 public native function close(listener: Listener)
 
 /// A UDP socket to send from; it receives what is sent back to it. `timeout`
@@ -87,8 +93,10 @@ public native function sendTo(
 public native function receiveFrom(socket: DatagramSocket, limit: Integer = 65535): Datagram
   fails Error
 
+/// The port the socket is bound to.
 public native function port(socket: DatagramSocket): Integer
 
+/// Closes it now instead of when nothing holds it.
 public native function close(socket: DatagramSocket)
 
 /// Like `send`, over a Unix socket, passing copies of at most 253 descriptors
@@ -104,4 +112,5 @@ public native function sendWithDescriptors(
 /// bytes. `receive` closes any that come. Linux only.
 public native function receiveWithDescriptors(connection: Connection, limit: Integer): Message fails Error
 
+/// Closes it now instead of when nothing holds it.
 public native function close(descriptor: Descriptor)

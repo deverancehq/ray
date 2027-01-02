@@ -1,6 +1,9 @@
+/// Hashes, encryption, signatures and key exchange.
+
 /// The SHA-256 digest, 32 bytes.
 public native function sha256(data: Bytes): Bytes
 
+/// The SHA-512 digest, 64 bytes.
 public native function sha512(data: Bytes): Bytes
 
 /// The HMAC with SHA-256, to sign and verify messages.
@@ -16,6 +19,7 @@ public native function randomBytes(count: Integer): Bytes uses random
 /// A key was not what the operation needs.
 public type Error { message: Text }
 
+/// A public key and the private key it comes from.
 public type KeyPair { publicKey: Bytes, privateKey: Bytes }
 
 /// A new Ed25519 pair, to sign and verify.
@@ -24,6 +28,7 @@ public function signingKeys(): KeyPair fails Error uses random {
   return KeyPair(publicKey: try signingPublicKey(secret), privateKey: secret)
 }
 
+/// The public key of a signing private key.
 public native function signingPublicKey(privateKey: Bytes): Bytes fails Error
 
 /// The Ed25519 signature of `data`.
@@ -42,6 +47,7 @@ public function exchangeKeys(): KeyPair fails Error uses random {
   return KeyPair(publicKey: try exchangePublicKey(secret), privateKey: secret)
 }
 
+/// The public key of an exchange private key.
 public native function exchangePublicKey(privateKey: Bytes): Bytes fails Error
 
 /// The secret both sides get from their private key and the other's public

@@ -1,3 +1,5 @@
+/// Memory shared with other processes.
+
 import network
 
 /// Memory that processes share, made by `create` or `map`. Linux only. Offsets
@@ -6,6 +8,7 @@ import network
 /// nothing holds it.
 public native type SharedMemory
 
+/// Why shared memory could not be used.
 public type Error { message: Text }
 
 /// `size` bytes, all zero, from 1 to 1 TiB. Its size is sealed against shrinking.
@@ -24,8 +27,10 @@ public native function copy(descriptor: network.Descriptor, limit: Integer): Byt
 /// A descriptor of the same memory, to send to another process.
 public native function descriptor(memory: SharedMemory): network.Descriptor fails Error
 
+/// How many bytes it holds.
 public native function size(memory: SharedMemory): Integer
 
+/// Whether it can be written.
 public native function writable(memory: SharedMemory): Boolean
 
 /// A copy of the bytes from `from` up to `to`.

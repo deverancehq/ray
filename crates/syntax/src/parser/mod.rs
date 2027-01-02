@@ -18,7 +18,7 @@ pub struct Parsed {
 }
 
 pub fn parse(file: u32, source: &str) -> Parsed {
-    let empty = ast::Module { imports: Vec::new(), items: Vec::new() };
+    let empty = ast::Module { doc: None, imports: Vec::new(), items: Vec::new() };
     let mut readable = source.to_string();
     let mut unreadable = Vec::new();
     let (tokens, comments) = loop {
@@ -48,6 +48,7 @@ pub fn parse(file: u32, source: &str) -> Parsed {
         errors: Vec::new(),
     };
     let mut module = empty;
+    module.doc = parser.module_doc();
     let mut diagnostics = Vec::new();
     while !parser.at_end() {
         if let Err(d) = parser.top_level(&mut module) {

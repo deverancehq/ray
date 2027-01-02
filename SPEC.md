@@ -541,7 +541,7 @@ import stripe                        // dependency
 
 A package keeps its code in `source/`. An application starts at `source/main.ray`; a library is imported by its name through `source/index.ray`.
 
-A file is a module and `public` marks what it exposes. It is imported either whole, and used through its prefix, or name by name with braces, and used without one; a variant is listed on its own, as `Admin`. A listed name that is not used is an error, and two of the same name cannot be imported: take one of the modules whole. There are no `*` imports, aliases, relative paths, re-exports or default imports.
+A file is a module and `public` marks what it exposes. A `///` block at the top of the file, followed by a blank line, documents the module; editors show it wherever the module is named. It is imported either whole, and used through its prefix, or name by name with braces, and used without one; a variant is listed on its own, as `Admin`. A listed name that is not used is an error, and two of the same name cannot be imported: take one of the modules whole. There are no `*` imports, aliases, relative paths, re-exports or default imports.
 
 ```toml
 # rayline.toml

@@ -97,6 +97,12 @@ impl Env<'_> {
         self.record(at, symbol);
     }
 
+    /// A type the language gives, such as `Integer` or `Pointer`.
+    pub fn record_type_name(&mut self, at: Span, name: &str) {
+        let symbol = self.declare_symbol(name, SymbolKind::Type, None, format!("type {name}"));
+        self.record(at, symbol);
+    }
+
     /// The `shapes` of `shapes.Point`, written at the start of `at`.
     pub fn record_prefix(&mut self, module: usize, prefix: &str, at: Span) {
         let Some(&(ModuleRef::User(target), _)) = self.imports[module].get(prefix) else { return };
@@ -230,14 +236,30 @@ fn function_symbol(env: &mut Env, id: usize, f: &ast::Function, documentation: O
     document(env, symbol, documentation.clone());
     // Parameters are declared here, so that the body and the calls that name
     // them speak of the same one.
-    let types: Vec<Type> = env.signatures[id].params.iter().map(|p| p.1.clone()).collect();
+    let types = env.signatures[id].params.clone();
     let mut listed = Vec::new();
-    for (param, ty) in f.params.iter().zip(types) {
-        let detail = format!("{}: {}", param.name, env.type_name(&ty));
+    for param in &f.params {
+        // What Ray fills in on a foreign function is not in its signature.
+        let detail = match types.iter().find(|(name, _)| *name == param.name) {
+            Some((_, ty)) => format!("{}: {}", param.name, env.type_name(ty)),
+            None => format!("{}: {}", param.name, param.ty.path.join(".")),
+        };
         let parameter = env.declare_symbol(&param.name, SymbolKind::Parameter, Some(param.span), detail);
         document(env, parameter, param.doc.clone());
         if let Some(doc) = &param.doc {
             listed.push(format!("- `{}`: {}", param.name, doc.replace('\n', " ")));
+        }
+    }
+    // `length: Unsigned64 = values.length` is never run, so it is read here.
+    for default in f.params.iter().filter_map(|p| p.default.as_ref()) {
+        let ast::ExprKind::Field { base, name_span, .. } = &default.kind else { continue };
+        let Some(list) = crate::foreign::length_of(default) else { continue };
+        let Some(param) = f.params.iter().find(|p| p.name == list) else { continue };
+        let symbol = env.index.as_ref().and_then(|i| i.find(param.span, SymbolKind::Parameter));
+        env.record(base.span, symbol);
+        if let Some((_, ty)) = types.iter().find(|(name, _)| name == list) {
+            let detail = format!("property {}.length: Integer", env.type_name(ty));
+            env.record_builtin_at(*name_span, SymbolKind::Field, &detail, None);
         }
     }
     if !listed.is_empty() {

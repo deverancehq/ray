@@ -1,3 +1,5 @@
+/// Gzip compression.
+
 /// Compression in the gzip format, with the system's zlib.
 public type Error { message: Text }
 

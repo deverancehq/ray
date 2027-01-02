@@ -387,7 +387,7 @@ fn strip_bodies(module: &Module) -> Module {
             item
         })
         .collect();
-    Module { imports: module.imports.clone(), items }
+    Module { doc: module.doc.clone(), imports: module.imports.clone(), items }
 }
 
 fn parse_module(

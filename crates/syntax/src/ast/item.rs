@@ -6,6 +6,8 @@ pub const MISSING: &str = "?";
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Module {
+    /// The `///` lines at the top of the file, set apart by a blank line.
+    pub doc: Option<String>,
     pub imports: Vec<Import>,
     pub items: Vec<Item>,
 }

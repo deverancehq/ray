@@ -267,7 +267,47 @@ fn explains_and_navigates() {
     let lenses = server.request("textDocument/codeLens", document.clone());
     let titles: Vec<&str> =
         lenses.as_array().expect("lenses").iter().filter_map(|l| l["command"]["title"].as_str()).collect();
-    assert_eq!(titles, ["2 references", "$(play) Run", "$(beaker) Run test"]);
+    assert_eq!(titles, ["2 references", "$(play) Run"]);
+}
+
+#[test]
+fn explains_the_c_types_and_what_a_pointer_does() {
+    let (_sandbox, mut server) = project("lsp-pointers");
+    let text = "import ffi\n\nforeign function fill(values: List<Signed32>, length: Unsigned64 = values.length) from \"c\"\n\nfunction main() uses ffi {\n  one = ffi.allocate<Signed32>()\n  one.write(1)\n  _ = one.cast<Unsigned32>().read()\n  fill([one.read()])\n  one.free()\n}\n";
+    server.change(M, text);
+    // Where the cursor is, what hover says and what the definition lists.
+    let cases = [
+        ("values: Li", "type List", "type List<T>"),
+        ("List<Sig", "type Signed32", "type Signed32"),
+        ("length: Unsig", "type Unsigned64", "type Unsigned64"),
+        ("one.fr", "method Pointer<Signed32>.free()", "Pointer.free()"),
+        ("one.wri", "method Pointer<Signed32>.write(", "Pointer.write(value: T)"),
+        ("one.ca", "method Pointer<Signed32>.cast<T>()", "Pointer.cast<T>(): Pointer<T>"),
+    ];
+    for (before, shown, listed) in cases {
+        let hover = server.at("textDocument/hover", M, text, before, json!({}));
+        let value = hover["contents"]["value"].as_str().unwrap_or_default();
+        assert!(value.contains(shown), "{before}: {hover}");
+        let definition = server.at("textDocument/definition", M, text, before, json!({}));
+        let line = definition["range"]["start"]["line"].as_u64().unwrap_or_else(|| panic!("{before}: {definition}"));
+        let path = definition["uri"].as_str().expect("uri").trim_start_matches("file://");
+        let source = std::fs::read_to_string(path).expect("builtins");
+        assert_eq!(source.lines().nth(line as usize), Some(listed), "{before}");
+    }
+}
+
+#[test]
+fn a_module_is_explained_where_it_is_named() {
+    let (sandbox, mut server) = project("lsp-module-doc");
+    sandbox.write("source/notes.ray", "/// Keeps notes.\n\n/// One of them.\npublic type Note = Text\n");
+    let text = "import files\nimport source.notes\n\nfunction main() uses files {\n  note: notes.Note = \"a\"\n  _ = files.exists(note)\n}\n";
+    server.change(M, text);
+    for (before, shown) in
+        [("import fi", "Files and directories."), ("_ = fi", "Files and directories."), ("note: no", "Keeps notes.")]
+    {
+        let hover = server.at("textDocument/hover", M, text, before, json!({}));
+        assert!(hover["contents"]["value"].as_str().unwrap_or_default().contains(shown), "{before}: {hover}");
+    }
 }
 
 #[test]

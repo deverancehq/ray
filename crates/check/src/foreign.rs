@@ -19,18 +19,7 @@ pub enum Place {
 
 /// Names that only exist at the C boundary.
 pub fn scalar(name: &str) -> Option<CType> {
-    Some(match name {
-        "Signed8" => CType::Signed(8),
-        "Signed16" => CType::Signed(16),
-        "Signed32" => CType::Signed(32),
-        "Signed64" => CType::Signed(64),
-        "Unsigned8" => CType::Unsigned(8),
-        "Unsigned16" => CType::Unsigned(16),
-        "Unsigned32" => CType::Unsigned(32),
-        "Unsigned64" => CType::Unsigned(64),
-        "Float32" => CType::Float(32),
-        _ => return None,
-    })
+    crate::builtins::SCALARS.iter().find(|(scalar, _)| *scalar == name).map(|(_, ty)| ty.clone())
 }
 
 fn report(env: &mut Env, span: Span, message: String, help: &str) -> Option<CType> {
@@ -117,6 +106,7 @@ pub fn callback(env: &mut Env, module: usize, expr: &TypeExpr) -> Option<(Vec<CT
     let (result, params) = expr.args.split_last()?;
     let params: Vec<Option<CType>> = params.iter().map(|p| c_type(env, module, p, Place::CallbackParameter)).collect();
     let result = if result.path == ["Unit"] && !result.optional {
+        env.record_type_name(types::written(result), "Unit");
         Some(CType::Unit)
     } else {
         c_type(env, module, result, Place::CallbackResult)
@@ -155,6 +145,7 @@ fn named(env: &mut Env, module: usize, expr: &TypeExpr, place: Place) -> Option<
         let message = format!("`{name}` cannot cross the foreign boundary: there is no C type for it");
         return report(env, expr.span, message, help_for(place));
     };
+    env.record_type_name(types::written(expr), &name);
     if args.len() != arity {
         return report(env, expr.span, format!("`{name}` takes {arity} type parameters"), "see `Pointer<T>`");
     }
@@ -503,7 +494,10 @@ pub fn signature(env: &mut Env, module: usize, f: &ast::Function, address: bool)
     }
     let result = match &f.ret {
         None => CType::Unit,
-        Some(t) if t.path == ["Unit"] && !t.optional => CType::Unit,
+        Some(t) if t.path == ["Unit"] && !t.optional => {
+            env.record_type_name(types::written(t), "Unit");
+            CType::Unit
+        }
         Some(t) => c_type(env, module, t, Place::Result).unwrap_or(CType::Unit),
     };
     let mut boundary = Boundary { params, result, ray, variadic, shim: None };

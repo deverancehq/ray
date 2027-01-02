@@ -138,6 +138,25 @@ impl Parser<'_> {
         };
         self.error("invalid declaration").help(help)
     }
+    /// A leading `///` block that no declaration touches documents the module.
+    pub(super) fn module_doc(&self) -> Option<String> {
+        let mut lines = Vec::new();
+        let mut end = 0;
+        for c in self.comments {
+            let gap = &self.source[end..c.span.start as usize];
+            let apart = !gap.trim().is_empty() || gap.matches('\n').count() > usize::from(!lines.is_empty());
+            if apart || !c.text.starts_with("///") {
+                break;
+            }
+            let body = &c.text[3..];
+            lines.push(body.strip_prefix(' ').unwrap_or(body));
+            end = c.span.end as usize;
+        }
+        // Without the blank line it belongs to what follows.
+        let blank = self.source[end..].split('\n').nth(1).is_some_and(|line| line.trim().is_empty());
+        (!lines.is_empty() && blank).then(|| lines.join("\n"))
+    }
+
 
     fn doc_before(&self, start: u32) -> Option<String> {
         let mut lines = Vec::new();

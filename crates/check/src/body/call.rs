@@ -69,7 +69,15 @@ impl<'a> FnContext<'_, 'a> {
                     let path = [prefix, name.clone()];
                     self.user_call(&path, args, *name_span, span)
                 }
-                None if name == "pop" && args.is_empty() && self.may_be_collection(base) => self.pop(base, span),
+                None if name == "pop" && args.is_empty() && self.may_be_collection(base) => {
+                    let popped = self.pop(base, span);
+                    if let (true, Type::Optional(item)) = (self.env.index.is_some(), &popped.ty) {
+                        let item = self.env.type_name(item);
+                        let detail = format!("method List<{item}>.pop(): {item}?");
+                        self.env.record_builtin_at(*name_span, SymbolKind::Method, &detail, None);
+                    }
+                    popped
+                }
                 None => {
                     let receiver = self.receiver(base);
                     // A record field holding a function.

@@ -1,10 +1,14 @@
+/// WebSocket connections.
+
 import http { Reply, Request, reply }
 
 /// An open WebSocket. It closes by itself when nothing holds it.
 public native type Socket
 
+/// Why a WebSocket operation failed.
 public type Error { message: Text }
 
+/// One message, text or binary.
 public type Message = TextMessage(text: Text) | BinaryMessage(data: Bytes)
 
 /// Connects to a `ws://` or `wss://` address. `timeout` is in milliseconds, to
@@ -12,6 +16,7 @@ public type Message = TextMessage(text: Text) | BinaryMessage(data: Bytes)
 public native function connect(url: Text, timeout: Integer = 30000): Socket fails Error
   uses network
 
+/// Sends a text message.
 public native function send(socket: Socket, message: Text): Unit fails Error
 
 /// Sends a binary message.
@@ -20,6 +25,7 @@ public native function sendBytes(socket: Socket, data: Bytes): Unit fails Error
 /// The next message, waiting for it; `none` once either side has closed.
 public native function receive(socket: Socket): Message? fails Error
 
+/// Closes the connection.
 public native function close(socket: Socket)
 
 /// The reply of an `http.serve` handler that turns the request into a

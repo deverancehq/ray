@@ -200,6 +200,7 @@ fn c_boundary(env: &mut Env, module: usize, expr: &TypeExpr, name: &str) -> Opti
     {
         return None;
     }
+    env.record_type_name(written(expr), name);
     if let Some(found) = scalar {
         let ray = if matches!(found.ray(), Type::Float) { "Float" } else { "Integer" };
         let message = format!("`{name}` only exists at the C boundary");
@@ -259,18 +260,11 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
         env.record(written(expr), symbol);
         return bound;
     }
-    let builtin = match name.as_str() {
-        "List" | "Set" => Some(1),
-        "Map" => Some(2),
-        "Integer" | "Decimal" | "Float" | "Boolean" | "Text" | "Bytes" | "Unit" | "Never" => Some(0),
-        _ => None,
-    };
+    let builtin = crate::builtins::TYPES.iter().find(|(known, _)| *known == name).map(|&(_, arity)| arity);
     // Named before its arguments are checked, so that it is explained while
     // they are still being written.
     if builtin.is_some() {
-        let detail = format!("type {name}");
-        let symbol = env.declare_symbol(&name, SymbolKind::Type, None, detail);
-        env.record(written(expr), symbol);
+        env.record_type_name(written(expr), &name);
     }
     if let Some(arity) = builtin.filter(|a| *a != args.len()) {
         env.report(Diagnostic::error("type", expr.span, format!("`{name}` takes {arity} type parameters")));
@@ -330,7 +324,7 @@ fn resolve_base(env: &mut Env, module: usize, expr: &TypeExpr) -> Type {
                 };
                 let written = Span { end: expr.span.start + name.len() as u32, ..expr.span };
                 let scope = &env.scopes[module];
-                let builtins = ["Text", "Integer", "Decimal", "Float", "Boolean", "List", "Map", "Set"];
+                let builtins = crate::builtins::TYPES.iter().map(|(name, _)| *name);
                 let known: Vec<&str> =
                     scope.types.keys().chain(env.prelude.types.keys()).map(String::as_str).chain(builtins).collect();
                 let prefix = expr.path.first().filter(|_| expr.path.len() == 2);

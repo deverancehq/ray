@@ -1,9 +1,12 @@
+/// Random numbers and choices.
+
 /// Both ends included.
 public native function integer(minimum: Integer, maximum: Integer): Integer uses random
 
 /// From 0 up to, not including, 1.
 public native function float(): Float uses random
 
+/// `true` or `false`, with equal chance.
 public function boolean(): Boolean uses random {
   return integer(minimum: 0, maximum: 1) == 1
 }

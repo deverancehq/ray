@@ -24,6 +24,52 @@ type Unit
 /// A type with no values.
 type Never
 
+/// A pointer to C memory that holds a `T`.
+type Pointer<T>
+/// A C pointer to something Ray knows nothing about.
+type Address
+/// A fixed number of items inside a `foreign type`.
+type Array<T, N>
+/// A `foreign type` passed to C by value.
+type Value<T>
+/// A callback C keeps and may call later.
+type Retained<F>
+/// The number C hands back to a callback.
+type UserData
+/// A C integer of 8 bits with sign.
+type Signed8
+/// A C integer of 16 bits with sign.
+type Signed16
+/// A C integer of 32 bits with sign.
+type Signed32
+/// A C integer of 64 bits with sign.
+type Signed64
+/// A C integer of 8 bits without sign.
+type Unsigned8
+/// A C integer of 16 bits without sign.
+type Unsigned16
+/// A C integer of 32 bits without sign.
+type Unsigned32
+/// A C integer of 64 bits without sign.
+type Unsigned64
+/// A C `float`.
+type Float32
+
+/// What the pointer leads to.
+Pointer.read(): T
+/// Writes `value` where the pointer leads.
+Pointer.write(value: T)
+/// The pointer `index` items further on.
+Pointer.at(index: Integer): Pointer<T>
+/// Gives the memory back.
+Pointer.free()
+/// Lets go of a retained callback.
+Pointer.release()
+/// The same address, as one of unknown contents.
+Pointer.address(): Address
+/// The same address, read as a `T`. Nothing is checked.
+Pointer.cast<T>(): Pointer<T>
+
 /// The integers from `start` up to, not including, `end`.
 function range(start: Integer, end: Integer): List<Integer>
 
@@ -96,6 +142,14 @@ List.contains(item: T): Boolean
 List.join(separator: Text): Text
 /// Puts the items in order.
 List.sort()
+/// Whether there are no items.
+List.empty: Boolean
+/// Puts `item` at `index`, moving the rest on.
+List.insert(index: Integer, item: T)
+/// Takes out the item at `index`.
+List.removeAt(index: Integer)
+/// Takes every item out.
+List.clear()
 
 /// How many keys there are.
 Map.length: Integer
@@ -109,6 +163,10 @@ Map.keys(): List<K>
 Map.values(): List<V>
 /// Takes `key` and its value out.
 Map.remove(key: K)
+/// Whether there are no keys.
+Map.empty: Boolean
+/// Takes every key out.
+Map.clear()
 
 /// The number as text.
 Integer.toString(): Text
@@ -129,3 +187,10 @@ Set.has(item: T): Boolean
 Set.remove(item: T)
 /// Every item, in order.
 Set.items(): List<T>
+/// Whether there are no items.
+Set.empty: Boolean
+/// Takes every item out.
+Set.clear()
+
+/// A copy of a record where the named fields change.
+Record.with(field: value)

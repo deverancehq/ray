@@ -1,3 +1,5 @@
+/// Operations on the bits of an `Integer`.
+
 /// Bits set in both numbers.
 public native function both(first: Integer, second: Integer): Integer
 
@@ -7,6 +9,7 @@ public native function either(first: Integer, second: Integer): Integer
 /// Bits set in exactly one of the numbers.
 public native function differ(first: Integer, second: Integer): Integer
 
+/// Every bit of `value`, flipped.
 public native function invert(value: Integer): Integer
 
 /// `places` from 0 to 63.

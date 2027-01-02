@@ -1,3 +1,5 @@
+/// Raw bytes: building, reading, writing and converting them.
+
 /// The bytes of a text, in UTF-8.
 public native function of(text: Text): Bytes
 
@@ -7,11 +9,13 @@ public native function fromList(values: List<Integer>): Bytes?
 /// Reads pairs of hexadecimal digits.
 public native function fromHex(digits: Text): Bytes?
 
+/// The bytes in hexadecimal, two digits each.
 public native function toHex(data: Bytes): Text
 
 /// `none` when the bytes are not valid UTF-8.
 public native function toText(data: Bytes): Text?
 
+/// How many bytes there are.
 public native function length(data: Bytes): Integer
 
 /// The byte at `position`, from 0 to 255.
@@ -20,6 +24,7 @@ public native function at(data: Bytes, position: Integer): Integer?
 /// Bytes from position `from` up to `to`, clamped to the data.
 public native function slice(data: Bytes, from: Integer, to: Integer): Bytes
 
+/// `first` followed by `second`.
 public native function join(first: Bytes, second: Bytes): Bytes
 
 // Buffers: the calls below change a `mutable` variable in place, and copy it
@@ -77,12 +82,16 @@ public native function readSigned64(data: Bytes, offset: Integer): Integer
 /// Stops the program when `value` does not fit.
 public native function writeSigned64(mutable data: Bytes, offset: Integer, value: Integer)
 
+/// The 32-bit floating point number at `offset`.
 public native function readFloat32(data: Bytes, offset: Integer): Float
 
+/// Writes `value` at `offset` as 32 bits.
 public native function writeFloat32(mutable data: Bytes, offset: Integer, value: Float)
 
+/// The 64-bit floating point number at `offset`.
 public native function readFloat64(data: Bytes, offset: Integer): Float
 
+/// Writes `value` at `offset` as 64 bits.
 public native function writeFloat64(mutable data: Bytes, offset: Integer, value: Float)
 
 /// Sets the bytes from `from` up to `to` to `value`, from 0 to 255.

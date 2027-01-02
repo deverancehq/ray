@@ -1,13 +1,18 @@
+/// Messages with a level: information, warnings and errors.
+
 import console
 
+/// Writes `message` after `info: `.
 public function info(message: Text) uses console {
   console.write("info: {message}")
 }
 
+/// Writes `message` to standard error as a warning.
 public function warning(message: Text) uses console {
   console.warn(message)
 }
 
+/// Writes `message` to standard error as an error.
 public function error(message: Text) uses console {
   console.error(message)
 }

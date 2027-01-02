@@ -1,3 +1,5 @@
+/// The fields of a record, at run time.
+
 /// One field of a record, as its declaration says it. It is written out by the
 /// compiler: nothing is looked up while the program runs.
 public type Field {

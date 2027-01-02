@@ -1,5 +1,9 @@
+/// Running other programs and ending this one.
+
+/// How a program ended and what it wrote.
 public type Result { status: Integer, output: Text, errors: Text }
 
+/// Why a program could not be run or talked to.
 public type Error { message: Text }
 
 /// Runs a program directly, without a shell, and collects what it writes.
@@ -8,6 +12,7 @@ public native function run(program: Text, arguments: List<Text> = []): Result fa
 /// What the program was started with.
 public native function arguments(): List<Text> uses process
 
+/// Ends the program at once with `status`.
 public native function exit(status: Integer): Never uses process
 
 /// A running program. Its streams are pipes. When nothing holds it, it is
@@ -20,6 +25,7 @@ public native function start(program: Text, arguments: List<Text> = []): Child f
 /// Writes to its standard input, waiting while it does not read.
 public native function writeChunk(child: Child, data: Bytes): Unit fails Error
 
+/// Writes `line` and a newline to the standard input of the child.
 public native function writeLine(child: Child, line: Text): Unit fails Error
 
 /// Ends its standard input.
@@ -33,6 +39,7 @@ public native function readChunk(
   timeout: Integer? = none,
 ): Bytes? fails Error
 
+/// The next bytes of standard error; `none` at the end.
 public native function readErrorChunk(
   child: Child,
   limit: Integer = 65536,
@@ -46,6 +53,7 @@ public native function readLine(
   timeout: Integer? = none,
 ): Text? fails Error
 
+/// The next line of standard error without its ending; `none` at the end.
 public native function readErrorLine(
   child: Child,
   limit: Integer = 16777216,

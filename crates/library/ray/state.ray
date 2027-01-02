@@ -1,3 +1,5 @@
+/// A value that several parts of a program change.
+
 /// A value that changes while several parts of a program hold it, such as what a
 /// click updates. Copies of a state are the same state. It belongs to the task
 /// that made it.

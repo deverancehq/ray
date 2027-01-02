@@ -1,3 +1,5 @@
+/// Joining and taking apart file paths, as text.
+
 /// `second` inside `first`; an absolute `second` stands alone.
 public function join(first: Text, second: Text): Text {
   if second.startsWith("/") or first == "" {
@@ -36,6 +38,7 @@ public function extension(path: Text): Text? {
   return parts[parts.length - 1]
 }
 
+/// Whether the path starts at the root.
 public function isAbsolute(path: Text): Boolean {
   return path.startsWith("/")
 }

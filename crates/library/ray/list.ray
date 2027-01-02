@@ -1,3 +1,5 @@
+/// Methods of `List`, `Map` and `Set`.
+
 /// A new list with `transform` applied to every item.
 public function map<T, U, E>(items: List<T>, transform: (T) => U fails E): List<U> fails E {
   mutable result: List<U> = []
@@ -28,6 +30,7 @@ public function find<T, E>(items: List<T>, matches: (T) => Boolean fails E): T? 
   return none
 }
 
+/// Whether some item matches.
 public function any<T, E>(items: List<T>, matches: (T) => Boolean fails E): Boolean fails E {
   for item in items {
     if try matches(item) {
@@ -37,6 +40,7 @@ public function any<T, E>(items: List<T>, matches: (T) => Boolean fails E): Bool
   return false
 }
 
+/// Whether every item matches.
 public function all<T, E>(items: List<T>, matches: (T) => Boolean fails E): Boolean fails E {
   for item in items {
     if not (try matches(item)) {
@@ -46,6 +50,7 @@ public function all<T, E>(items: List<T>, matches: (T) => Boolean fails E): Bool
   return true
 }
 
+/// How many items match.
 public function count<T, E>(items: List<T>, matches: (T) => Boolean fails E): Integer fails E {
   mutable total = 0
   for item in items {
@@ -74,6 +79,7 @@ public function first<T>(items: List<T>): T? {
   return items.get(0)
 }
 
+/// A new list in the opposite order.
 public function reverse<T>(items: List<T>): List<T> {
   mutable result: List<T> = []
   for i in range(1, items.length + 1) {
@@ -93,6 +99,7 @@ public function slice<T>(items: List<T>, from: Integer, to: Integer): List<T> {
   return result
 }
 
+/// Where `item` first is, or `none`.
 public function indexOf<T>(items: List<T>, item: T): Integer? {
   for i in range(0, items.length) {
     if items[i] == item {
@@ -143,11 +150,13 @@ public function sumIntegers(items: List<Integer>): Integer {
   return items.reduce(initial: 0, combine: (total, item) => total + item)
 }
 
+/// The sum of the items.
 public function sumDecimals(items: List<Decimal>): Decimal {
   zero: Decimal = 0.0
   return items.reduce(initial: zero, combine: (total, item) => total + item)
 }
 
+/// The sum of the items.
 public function sumFloats(items: List<Float>): Float {
   zero: Float = 0.0
   return items.reduce(initial: zero, combine: (total, item) => total + item)
@@ -185,6 +194,7 @@ public function max<T: Ordered>(items: List<T>): T? {
   return best
 }
 
+/// A new list from largest to smallest.
 public function sortDescending<T: Ordered>(items: List<T>): List<T> {
   return items.sort().reverse()
 }
@@ -200,6 +210,7 @@ public function flatten<T>(items: List<List<T>>): List<T> {
   return result
 }
 
+/// The lists `transform` gives for each item, one after another.
 public function flatMap<T, U, E>(items: List<T>, transform: (T) => List<U> fails E): List<U> fails E {
   mutable result: List<U> = []
   for item in items {
@@ -235,6 +246,7 @@ public function groupBy<T, K, E>(items: List<T>, key: (T) => K fails E): Map<K, 
   return groups
 }
 
+/// The items that match, and the rest.
 public function partition<T, E>(items: List<T>, matches: (T) => Boolean fails E): Partition<T> fails E {
   mutable matching: List<T> = []
   mutable rest: List<T> = []
@@ -327,6 +339,7 @@ public function merge<K, V>(entries: Map<K, V>, other: Map<K, V>): Map<K, V> {
   return result
 }
 
+/// The items of either set.
 public function union<T>(items: Set<T>, other: Set<T>): Set<T> {
   mutable result = items
   for item in other {
@@ -335,6 +348,7 @@ public function union<T>(items: Set<T>, other: Set<T>): Set<T> {
   return result
 }
 
+/// The items of both sets.
 public function intersection<T>(items: Set<T>, other: Set<T>): Set<T> {
   mutable result: Set<T> = {}
   for item in items {

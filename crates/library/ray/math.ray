@@ -1,5 +1,9 @@
+/// Numbers: limits, rounding, powers and trigonometry.
+
+/// The ratio of a circle to its diameter.
 public pi: Float = 3.141592653589793
 
+/// The smaller of the two.
 public function minimum<T: Ordered>(first: T, second: T): T {
   if second < first {
     return second
@@ -7,6 +11,7 @@ public function minimum<T: Ordered>(first: T, second: T): T {
   return first
 }
 
+/// The larger of the two.
 public function maximum<T: Ordered>(first: T, second: T): T {
   if second > first {
     return second
@@ -19,6 +24,7 @@ public function clamp<T: Ordered>(value: T, lowest: T, highest: T): T {
   return minimum(first: maximum(first: value, second: lowest), second: highest)
 }
 
+/// The value without its sign.
 public function absolute<T: Number>(value: T): T {
   zero = value - value
   if value < zero {
@@ -36,24 +42,32 @@ public function sum<T: Number>(values: List<T>, start: T): T {
   return total
 }
 
+/// The square root.
 public native function squareRoot(value: Float): Float
 
+/// `base` raised to `exponent`.
 public native function power(base: Float, exponent: Float): Float
 
 /// The natural logarithm.
 public native function logarithm(value: Float): Float
 
+/// e raised to `value`.
 public native function exponential(value: Float): Float
 
 /// Angles are in radians.
 public native function sine(angle: Float): Float
 
+/// The cosine of an angle in radians.
 public native function cosine(angle: Float): Float
 
+/// The tangent of an angle in radians.
 public native function tangent(angle: Float): Float
 
+/// The largest integer not above `value`.
 public native function floor(value: Float): Integer
 
+/// The smallest integer not below `value`.
 public native function ceiling(value: Float): Integer
 
+/// The nearest integer; halves go away from zero.
 public native function round(value: Float): Integer

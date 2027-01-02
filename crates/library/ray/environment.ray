@@ -1,3 +1,6 @@
+/// Environment variables.
+
+/// The value of the variable, or `none` if it is not set.
 public native function get(name: Text): Text? uses environment
 
 /// In the `with` of a test: the only variables there are.

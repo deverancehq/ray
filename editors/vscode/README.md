@@ -9,7 +9,7 @@ cargo install --locked --path crates/toolchain
 ```
 
 ```bash
-cd editors/vscode && npm install && npm run package && code --install-extension ray-0.1.0.vsix
+cd editors/vscode && npm install && npm run package && code --install-extension ray-*.vsix
 ```
 
 `rayline.path` sets the executable when it is not on `PATH` or in `~/.cargo/bin`.

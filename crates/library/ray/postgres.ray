@@ -1,3 +1,5 @@
+/// PostgreSQL databases.
+
 /// An open connection to PostgreSQL. It closes when nothing holds it.
 public native type Connection
 

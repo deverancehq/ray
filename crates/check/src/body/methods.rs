@@ -2,6 +2,7 @@
 use super::context::FnContext;
 use super::expr::{node, unknown};
 use super::stmt::grouped;
+use crate::builtins::METHODS;
 use crate::types::{self, repr};
 use ray_hir::{Builtin, CType, Expr, ExprKind, Field, Place, Stmt, Type, TypeKind};
 use ray_source::{Diagnostic, Span};
@@ -17,6 +18,22 @@ fn signature(receiver: &Type, name: &str) -> Option<Method> {
     use Builtin as B;
     use Type::{Boolean, Integer, Text};
     let optional = |t: Type| Type::Optional(Box::new(t));
+    // What is not listed does not exist, so that nothing goes undescribed.
+    let base = match receiver {
+        Type::Pointer(_) => "Pointer",
+        Type::Integer => "Integer",
+        Type::Decimal => "Decimal",
+        Type::Float => "Float",
+        Type::Boolean => "Boolean",
+        Type::Text => "Text",
+        Type::List(_) => "List",
+        Type::Map(_, value) if **value == Type::Never => "Set",
+        Type::Map(..) => "Map",
+        _ => return None,
+    };
+    if !METHODS.iter().any(|(of, names)| *of == base && names.contains(&name)) {
+        return None;
+    }
     Some(match (receiver, name) {
         (Type::Pointer(to), _) => match (&**to, name) {
             (CType::Function(_), "release") => (B::Release, vec![], Type::Unit),
@@ -64,42 +81,8 @@ fn signature(receiver: &Type, name: &str) -> Option<Method> {
 
 impl FnContext<'_, '_> {
     fn method_names(&self, receiver: &Type) -> Vec<String> {
-        let builtin = [
-            "contains",
-            "startsWith",
-            "endsWith",
-            "split",
-            "trim",
-            "toUpperCase",
-            "toLowerCase",
-            "replace",
-            "slice",
-            "toInteger",
-            "toDecimal",
-            "toFloat",
-            "repeat",
-            "indexOf",
-            "read",
-            "write",
-            "at",
-            "free",
-            "release",
-            "get",
-            "join",
-            "sort",
-            "push",
-            "pop",
-            "has",
-            "keys",
-            "values",
-            "remove",
-            "length",
-            "toString",
-            "add",
-            "items",
-            "sum",
-        ];
-        let listed = builtin.into_iter().map(String::from);
+        let builtin = METHODS.iter().flat_map(|(_, names)| names.iter().copied());
+        let listed = builtin.map(String::from);
         match (receiver, self.env.input.prelude) {
             (Type::List(_) | Type::Map(..), Some(library)) => {
                 let functions = self.env.scopes[library].functions.iter();
@@ -204,7 +187,15 @@ impl FnContext<'_, '_> {
     }
 
     /// `pointer.cast<T>()` and `pointer.address()`, unchecked as C casts are.
-    fn cast(&mut self, receiver: Expr, name: &str, type_args: &[ast::TypeExpr], args: &[ast::Arg], span: Span) -> Expr {
+    fn cast(
+        &mut self,
+        receiver: Expr,
+        name: &str,
+        type_args: &[ast::TypeExpr],
+        args: &[ast::Arg],
+        name_span: Span,
+        span: Span,
+    ) -> Expr {
         if !args.is_empty() {
             self.error("type", span, "a cast takes no arguments");
         }
@@ -217,8 +208,15 @@ impl FnContext<'_, '_> {
             }
         };
         let Some(to) = to else { return unknown(span) };
+        let ty = Type::Pointer(Box::new(to));
+        if self.env.index.is_some() {
+            let signature = if name == "cast" { "cast<T>()" } else { "address()" };
+            let (from, to) = (self.env.type_name(&receiver.ty), self.env.type_name(&ty));
+            let detail = format!("method {from}.{signature}: {to}");
+            self.env.record_builtin_at(name_span, crate::index::SymbolKind::Method, &detail, None);
+        }
         let kind = ExprKind::Builtin { builtin: Builtin::PointerCast, args: vec![receiver] };
-        node(kind, Type::Pointer(Box::new(to)), span)
+        node(kind, ty, span)
     }
 
     pub fn method(
@@ -247,13 +245,15 @@ impl FnContext<'_, '_> {
                 _ => None,
             };
             if let Some(body) = body {
+                let detail = "method Text.json<T>(): T";
+                self.env.record_builtin_at(name_span, crate::index::SymbolKind::Method, detail, None);
                 return self.parse_json(body, type_args, args, span);
             }
         }
         if matches!(receiver.ty, Type::Pointer(ref to) if !matches!(**to, CType::Function(_)))
             && matches!(name, "cast" | "address")
         {
-            return self.cast(receiver, name, type_args, args, span);
+            return self.cast(receiver, name, type_args, args, name_span, span);
         }
         if let (Type::Pointer(to), "read") = (&receiver.ty, name) {
             if crate::foreign::holds_union(self.env, to) {
@@ -289,6 +289,10 @@ impl FnContext<'_, '_> {
         if let Type::List(item) = &base {
             if name == "sort" {
                 self.require_ordered(item, name_span);
+                if self.env.index.is_some() {
+                    let detail = format!("method {}.sort()", self.env.type_name(&receiver.ty));
+                    self.env.record_builtin_at(name_span, crate::index::SymbolKind::Method, &detail, None);
+                }
                 let kind = ExprKind::Builtin { builtin: Builtin::ListSort, args: vec![receiver.clone()] };
                 self.arguments(name, &[], args, span, false);
                 return node(kind, receiver.ty, span);
