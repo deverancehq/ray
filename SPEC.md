@@ -422,7 +422,9 @@ foreign type Shape { kind: Unsigned8, corners: Array<Point, 3>, next: Address? }
 foreign type Display
 ```
 
-- A `foreign type` with fields is laid out as C lays it out (System V, x86-64 and AArch64), with its alignment and padding. Fields are numbers, `Boolean`, pointers, other `foreign type`s and `Array<T, count>`, which Ray sees as a `List<T>` that must have exactly `count` items.
+- A `foreign type` written as variants is a C union, one variant with one field for each member: `foreign type Clear = Color(channels: Array<Float32, 4>) | Depth(values: Array<Signed32, 2>)`. Ray writes the variant it holds. C memory cannot say which member it has, so a union is never read: `cast` the pointer to the member's type.
+- A `Text` field is a `const char *`. Passed to C, it lives as long as the call. Written with `pointer.write`, the copy belongs to C memory and Ray does not free it.
+- A `foreign type` with fields is laid out as C lays it out (System V, x86-64 and AArch64), with its alignment and padding. Fields are numbers, `Boolean`, `Text`, pointers, other `foreign type`s and `Array<T, count>`, which Ray sees as a `List<T>` that must have exactly `count` items.
 - In Ray it is an ordinary record: built, read and copied with `.with`. It is copied to C memory and back at the boundary.
 - One without fields is opaque: only `Pointer<Display>` can be written.
 
@@ -439,7 +441,8 @@ foreign type Display
 `Pointer<T>` leads to a number, `Boolean`, a pointer or a `foreign type`. `ffi.allocate<T>(count)` gives zeroed memory for `count` values (1 when left out).
 
 - `read()` copies the value out, `write(value)` copies one in, `at(index)` is the pointer `index` values further on, and `free()` gives memory back to C's `free`. All need `ffi`.
-- `Address` and pointers to opaque types have only `free()`.
+- `pointer.cast<T>()` is the same address as a `Pointer<T>`, and `address()` gives it as an `Address`. As in C, nothing checks what is there.
+- `Address` and pointers to opaque types have only `free()`, `cast` and `address`.
 - Nothing tracks what a pointer leads to: using it after `free()`, freeing it twice or reaching past its end is as unsafe as in C.
 
 ### Callbacks
@@ -467,7 +470,7 @@ foreign function absolute(address: Address, value: Signed32): Signed32 from addr
 
 ### Not supported
 
-By-value structs, variadic functions, function pointers as struct fields (use the library's user-data or dispatcher entry point), callbacks without user data, more than one callback per function, pointer casts and `Text` fields.
+By-value structs, variadic functions, function pointers as struct fields (use the library's user-data or dispatcher entry point), callbacks without user data and more than one callback per function.
 
 ## Memory
 

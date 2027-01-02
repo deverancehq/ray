@@ -51,6 +51,8 @@ pub enum Builtin {
     PointerFree,
     /// `ffi.allocate<T>(count)`.
     PointerAllocate,
+    /// `cast<T>()` and `address()`: the same number, seen as another type.
+    PointerCast,
     /// `ffi.retain(function)` and `registration.release()`.
     Retain,
     Release,

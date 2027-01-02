@@ -40,7 +40,7 @@ impl<'a> FnContext<'_, 'a> {
         }
         // `json<T>` reads them itself; a generic function takes them when no
         // parameter says what they are.
-        let json = matches!(&callee.kind, ast::ExprKind::Field { name, .. } if name == "json");
+        let json = matches!(&callee.kind, ast::ExprKind::Field { name, .. } if name == "json" || name == "cast");
         let outer = std::mem::replace(&mut self.written, (!json && !type_args.is_empty()).then(|| type_args.to_vec()));
         let call = self.dispatch(callee, type_args, args, expected, span);
         // Nothing took them: they were written where they mean nothing.

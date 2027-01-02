@@ -14,6 +14,18 @@ foreign type Shape {
 
 foreign type Counter
 
+foreign type Info { name: Text, detail: Text?, extra: Signed32 }
+
+foreign type Clear =
+  | Color(channels: Array<Float32, 4>)
+  | Depth(values: Array<Signed32, 2>)
+
+foreign type Pass { depth: Signed32, clear: Clear }
+
+foreign function infoLength(info: Info): Integer from "./libffi_library.so" as "info_length"
+
+foreign function passSum(pass: Pass): Float from "./libffi_library.so" as "pass_sum"
+
 foreign function shapeSize(): Integer from "./libffi_library.so" as "shape_size"
 
 foreign function shapeSum(shape: Shape): Integer from "./libffi_library.so" as "shape_sum"
@@ -153,4 +165,15 @@ function main() uses console, ffi {
     }
     error: ffi.Error => console.write(error.message)
   }
+
+  console.write(infoLength(Info(name: "ray", detail: "light", extra: 1)))
+  console.write(infoLength(Info(name: "ray", detail: none, extra: 0)))
+  color = Pass(depth: 0, clear: Color(channels: [1.5, 0.0, 0.0, 2.0]))
+  depth = Pass(depth: 1, clear: Depth(values: [40, 2]))
+  console.write("{passSum(color)} {passSum(depth)}")
+
+  raw = ffi.allocate<Unsigned32>(2)
+  raw.cast<Unsigned8>().at(1).write(1)
+  console.write("{raw.read()} {raw.address().cast<Unsigned16>().read()}")
+  raw.free()
 }

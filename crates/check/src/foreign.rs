@@ -43,14 +43,14 @@ fn allowed(ty: &CType, place: Place) -> bool {
     match ty {
         CType::Unit => matches!(place, Pointee | Result | CallbackResult),
         CType::Signed(_) | CType::Unsigned(_) | CType::Float(_) | CType::Boolean | CType::Pointer(_) => true,
-        CType::Text => matches!(place, Parameter | Result | CallbackParameter),
+        CType::Text => matches!(place, Field | Parameter | Result | CallbackParameter),
         CType::Bytes | CType::List(_) => matches!(place, Parameter | Mutable),
         CType::Struct(_) => matches!(place, Field | Pointee | Parameter | Mutable),
         CType::Opaque(_) => place == Pointee,
         CType::Array(..) => place == Field,
         CType::Nullable(of) => match **of {
             CType::Pointer(_) => place != CallbackResult,
-            CType::Text => matches!(place, Parameter | Result | CallbackParameter),
+            CType::Text => matches!(place, Field | Parameter | Result | CallbackParameter),
             CType::Struct(_) => place == Parameter,
             _ => false,
         },
@@ -62,7 +62,7 @@ fn allowed(ty: &CType, place: Place) -> bool {
 
 fn help_for(place: Place) -> &'static str {
     match place {
-        Place::Field => "fields are numbers, Boolean, pointers, `foreign type`s and `Array<T, count>`",
+        Place::Field => "fields are numbers, Boolean, Text, pointers, `foreign type`s and `Array<T, count>`",
         Place::Pointee => "pointers lead to numbers, Boolean, pointers or a `foreign type`",
         Place::Parameter => {
             "foreign parameters are numbers, Boolean, Text, Bytes, List<T>, pointers, a `foreign type`, \
@@ -216,6 +216,42 @@ pub fn fields(env: &mut Env, module: usize, id: usize, list: &[ast::Field]) -> V
     fields
 }
 
+/// The members of a `foreign type` written as variants, which is a C union:
+/// records its layout and gives the Ray fields of each variant.
+pub fn union_members(env: &mut Env, module: usize, id: usize, list: &[ast::Variant]) -> Vec<Vec<ray_hir::Field>> {
+    let mut layout = Vec::new();
+    let members = list
+        .iter()
+        .map(|variant| {
+            let [member] = variant.fields.as_slice() else {
+                let help = "write one variant for each member, as in `Floats(values: Array<Float32, 4>)`";
+                report(env, variant.span, "a member of a C union is one field".into(), help);
+                return Vec::new();
+            };
+            let ty = c_type(env, module, &member.ty, Place::Field).unwrap_or(CType::Signed(64));
+            let ray = ty.ray();
+            layout.push(ty);
+            vec![ray_hir::Field { name: member.name.clone(), ty: ray }]
+        })
+        .collect();
+    env.program.layouts.insert(id, layout);
+    env.program.unions.insert(id);
+    members
+}
+
+/// Whether C memory of this type says nothing about which member it holds, or
+/// holds a text inside a union, which no member may.
+pub fn holds_union(env: &Env, ty: &CType) -> bool {
+    match ty {
+        CType::Struct(id) => {
+            env.program.unions.contains(id)
+                || env.program.layouts.get(id).is_some_and(|l| l.iter().any(|f| holds_union(env, f)))
+        }
+        CType::Array(of, _) | CType::List(of) => holds_union(env, of),
+        _ => false,
+    }
+}
+
 /// A struct that holds itself by value would never end.
 pub fn check_layouts(env: &mut Env) {
     fn holds(env: &Env, ty: &CType, target: usize, seen: &mut Vec<usize>) -> bool {
@@ -308,6 +344,10 @@ pub fn signature(env: &mut Env, module: usize, f: &ast::Function, address: bool)
         // Its error is already said; do not count what is missing.
         broken |= ty.is_none();
         let ty = ty.unwrap_or(CType::Signed(64));
+        if p.mutable && !broken && holds_union(env, &ty) {
+            let help = "C cannot say which member it wrote: use a `Pointer<...>` and `cast` it";
+            report(env, p.span, "a C union is only written by Ray".into(), help);
+        }
         callbacks += usize::from(matches!(ty, CType::Callback(..) | CType::Retained(..)));
         let source = if address && position == 0 {
             if ty != CType::Pointer(Box::new(CType::Unit)) || hidden(p) || p.mutable {

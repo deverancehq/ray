@@ -93,7 +93,19 @@ impl Parser<'_> {
     /// keeps what is inside to itself.
     fn foreign_type(&mut self) -> Result<TypeDecl> {
         let (name, name_span) = self.ident("the type name")?;
-        let def = if self.eat("{") { TypeDef::Record(self.list("}", Self::field)?) } else { TypeDef::Native };
+        let def = if self.eat("{") {
+            TypeDef::Record(self.list("}", Self::field)?)
+        } else if self.eat("=") {
+            // A C union: one variant for each of its members.
+            self.eat("|");
+            let mut members = vec![self.variant()?];
+            while self.eat("|") {
+                members.push(self.variant()?);
+            }
+            TypeDef::Union(members)
+        } else {
+            TypeDef::Native
+        };
         Ok(TypeDecl {
             name,
             name_span,

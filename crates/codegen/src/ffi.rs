@@ -52,12 +52,13 @@ impl Emitter<'_> {
     /// The offset of each field, then where they end and their alignment.
     fn c_fields(&self, id: usize) -> (Vec<u64>, (u64, u64)) {
         let (mut end, mut widest) = (0, 1);
+        let union = self.program.unions.contains(&id);
         let offsets = self.program.layouts[&id]
             .iter()
             .map(|field| {
                 let (size, align) = self.c_layout(field);
-                let at = round(end, align);
-                end = at + size;
+                let at = if union { 0 } else { round(end, align) };
+                end = end.max(at + size);
                 widest = widest.max(align);
                 at
             })
@@ -95,7 +96,11 @@ impl Emitter<'_> {
                 fields = self.module.global("cfields");
                 let body = format!("[{count} x {{ i64, ptr }}] [{}]", list.join(", "));
                 self.module.define_global(&fields, &body);
-                7
+                if self.program.unions.contains(id) {
+                    9
+                } else {
+                    7
+                }
             }
             CType::Array(of, n) => {
                 item = self.c_descriptor(of);
@@ -378,6 +383,7 @@ impl Lowering<'_, '_> {
             _ => CType::Unit,
         };
         match builtin {
+            Builtin::PointerCast => values[0].clone(),
             Builtin::Retain => self.runtime("i64", "ray_c_retain", &[("i64", &values[0])]),
             Builtin::Release => self.runtime("void", "ray_c_release", &[("i64", &values[0]), ("ptr", &at)]),
             Builtin::PointerFree => {

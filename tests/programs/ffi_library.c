@@ -63,3 +63,15 @@ static listener stored;
 static void *stored_data;
 void listen(listener f, void *data) { stored = f; stored_data = data; }
 void emit(uint32_t value) { stored(value, stored_data); }
+
+struct Info { const char *name; const char *detail; int32_t extra; };
+int64_t info_length(const struct Info *info) {
+    return (int64_t)strlen(info->name) + (info->detail ? (int64_t)strlen(info->detail) : 0) + info->extra;
+}
+
+union Clear { float color[4]; int32_t depth[2]; };
+struct Pass { int32_t depth; union Clear clear; };
+double pass_sum(const struct Pass *pass) {
+    if (pass->depth) return pass->clear.depth[0] + pass->clear.depth[1];
+    return pass->clear.color[0] + pass->clear.color[3];
+}

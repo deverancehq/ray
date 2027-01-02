@@ -83,6 +83,7 @@ impl Lowering<'_, '_> {
             | B::PointerAt
             | B::PointerFree
             | B::PointerAllocate
+            | B::PointerCast
             | B::Retain
             | B::Release => self.pointer_builtin(e, builtin, args, &v),
             B::ParseJson => {
